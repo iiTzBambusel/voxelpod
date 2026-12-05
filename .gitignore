@@ -221,3 +221,32 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# === VoxelPod Project Additions ===
+
+# Workspace Symlinks & Local Agent Config
+AGENTS.md
+.agents/
+
+# Additional Environment Files (keep .env.example tracked)
+.env.*
+!.env.example
+
+# Local Databases & Runtime Data
+*.db
+*.sqlite
+*.sqlite3-shm
+*.sqlite3-wal
+data/
+servers/
+backups/
+
+# Frontend / Node.js
+node_modules/
+.vite/
+.next/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
