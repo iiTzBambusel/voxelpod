@@ -11,6 +11,13 @@ VoxelPod runs each Minecraft instance as an isolated sibling container, combinin
 - **Automated Backups & One-Click Reroll:** Consistent world snapshots (`.tar.zst`) coordinated via RCON (`save-off` / `save-all` / `save-on`) with fast state restoration.
 - **Real-Time Console & Telemetry:** WebSocket log streaming, RCON command execution, and live resource monitoring.
 
+## Development & Requirements
+- **Python:** 3.12+ (official Docker runtime/test image uses `python:3.14-slim`)
+- **Node.js:** 24 LTS (`node:24-alpine` in Docker frontend build)
+- **Backend checks:** `ruff check backend && ruff format --check backend && mypy backend/app && pytest backend/tests -m "not integration"`
+- **Frontend checks:** `npm --prefix frontend run lint && npm --prefix frontend run typecheck && npm --prefix frontend run build`
+- **Docker test target:** `docker build --target test -f docker/Dockerfile -t voxelpod-test . && docker run --rm voxelpod-test pytest backend/tests -m "not integration"`
+
 ## Disclaimer & Maintenance Status
 This project is developed primarily as a personal hobby and learning exercise.
 

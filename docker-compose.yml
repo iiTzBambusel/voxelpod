@@ -1,0 +1,59 @@
+services:
+  socket-proxy:
+    image: wollomatic/socket-proxy:1
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    group_add:
+      - "${DOCKER_GID:-986}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    command:
+      - -loglevel=info
+      - -listenip=0.0.0.0
+      - -allowfrom=voxelpod
+      - -allowGET=^(/v1\.[0-9]+)?(/(_ping|version|events|images/json|containers/json|containers/[a-zA-Z0-9_.-]+/(json|logs|stats)))$
+      - -allowPOST=^(/v1\.[0-9]+)?(/containers/create|/containers/[a-zA-Z0-9_.-]+/(start|stop|restart)|/images/create)$
+      - -allowDELETE=^(/v1\.[0-9]+)?/containers/[a-zA-Z0-9_.-]+$
+    networks:
+      - voxelpod-docker
+
+  voxelpod:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: runtime
+    restart: unless-stopped
+    user: "${VOXELPOD_UID:-1000}:${VOXELPOD_GID:-1000}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - socket-proxy
+    environment:
+      VOXELPOD_DATA_DIR: /data
+      VOXELPOD_HOST_DATA_DIR: ${VOXELPOD_HOST_DATA_DIR:?VOXELPOD_HOST_DATA_DIR must be set}
+      VOXELPOD_UID: ${VOXELPOD_UID:-1000}
+      VOXELPOD_GID: ${VOXELPOD_GID:-1000}
+      DOCKER_PROXY_URL: http://socket-proxy:2375
+      VOXELPOD_RCON_ADDRESS_MODE: dns
+      VOXELPOD_MC_BIND_ADDRESS: ${VOXELPOD_MC_BIND_ADDRESS:-0.0.0.0}
+      VOXELPOD_MC_NETWORK: voxelpod-mc
+    volumes:
+      - ${VOXELPOD_HOST_DATA_DIR:?VOXELPOD_HOST_DATA_DIR must be set}:/data
+    ports:
+      - "${VOXELPOD_BIND_ADDRESS:-127.0.0.1}:${VOXELPOD_PORT:-8000}:8000"
+    networks:
+      - voxelpod-docker
+      - voxelpod-mc
+
+networks:
+  voxelpod-docker:
+    internal: true
+  voxelpod-mc:
+    name: voxelpod-mc
+    driver: bridge
