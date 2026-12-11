@@ -1,0 +1,160 @@
+"""Path-traversal, symlink, and secret-file security guards."""
+
+from __future__ import annotations
+
+import os
+import posixpath
+import re
+from pathlib import Path, PurePosixPath
+
+FORBIDDEN_HOST_DATA_DIRS: frozenset[str] = frozenset(
+    {
+        "/",
+        "/etc",
+        "/var",
+        "/usr",
+        "/root",
+        "/proc",
+        "/sys",
+        "/bin",
+        "/sbin",
+        "/lib",
+        "/dev",
+        "/boot",
+    }
+)
+
+_SERVER_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{2,47}$")
+_SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+
+
+class PathSecurityError(ValueError):
+    """Raised when a path fails traversal, symlink, or boundary validation."""
+
+
+def validate_host_data_dir(raw_path: str) -> PurePosixPath:
+    """Validate VOXELPOD_HOST_DATA_DIR at startup (Stage 1 plausibility check).
+
+    Rejects empty paths, null bytes, relative paths, '..' traversal segments,
+    and critical host system directories.
+    """
+    if not raw_path or not raw_path.strip():
+        raise PathSecurityError("VOXELPOD_HOST_DATA_DIR must not be empty.")
+    if "\x00" in raw_path:
+        raise PathSecurityError("VOXELPOD_HOST_DATA_DIR contains a null byte.")
+    if not raw_path.startswith("/"):
+        raise PathSecurityError("VOXELPOD_HOST_DATA_DIR must be an absolute POSIX path.")
+
+    raw_parts = [part for part in raw_path.split("/") if part not in ("", ".")]
+    if ".." in raw_parts:
+        raise PathSecurityError("VOXELPOD_HOST_DATA_DIR must not contain '..' segments.")
+
+    normalized = posixpath.normpath(raw_path)
+    if normalized in FORBIDDEN_HOST_DATA_DIRS:
+        raise PathSecurityError(
+            f"VOXELPOD_HOST_DATA_DIR cannot point to system directory '{normalized}'."
+        )
+
+    return PurePosixPath(normalized)
+
+
+def validate_server_id(server_id: str) -> str:
+    """Validate an immutable server identifier safe for folder and container names."""
+    if not _SERVER_ID_RE.fullmatch(server_id):
+        raise PathSecurityError(
+            "Invalid server_id: must be 3-48 lowercase alphanumeric, '_' or '-' characters."
+        )
+    return server_id
+
+
+def resolve_within_root(
+    root: Path,
+    *parts: str | Path,
+    allow_symlinks: bool = False,
+) -> Path:
+    """Resolve a relative path under root, blocking traversal and symlink escapes."""
+    resolved_root = root.resolve()
+    current = root
+
+    for part in parts:
+        part_str = str(part)
+        if "\x00" in part_str:
+            raise PathSecurityError("Path segment contains a null byte.")
+        part_path = Path(part_str)
+        if part_path.is_absolute():
+            raise PathSecurityError(f"Absolute path segment is not allowed: {part_str}")
+
+        for segment in part_path.parts:
+            if segment in ("", "."):
+                continue
+            if segment == "..":
+                raise PathSecurityError("Path traversal ('..') is not allowed.")
+            current = current / segment
+            if not allow_symlinks and current.is_symlink():
+                raise PathSecurityError(f"Symlink detected in path: {current}")
+
+    resolved_target = current.resolve()
+    if not resolved_target.is_relative_to(resolved_root):
+        raise PathSecurityError(
+            f"Resolved path '{resolved_target}' escapes root '{resolved_root}'."
+        )
+    return resolved_target
+
+
+def ensure_data_directories(data_dir: Path) -> dict[str, Path]:
+    """Ensure required VoxelPod data directories exist and are writable."""
+    resolved_root = data_dir.resolve()
+    if resolved_root.as_posix() in FORBIDDEN_HOST_DATA_DIRS:
+        raise PathSecurityError(
+            f"VOXELPOD_DATA_DIR cannot point to system directory '{resolved_root}'."
+        )
+
+    subdirs = {
+        "root": resolved_root,
+        "app": resolved_root / "app",
+        "servers": resolved_root / "servers",
+        "backups": resolved_root / "backups",
+    }
+
+    for directory in subdirs.values():
+        directory.mkdir(parents=True, exist_ok=True)
+        if directory.is_symlink():
+            raise PathSecurityError(f"Data directory must not be a symlink: {directory}")
+        if not os.access(directory, os.R_OK | os.W_OK | os.X_OK):
+            raise PathSecurityError(
+                f"Data directory '{directory}' is not readable/writable by current user."
+            )
+
+    return subdirs
+
+
+def write_secret_file(server_dir: Path, filename: str, secret_value: str) -> Path:
+    """Atomically write a secret file inside server_dir with 0o600 permissions."""
+    if not _SAFE_FILENAME_RE.fullmatch(filename) or filename in (".", ".."):
+        raise PathSecurityError(f"Unsafe secret filename: {filename}")
+    if not secret_value:
+        raise ValueError("Secret value must not be empty.")
+
+    target = resolve_within_root(server_dir, filename, allow_symlinks=False)
+    tmp_name = f".{filename}.tmp.{os.getpid()}"
+    tmp_path = resolve_within_root(server_dir, tmp_name, allow_symlinks=False)
+
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+
+    fd = os.open(tmp_path, flags, 0o600)
+    try:
+        os.chmod(tmp_path, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(secret_value)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, target)
+        os.chmod(target, 0o600)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
+
+    return target

@@ -1,0 +1,17 @@
+# Development override: exposes socket-proxy on 127.0.0.1:2375 for local
+# backend development and integration tests, and permits test containers on voxelpod-docker.
+services:
+  socket-proxy:
+    ports:
+      - "127.0.0.1:2375:2375"
+    command:
+      - -loglevel=info
+      - -listenip=0.0.0.0
+      - -allowfrom=127.0.0.1/32,172.16.0.0/12,192.168.0.0/16,10.0.0.0/8
+      - -allowGET=^(/v1\.[0-9]+)?(/(_ping|version|events|images/json|containers/json|containers/[a-zA-Z0-9_.-]+/(json|logs|stats)))$
+      - -allowPOST=^(/v1\.[0-9]+)?(/containers/create|/containers/[a-zA-Z0-9_.-]+/(start|stop|restart)|/images/create)$
+      - -allowDELETE=^(/v1\.[0-9]+)?/containers/[a-zA-Z0-9_.-]+$
+
+networks:
+  voxelpod-docker:
+    internal: false

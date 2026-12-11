@@ -1,0 +1,40 @@
+# syntax=docker/dockerfile:1
+
+FROM node:24-alpine AS frontend-builder
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json* ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
+FROM python:3.14-slim AS backend-base
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app/backend \
+    VOXELPOD_STATIC_DIR=/app/static
+
+COPY backend/requirements.txt /app/backend/requirements.txt
+RUN pip install --no-cache-dir -r /app/backend/requirements.txt
+
+COPY backend/app /app/backend/app
+COPY backend/alembic /app/backend/alembic
+COPY backend/alembic.ini /app/backend/alembic.ini
+COPY backend/pyproject.toml /app/backend/pyproject.toml
+COPY --from=frontend-builder /frontend/dist /app/static
+
+FROM backend-base AS test
+COPY backend/requirements-dev.txt /app/backend/requirements-dev.txt
+RUN pip install --no-cache-dir -r /app/backend/requirements-dev.txt
+COPY backend/tests /app/backend/tests
+
+FROM backend-base AS runtime
+ARG VOXELPOD_UID=1000
+ARG VOXELPOD_GID=1000
+
+RUN groupadd --gid "${VOXELPOD_GID}" voxelpod \
+    && useradd --uid "${VOXELPOD_UID}" --gid "${VOXELPOD_GID}" --create-home --shell /usr/sbin/nologin voxelpod
+
+USER voxelpod
+EXPOSE 8000
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

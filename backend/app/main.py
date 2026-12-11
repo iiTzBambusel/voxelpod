@@ -1,0 +1,96 @@
+"""FastAPI application factory and lifespan management."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+
+from app import __version__
+from app.api.health import router as health_router
+from app.config import Settings
+from app.db.session import create_db_engine
+from app.providers.base import ServerProvider
+from app.providers.docker_itzg import DockerItzgProvider
+from app.security.paths import PathSecurityError, ensure_data_directories, resolve_within_root
+
+
+def create_app(
+    settings: Settings | None = None,
+    provider: ServerProvider | None = None,
+) -> FastAPI:
+    """Create and configure the FastAPI application instance."""
+    resolved_settings = settings or Settings()
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        ensure_data_directories(resolved_settings.data_dir)
+        engine = create_db_engine(resolved_settings.database_url)
+
+        active_provider: ServerProvider
+        owns_provider = provider is None
+        if provider is None:
+            active_provider = DockerItzgProvider(
+                proxy_url=resolved_settings.docker_proxy_url,
+                data_dir=resolved_settings.data_dir,
+                host_data_dir=resolved_settings.host_data_dir,
+                uid=resolved_settings.uid,
+                gid=resolved_settings.gid,
+                mc_network=resolved_settings.mc_network,
+                mc_bind_address=resolved_settings.mc_bind_address,
+                rcon_address_mode=resolved_settings.rcon_address_mode,
+            )
+        else:
+            active_provider = provider
+
+        application.state.settings = resolved_settings
+        application.state.db_engine = engine
+        application.state.provider = active_provider
+
+        try:
+            yield
+        finally:
+            if owns_provider:
+                await active_provider.aclose()
+            await engine.dispose()
+
+    app = FastAPI(
+        title="VoxelPod",
+        version=__version__,
+        lifespan=lifespan,
+    )
+    app.include_router(health_router)
+
+    static_dir = resolved_settings.static_dir
+    if static_dir is not None and static_dir.is_dir():
+        _mount_spa(app, static_dir.resolve())
+
+    return app
+
+
+def _mount_spa(app: FastAPI, static_root: Path) -> None:
+    """Serve built frontend static assets with path-traversal protection."""
+    index_file = static_root / "index.html"
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_spa(full_path: str) -> FileResponse:
+        if full_path.startswith("api/") or full_path == "api":
+            raise HTTPException(status_code=404, detail="Not found")
+
+        if full_path:
+            try:
+                candidate = resolve_within_root(static_root, full_path, allow_symlinks=False)
+            except PathSecurityError as exc:
+                raise HTTPException(status_code=404, detail="Not found") from exc
+            if candidate.is_file():
+                return FileResponse(candidate)
+
+        if index_file.is_file():
+            return FileResponse(index_file)
+        raise HTTPException(status_code=404, detail="Frontend not built")
+
+
+app = create_app()
