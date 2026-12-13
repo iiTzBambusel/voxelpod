@@ -6,12 +6,16 @@ import hmac
 from dataclasses import dataclass
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Request, Response, status
+from fastapi import Depends, HTTPException, Request, Response, WebSocket, status
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import Settings
 from app.models.auth import User, UserSession
-from app.security.network import should_set_secure_cookie, verify_request_origin
+from app.security.network import (
+    should_set_secure_cookie,
+    verify_request_origin,
+    verify_websocket_origin,
+)
 from app.services.auth import validate_and_touch_session
 
 
@@ -96,3 +100,25 @@ async def require_csrf(
             detail="Invalid CSRF token.",
         )
     return auth
+
+
+async def authenticate_websocket(websocket: WebSocket) -> AuthContext | None:
+    """Validate Origin and HttpOnly session cookie for a WebSocket handshake."""
+    settings: Settings = websocket.app.state.settings
+    if not verify_websocket_origin(websocket, settings):
+        return None
+
+    raw_token = websocket.cookies.get(settings.session_cookie_name)
+    if not raw_token:
+        return None
+
+    session_factory: async_sessionmaker[AsyncSession] = websocket.app.state.session_factory
+    async with session_factory() as db:
+        validated = await validate_and_touch_session(db, raw_token, settings)
+        await db.commit()
+
+    if validated is None:
+        return None
+
+    user, session_obj = validated
+    return AuthContext(user=user, session=session_obj)

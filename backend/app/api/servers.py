@@ -1,0 +1,426 @@
+"""Server CRUD, lifecycle, RCON command, and WebSocket live-console endpoints."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import math
+from typing import Annotated, Any
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+    status,
+)
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.config import Settings
+from app.models.server import Server
+from app.providers.base import SUPPORTED_MC_TYPES, ProviderError, ServerProvider
+from app.schemas.server import (
+    CommandRequest,
+    CommandResponse,
+    ServerCreateRequest,
+    ServerListResponse,
+    ServerMetaResponse,
+    ServerOut,
+    ServerUpdateRequest,
+    SortField,
+    SortOrder,
+)
+from app.security.dependencies import (
+    AuthContext,
+    authenticate_websocket,
+    require_auth,
+    require_csrf,
+)
+from app.security.paths import PathSecurityError, validate_server_id
+from app.services.auth import validate_and_touch_session
+from app.services.ports import PortConflictError, find_next_available_port, get_occupied_ports
+from app.services.server_manager import (
+    ServerConflictError,
+    ServerManager,
+    ServerNotFoundError,
+    ServerOperationError,
+)
+
+router = APIRouter(prefix="/api/servers", tags=["servers"])
+
+
+def _get_manager(request: Request) -> ServerManager:
+    return request.app.state.server_manager  # type: ignore[no-any-return]
+
+
+def _validate_id_or_404(server_id: str) -> str:
+    try:
+        return validate_server_id(server_id)
+    except PathSecurityError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Server not found.",
+        ) from exc
+
+
+@router.get("/meta", response_model=ServerMetaResponse)
+async def get_server_meta(
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_auth)],
+) -> ServerMetaResponse:
+    """Return port allocation defaults and supported server types for the UI."""
+    settings: Settings = request.app.state.settings
+    provider: ServerProvider = request.app.state.provider
+    session_factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
+
+    async with session_factory() as db:
+        occupied = await get_occupied_ports(db, provider)
+
+    start, end = settings.port_range_bounds
+    next_port = find_next_available_port(occupied, start, end)
+    return ServerMetaResponse(
+        port_range=settings.port_range,
+        next_available_port=next_port,
+        supported_types=list(SUPPORTED_MC_TYPES),
+        default_image=settings.default_mc_image,
+        mc_bind_address=settings.mc_bind_address,
+    )
+
+
+@router.get("", response_model=ServerListResponse)
+async def list_servers(
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_auth)],
+    search: Annotated[str | None, Query(max_length=100)] = None,
+    status_filter: Annotated[str | None, Query(alias="status", max_length=32)] = None,
+    mc_type: Annotated[str | None, Query(max_length=32)] = None,
+    sort: Annotated[SortField, Query()] = "created_at",
+    order: Annotated[SortOrder, Query()] = "desc",
+    page: Annotated[int, Query(ge=1, le=1000)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> ServerListResponse:
+    """List managed Minecraft servers with search, filtering, sorting, and pagination."""
+    manager = _get_manager(request)
+    items, total, counts = await manager.list_servers(
+        search=search,
+        status=status_filter,
+        mc_type=mc_type,
+        sort=sort,
+        order=order,
+        page=page,
+        page_size=page_size,
+    )
+    total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
+    return ServerListResponse(
+        items=[ServerOut.model_validate(item) for item in items],
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=total_pages,
+        counts_by_state=counts,
+    )
+
+
+@router.post("", response_model=ServerOut, status_code=status.HTTP_201_CREATED)
+async def create_server(
+    payload: ServerCreateRequest,
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_csrf)],
+) -> ServerOut:
+    """Create a new Minecraft server (requires explicit EULA acceptance)."""
+    manager = _get_manager(request)
+    try:
+        server = await manager.create_server(payload)
+    except (PortConflictError, ServerConflictError) as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return ServerOut.model_validate(server)
+
+
+@router.get("/{server_id}", response_model=ServerOut)
+async def get_server(
+    server_id: str,
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_auth)],
+) -> ServerOut:
+    """Return details for a single managed server."""
+    clean_id = _validate_id_or_404(server_id)
+    manager = _get_manager(request)
+    try:
+        server = await manager.get_server(clean_id)
+    except ServerNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return ServerOut.model_validate(server)
+
+
+@router.patch("/{server_id}", response_model=ServerOut)
+async def update_server(
+    server_id: str,
+    payload: ServerUpdateRequest,
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_csrf)],
+) -> ServerOut:
+    """Update server metadata or recreate container when runtime settings change."""
+    clean_id = _validate_id_or_404(server_id)
+    manager = _get_manager(request)
+    try:
+        server = await manager.update_server(clean_id, payload)
+    except ServerNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except (PortConflictError, ServerConflictError) as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return ServerOut.model_validate(server)
+
+
+@router.delete("/{server_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_server(
+    server_id: str,
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_csrf)],
+    delete_data: bool = Query(default=False),
+) -> Response:
+    """Delete a server container and DB record (and optionally its disk data)."""
+    clean_id = _validate_id_or_404(server_id)
+    manager = _get_manager(request)
+    try:
+        await manager.delete_server(clean_id, delete_data=delete_data)
+    except ServerNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ServerConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except ServerOperationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(exc),
+        ) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{server_id}/start", response_model=ServerOut)
+async def start_server(
+    server_id: str,
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_csrf)],
+) -> ServerOut:
+    """Start a managed Minecraft server."""
+    clean_id = _validate_id_or_404(server_id)
+    manager = _get_manager(request)
+    try:
+        server = await manager.start_server(clean_id)
+    except ServerNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ServerConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except ServerOperationError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    return ServerOut.model_validate(server)
+
+
+@router.post("/{server_id}/stop", response_model=ServerOut)
+async def stop_server(
+    server_id: str,
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_csrf)],
+) -> ServerOut:
+    """Gracefully stop a managed Minecraft server."""
+    clean_id = _validate_id_or_404(server_id)
+    manager = _get_manager(request)
+    try:
+        server = await manager.stop_server(clean_id)
+    except ServerNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ServerConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except ServerOperationError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    return ServerOut.model_validate(server)
+
+
+@router.post("/{server_id}/restart", response_model=ServerOut)
+async def restart_server(
+    server_id: str,
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_csrf)],
+) -> ServerOut:
+    """Gracefully restart a managed Minecraft server."""
+    clean_id = _validate_id_or_404(server_id)
+    manager = _get_manager(request)
+    try:
+        server = await manager.restart_server(clean_id)
+    except ServerNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ServerConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except ServerOperationError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    return ServerOut.model_validate(server)
+
+
+@router.post("/{server_id}/command", response_model=CommandResponse)
+async def send_command(
+    server_id: str,
+    payload: CommandRequest,
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_csrf)],
+) -> CommandResponse:
+    """Execute a single RCON command against a running server."""
+    clean_id = _validate_id_or_404(server_id)
+    manager = _get_manager(request)
+    try:
+        output, executed_at = await manager.execute_rcon_command(clean_id, payload.command)
+    except ServerNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ServerConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except ServerOperationError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    return CommandResponse(command=payload.command, output=output, executed_at=executed_at)
+
+
+@router.websocket("/{server_id}/console/ws")
+async def console_websocket(websocket: WebSocket, server_id: str) -> None:
+    """Stream live Docker console logs and status updates over an authenticated WebSocket."""
+    auth = await authenticate_websocket(websocket)
+    if auth is None:
+        await websocket.close(code=1008)
+        return
+
+    try:
+        clean_id = validate_server_id(server_id)
+    except PathSecurityError:
+        await websocket.close(code=4404)
+        return
+
+    session_factory: async_sessionmaker[AsyncSession] = websocket.app.state.session_factory
+    provider: ServerProvider = websocket.app.state.provider
+    manager: ServerManager = websocket.app.state.server_manager
+    settings: Settings = websocket.app.state.settings
+    raw_cookie_token = websocket.cookies.get(settings.session_cookie_name, "")
+
+    async with session_factory() as db:
+        server = await db.get(Server, clean_id)
+        if server is None:
+            await websocket.close(code=4404)
+            return
+        initial_state: dict[str, Any] = {
+            "type": "status",
+            "server_id": server.id,
+            "container_id": server.container_id,
+            "runtime_state": server.runtime_state,
+            "runtime_health": server.runtime_health,
+            "last_exit_code": server.last_exit_code,
+            "last_error": server.last_error,
+            "active_operation": server.active_operation,
+        }
+
+    await websocket.accept()
+    await websocket.send_json(initial_state)
+
+    status_queue = manager.broadcaster.subscribe(clean_id)
+    state_changed_event = asyncio.Event()
+    current_state: dict[str, Any] = dict(initial_state)
+    send_lock = asyncio.Lock()
+
+    async def safe_send(payload: dict[str, Any]) -> None:
+        async with send_lock:
+            await websocket.send_json(payload)
+
+    async def forward_logs() -> None:
+        streamed_container: str | None = None
+        while True:
+            cid = current_state.get("container_id")
+            runtime_state = current_state.get("runtime_state")
+            if not isinstance(cid, str) or not cid:
+                state_changed_event.clear()
+                await state_changed_event.wait()
+                continue
+
+            follow = runtime_state in ("running", "starting", "stopping")
+            if not follow and streamed_container == cid:
+                state_changed_event.clear()
+                await state_changed_event.wait()
+                continue
+
+            streamed_container = cid
+            state_changed_event.clear()
+            try:
+                async for line in provider.stream_logs(cid, tail=200, follow=follow):
+                    await safe_send({"type": "log", "line": line})
+            except asyncio.CancelledError:
+                raise
+            except ProviderError as exc:
+                await safe_send({"type": "info", "message": str(exc)})
+                await asyncio.sleep(2.0)
+
+            if not follow:
+                await state_changed_event.wait()
+            else:
+                await asyncio.sleep(0.5)
+
+    async def forward_status() -> None:
+        while True:
+            event = await status_queue.get()
+            if event.get("type") == "deleted":
+                await safe_send(event)
+                await websocket.close(code=4404)
+                return
+            prev_cid = current_state.get("container_id")
+            prev_state = current_state.get("runtime_state")
+            current_state.update(event)
+            await safe_send(event)
+            if event.get("container_id") != prev_cid or event.get("runtime_state") != prev_state:
+                state_changed_event.set()
+
+    async def verify_session_periodically() -> None:
+        while True:
+            await asyncio.sleep(60.0)
+            async with session_factory() as db:
+                validated = await validate_and_touch_session(db, raw_cookie_token, settings)
+                await db.commit()
+            if validated is None:
+                await websocket.close(code=4401)
+                return
+
+    async def receive_client() -> None:
+        try:
+            while True:
+                raw_msg = await websocket.receive_text()
+                with contextlib.suppress(json.JSONDecodeError):
+                    parsed = json.loads(raw_msg)
+                    if isinstance(parsed, dict) and parsed.get("type") == "ping":
+                        await safe_send({"type": "pong"})
+        except WebSocketDisconnect:
+            return
+
+    tasks = [
+        asyncio.create_task(forward_logs()),
+        asyncio.create_task(forward_status()),
+        asyncio.create_task(verify_session_periodically()),
+        asyncio.create_task(receive_client()),
+    ]
+    try:
+        done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        for task in done:
+            if task.cancelled():
+                continue
+            exc = task.exception()
+            if exc is not None and not isinstance(
+                exc,
+                (WebSocketDisconnect, asyncio.CancelledError),
+            ):
+                raise exc
+    except WebSocketDisconnect:
+        pass
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        manager.broadcaster.unsubscribe(clean_id, status_queue)

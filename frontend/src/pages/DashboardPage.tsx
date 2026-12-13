@@ -1,0 +1,486 @@
+import { useCallback, useEffect, useState } from "react";
+import { ApiError } from "../api/client";
+import {
+  fetchServerMeta,
+  listServers,
+  restartServer,
+  startServer,
+  stopServer,
+} from "../api/servers";
+import { CreateServerModal } from "../components/CreateServerModal";
+import { OperationBadge, RuntimeStateBadge } from "../components/ServerBadges";
+import type {
+  ListServersParams,
+  Server,
+  ServerListResponse,
+  ServerMetaResponse,
+} from "../types/server";
+
+interface DashboardPageProps {
+  onOpenServer: (serverId: string) => void;
+}
+
+const STATUS_FILTERS: Array<{ key: string; label: string }> = [
+  { key: "", label: "All" },
+  { key: "running", label: "Running" },
+  { key: "starting", label: "Starting" },
+  { key: "stopped", label: "Stopped" },
+  { key: "crashed", label: "Crashed" },
+  { key: "error", label: "Error" },
+];
+
+export function DashboardPage({ onOpenServer }: DashboardPageProps) {
+  const [data, setData] = useState<ServerListResponse | null>(null);
+  const [meta, setMeta] = useState<ServerMetaResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [actionBusyId, setActionBusyId] = useState<string | null>(null);
+
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [typeFilter, setTypeFilter] = useState("");
+  const [sort, setSort] = useState<NonNullable<ListServersParams["sort"]>>("created_at");
+  const [order, setOrder] = useState<NonNullable<ListServersParams["order"]>>("desc");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+
+  const [createOpen, setCreateOpen] = useState(false);
+
+  const loadServers = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setLoading(true);
+      }
+      try {
+        const res = await listServers({
+          search,
+          status: statusFilter || undefined,
+          mc_type: typeFilter || undefined,
+          sort,
+          order,
+          page,
+          page_size: pageSize,
+        });
+        setData(res);
+        setError(null);
+      } catch (err) {
+        if (err instanceof ApiError) {
+          setError(err.message);
+        } else {
+          setError("Failed to load servers.");
+        }
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [search, statusFilter, typeFilter, sort, order, page, pageSize],
+  );
+
+  const loadMeta = useCallback(async () => {
+    try {
+      const m = await fetchServerMeta();
+      setMeta(m);
+    } catch {
+      // Non-fatal; CreateServerModal has safe defaults.
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadServers(false);
+  }, [loadServers]);
+
+  useEffect(() => {
+    void loadMeta();
+  }, [loadMeta]);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      if (!document.hidden) {
+        void loadServers(true);
+      }
+    }, 5000);
+    return () => window.clearInterval(interval);
+  }, [loadServers]);
+
+  async function handleQuickAction(
+    server: Server,
+    action: "start" | "stop" | "restart",
+  ) {
+    setActionBusyId(server.id);
+    setError(null);
+    try {
+      if (action === "start") {
+        await startServer(server.id);
+      } else if (action === "stop") {
+        await stopServer(server.id);
+      } else {
+        await restartServer(server.id);
+      }
+      await loadServers(true);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError(`Failed to ${action} server.`);
+      }
+    } finally {
+      setActionBusyId(null);
+    }
+  }
+
+  const totalAll = Object.values(data?.counts_by_state ?? {}).reduce((a, b) => a + b, 0);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold text-white">Minecraft Servers</h1>
+          <p className="text-sm text-slate-400">
+            Manage containers, ports, and live consoles ({totalAll} total).
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            void loadMeta();
+            setCreateOpen(true);
+          }}
+          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-emerald-500"
+        >
+          + New Server
+        </button>
+      </div>
+
+      {/* Status filter pills */}
+      <div className="flex flex-wrap gap-2">
+        {STATUS_FILTERS.map((flt) => {
+          const count =
+            flt.key === "" ? totalAll : (data?.counts_by_state[flt.key] ?? 0);
+          const active = statusFilter === flt.key;
+          return (
+            <button
+              key={flt.key || "all"}
+              type="button"
+              onClick={() => {
+                setStatusFilter(flt.key);
+                setPage(1);
+              }}
+              className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                active
+                  ? "bg-emerald-600 text-white"
+                  : "border border-slate-800 bg-slate-900/70 text-slate-300 hover:bg-slate-800"
+              }`}
+            >
+              <span>{flt.label}</span>
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[11px] ${
+                  active ? "bg-emerald-700 text-white" : "bg-slate-800 text-slate-400"
+                }`}
+              >
+                {count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Search, type filter & sort bar */}
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+        <input
+          type="search"
+          aria-label="Search servers"
+          placeholder="Search by name or ID..."
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(1);
+          }}
+          className="min-w-52 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+        />
+
+        <select
+          aria-label="Filter by server type"
+          value={typeFilter}
+          onChange={(e) => {
+            setTypeFilter(e.target.value);
+            setPage(1);
+          }}
+          className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-200 focus:border-emerald-500 focus:outline-none"
+        >
+          <option value="">All Types</option>
+          {(meta?.supported_types ?? ["VANILLA", "PAPER", "FORGE", "NEOFORGE", "FABRIC"]).map(
+            (t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ),
+          )}
+        </select>
+
+        <select
+          aria-label="Sort servers"
+          value={`${sort}:${order}`}
+          onChange={(e) => {
+            const [s, o] = e.target.value.split(":") as [
+              NonNullable<ListServersParams["sort"]>,
+              NonNullable<ListServersParams["order"]>,
+            ];
+            setSort(s);
+            setOrder(o);
+            setPage(1);
+          }}
+          className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-200 focus:border-emerald-500 focus:outline-none"
+        >
+          <option value="created_at:desc">Newest first</option>
+          <option value="name:asc">Name (A-Z)</option>
+          <option value="host_port:asc">Port (Low-High)</option>
+          <option value="runtime_state:asc">Status</option>
+          <option value="memory_mb:desc">RAM (High-Low)</option>
+        </select>
+      </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3.5 text-sm text-rose-200"
+        >
+          {error}
+        </div>
+      )}
+
+      {loading && !data ? (
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-10 text-center text-sm text-slate-400">
+          Loading servers...
+        </div>
+      ) : !data || data.items.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-10 text-center">
+          <p className="text-sm font-medium text-slate-300">No matching servers found.</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Create your first Minecraft server or adjust your search filters.
+          </p>
+        </div>
+      ) : (
+        <>
+          {/* Desktop responsive table */}
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Minecraft servers table"
+            className="hidden overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/70 md:block"
+          >
+            <table className="w-full border-collapse text-left text-sm">
+              <thead className="border-b border-slate-800 bg-slate-950/70 text-xs uppercase tracking-wider text-slate-400">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Server</th>
+                  <th className="px-4 py-3 font-medium">Type &amp; Version</th>
+                  <th className="px-4 py-3 font-medium">Port</th>
+                  <th className="px-4 py-3 font-medium">RAM</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 text-right font-medium">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/80">
+                {data.items.map((srv) => {
+                  const locked = srv.active_operation !== "none" || actionBusyId === srv.id;
+                  const isRunning =
+                    srv.runtime_state === "running" || srv.runtime_state === "starting";
+                  return (
+                    <tr key={srv.id} className="hover:bg-slate-800/30">
+                      <th scope="row" className="px-4 py-3.5 font-normal">
+                        <button
+                          type="button"
+                          onClick={() => onOpenServer(srv.id)}
+                          className="text-left font-medium text-white hover:text-emerald-300"
+                        >
+                          {srv.name}
+                        </button>
+                        <div className="font-mono text-xs text-slate-500">{srv.id}</div>
+                      </th>
+                      <td className="px-4 py-3.5 text-slate-300">
+                        <span className="font-medium text-slate-200">{srv.mc_type}</span>{" "}
+                        <span className="text-xs text-slate-400">{srv.mc_version}</span>
+                      </td>
+                      <td className="px-4 py-3.5 font-mono text-xs text-slate-300">
+                        :{srv.host_port}
+                      </td>
+                      <td className="px-4 py-3.5 text-xs text-slate-300">{srv.memory_mb} MB</td>
+                      <td className="px-4 py-3.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <RuntimeStateBadge
+                            state={srv.runtime_state}
+                            health={srv.runtime_health}
+                          />
+                          <OperationBadge operation={srv.active_operation} />
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          {isRunning ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={locked}
+                                onClick={() => void handleQuickAction(srv, "stop")}
+                                className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-200 hover:bg-amber-500/20 disabled:opacity-40"
+                              >
+                                Stop
+                              </button>
+                              <button
+                                type="button"
+                                disabled={locked}
+                                onClick={() => void handleQuickAction(srv, "restart")}
+                                className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                              >
+                                Restart
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={locked}
+                              onClick={() => void handleQuickAction(srv, "start")}
+                              className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-40"
+                            >
+                              Start
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onOpenServer(srv.id)}
+                            className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                          >
+                            Console
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Mobile cards */}
+          <div className="space-y-3 md:hidden">
+            {data.items.map((srv) => {
+              const locked = srv.active_operation !== "none" || actionBusyId === srv.id;
+              const isRunning =
+                srv.runtime_state === "running" || srv.runtime_state === "starting";
+              return (
+                <div
+                  key={srv.id}
+                  className="rounded-xl border border-slate-800 bg-slate-900/70 p-4"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => onOpenServer(srv.id)}
+                        className="text-left text-base font-semibold text-white hover:text-emerald-300"
+                      >
+                        {srv.name}
+                      </button>
+                      <p className="font-mono text-xs text-slate-500">
+                        {srv.id} · :{srv.host_port}
+                      </p>
+                    </div>
+                    <RuntimeStateBadge state={srv.runtime_state} health={srv.runtime_health} />
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                    <span>
+                      {srv.mc_type} {srv.mc_version}
+                    </span>
+                    <span>·</span>
+                    <span>{srv.memory_mb} MB</span>
+                    <OperationBadge operation={srv.active_operation} />
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {isRunning ? (
+                      <button
+                        type="button"
+                        disabled={locked}
+                        onClick={() => void handleQuickAction(srv, "stop")}
+                        className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 disabled:opacity-40"
+                      >
+                        Stop
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={locked}
+                        onClick={() => void handleQuickAction(srv, "start")}
+                        className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-200 disabled:opacity-40"
+                      >
+                        Start
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onOpenServer(srv.id)}
+                      className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200"
+                    >
+                      Open Console
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Pagination */}
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
+            <div className="flex items-center gap-2">
+              <span>
+                Page {data.page} of {data.total_pages} ({data.total} servers)
+              </span>
+              <select
+                aria-label="Items per page"
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number.parseInt(e.target.value, 10));
+                  setPage(1);
+                }}
+                className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200"
+              >
+                <option value={10}>10 / page</option>
+                <option value={20}>20 / page</option>
+                <option value={50}>50 / page</option>
+              </select>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={data.page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1 text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                disabled={data.page >= data.total_pages}
+                onClick={() => setPage((p) => Math.min(data.total_pages, p + 1))}
+                className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1 text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      <CreateServerModal
+        open={createOpen}
+        meta={meta}
+        onClose={() => setCreateOpen(false)}
+        onCreated={() => {
+          void loadServers(true);
+          void loadMeta();
+        }}
+      />
+    </div>
+  );
+}

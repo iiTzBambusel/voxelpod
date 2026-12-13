@@ -5,7 +5,7 @@ from __future__ import annotations
 import ipaddress
 from urllib.parse import urlparse
 
-from fastapi import Request
+from starlette.requests import HTTPConnection
 
 from app.config import IPNetwork, Settings
 
@@ -30,7 +30,7 @@ def _is_trusted_proxy(ip: IPAddress | None, trusted_networks: tuple[IPNetwork, .
     return any(ip in network for network in trusted_networks)
 
 
-def get_client_ip(request: Request, settings: Settings) -> str:
+def get_client_ip(request: HTTPConnection, settings: Settings) -> str:
     """Resolve the client IP, honoring X-Forwarded-For only from trusted proxies."""
     peer_host = request.client.host if request.client else None
     peer_ip = _parse_ip(peer_host)
@@ -55,9 +55,9 @@ def get_client_ip(request: Request, settings: Settings) -> str:
     return str(valid_hops[0])
 
 
-def is_https_request(request: Request, settings: Settings) -> bool:
-    """Determine if the client connection used HTTPS (directly or via trusted proxy)."""
-    if request.url.scheme.lower() == "https":
+def is_https_request(request: HTTPConnection, settings: Settings) -> bool:
+    """Determine if the client connection used HTTPS/WSS (directly or via trusted proxy)."""
+    if request.url.scheme.lower() in {"https", "wss"}:
         return True
 
     peer_host = request.client.host if request.client else None
@@ -70,7 +70,7 @@ def is_https_request(request: Request, settings: Settings) -> bool:
     return first_proto == "https"
 
 
-def should_set_secure_cookie(request: Request, settings: Settings) -> bool:
+def should_set_secure_cookie(request: HTTPConnection, settings: Settings) -> bool:
     """Determine the Secure flag for session cookies."""
     if settings.cookie_secure == "true":
         return True
@@ -100,7 +100,7 @@ def normalize_origin(raw_url: str) -> str | None:
     return f"{scheme}://{host}:{port}"
 
 
-def get_allowed_origins(request: Request, settings: Settings) -> set[str]:
+def get_allowed_origins(request: HTTPConnection, settings: Settings) -> set[str]:
     """Build the set of allowed same-origin / configured public origins."""
     allowed: set[str] = set()
     scheme = "https" if is_https_request(request, settings) else "http"
@@ -114,7 +114,7 @@ def get_allowed_origins(request: Request, settings: Settings) -> set[str]:
     return allowed
 
 
-def verify_request_origin(request: Request, settings: Settings) -> bool:
+def verify_request_origin(request: HTTPConnection, settings: Settings) -> bool:
     """Verify that a mutating request carries a matching Origin or Referer header."""
     raw_origin = request.headers.get("origin") or request.headers.get("referer")
     if not raw_origin:
@@ -123,3 +123,14 @@ def verify_request_origin(request: Request, settings: Settings) -> bool:
     if normalized is None:
         return False
     return normalized in get_allowed_origins(request, settings)
+
+
+def verify_websocket_origin(connection: HTTPConnection, settings: Settings) -> bool:
+    """Verify that a WebSocket handshake carries an explicit, allowed Origin header."""
+    raw_origin = connection.headers.get("origin")
+    if not raw_origin:
+        return False
+    normalized = normalize_origin(raw_origin)
+    if normalized is None:
+        return False
+    return normalized in get_allowed_origins(connection, settings)

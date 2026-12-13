@@ -20,6 +20,11 @@ export class ApiError extends Error {
   }
 }
 
+interface ValidationErrorItem {
+  msg?: string;
+  loc?: Array<string | number>;
+}
+
 interface ErrorPayload {
   detail?: unknown;
 }
@@ -52,6 +57,19 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
       const payload = (await response.json()) as ErrorPayload;
       if (typeof payload.detail === "string" && payload.detail.trim()) {
         message = payload.detail;
+      } else if (Array.isArray(payload.detail) && payload.detail.length > 0) {
+        const formatted = (payload.detail as ValidationErrorItem[])
+          .map((item) => {
+            const loc = Array.isArray(item.loc)
+              ? item.loc.filter((part) => part !== "body").join(".")
+              : "";
+            const msg = typeof item.msg === "string" ? item.msg : "Invalid value";
+            return loc ? `${loc}: ${msg}` : msg;
+          })
+          .join("; ");
+        if (formatted) {
+          message = formatted;
+        }
       }
     } catch {
       // Keep default HTTP message when body is not JSON.
@@ -64,6 +82,10 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
       message,
       Number.isFinite(retryAfterSeconds) ? retryAfterSeconds : undefined,
     );
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
   }
 
   return (await response.json()) as T;

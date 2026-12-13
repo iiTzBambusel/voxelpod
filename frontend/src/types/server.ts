@@ -1,0 +1,91 @@
+export type ServerType = "VANILLA" | "PAPER" | "FORGE" | "NEOFORGE" | "FABRIC";
+
+export type RuntimeState =
+  | "not_created"
+  | "stopped"
+  | "starting"
+  | "running"
+  | "stopping"
+  | "crashed"
+  | "error";
+
+export type ActiveOperation =
+  | "none"
+  | "creating"
+  | "recreating"
+  | "backing_up"
+  | "restoring"
+  | "deleting";
+
+export interface Server {
+  id: string;
+  name: string;
+  mc_type: ServerType | string;
+  mc_version: string;
+  image: string;
+  memory_mb: number;
+  host_port: number;
+  container_id: string | null;
+  runtime_state: RuntimeState;
+  runtime_health: string | null;
+  last_exit_code: number | null;
+  last_error: string | null;
+  active_operation: ActiveOperation;
+  operation_started_at: string | null;
+  eula_accepted_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ServerListResponse {
+  items: Server[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  counts_by_state: Record<string, number>;
+}
+
+export interface ServerMetaResponse {
+  port_range: string;
+  next_available_port: number | null;
+  supported_types: ServerType[];
+  default_image: string;
+  mc_bind_address: string;
+}
+
+export interface ServerCreatePayload {
+  name: string;
+  mc_type: ServerType;
+  mc_version: string;
+  memory_mb: number;
+  host_port: number | null;
+  image: string;
+  accept_eula: true;
+  auto_start: boolean;
+}
+
+export interface ServerUpdatePayload {
+  name?: string;
+  mc_type?: ServerType;
+  mc_version?: string;
+  memory_mb?: number;
+  host_port?: number;
+  image?: string;
+}
+
+export interface CommandResponse {
+  command: string;
+  output: string;
+  executed_at: string;
+}
+
+export interface ListServersParams {
+  search?: string;
+  status?: string;
+  mc_type?: string;
+  sort?: "created_at" | "name" | "host_port" | "runtime_state" | "memory_mb";
+  order?: "asc" | "desc";
+  page?: number;
+  page_size?: number;
+}
