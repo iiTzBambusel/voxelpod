@@ -191,10 +191,14 @@ class VersionCatalogService:
         self,
         *,
         ttl_seconds: float = 900.0,
+        fallback_ttl_seconds: float = 30.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._ttl_seconds = ttl_seconds
-        self._cache: dict[ServerType, tuple[float, str | None, list[str]]] = {}
+        self._fallback_ttl_seconds = fallback_ttl_seconds
+        self._cache: dict[
+            ServerType, tuple[float, str | None, list[str], Literal["cache", "fallback"]]
+        ] = {}
         self._client = httpx.AsyncClient(
             timeout=httpx.Timeout(5.0, connect=3.0),
             headers={"User-Agent": "VoxelPod/0.1.0"},
@@ -210,14 +214,16 @@ class VersionCatalogService:
         """Return cached or freshly fetched Minecraft versions for mc_type."""
         now = time.monotonic()
         cached = self._cache.get(mc_type)
-        if cached is not None and (now - cached[0]) < self._ttl_seconds:
-            _, latest, versions = cached
-            return VersionCatalogResponse(
-                mc_type=mc_type,
-                latest=latest,
-                versions=list(versions),
-                source="cache",
-            )
+        if cached is not None:
+            cached_at, latest, versions, cached_source = cached
+            ttl = self._ttl_seconds if cached_source == "cache" else self._fallback_ttl_seconds
+            if (now - cached_at) < ttl:
+                return VersionCatalogResponse(
+                    mc_type=mc_type,
+                    latest=latest,
+                    versions=list(versions),
+                    source=cached_source,
+                )
 
         url = _VERSION_URLS[mc_type]
         parser = _PARSERS[mc_type]
@@ -227,7 +233,7 @@ class VersionCatalogService:
             payload = response.json()
             latest, versions = parser(payload)
             if versions:
-                self._cache[mc_type] = (now, latest, versions)
+                self._cache[mc_type] = (now, latest, versions, "cache")
                 source: Literal["live", "cache", "fallback"] = "live"
                 return VersionCatalogResponse(
                     mc_type=mc_type,
@@ -238,8 +244,8 @@ class VersionCatalogService:
         except (httpx.HTTPError, ValueError) as exc:
             logger.warning("Failed to fetch version catalog for %s: %s", mc_type, exc)
 
-        if cached is not None:
-            _, latest, versions = cached
+        if cached is not None and cached[3] == "cache":
+            _, latest, versions, _ = cached
             return VersionCatalogResponse(
                 mc_type=mc_type,
                 latest=latest,
@@ -247,6 +253,7 @@ class VersionCatalogService:
                 source="cache",
             )
 
+        self._cache[mc_type] = (now, None, [], "fallback")
         return VersionCatalogResponse(
             mc_type=mc_type,
             latest=None,

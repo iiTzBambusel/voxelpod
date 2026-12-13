@@ -81,6 +81,7 @@ def create_app(
             cipher=cipher,
             settings=resolved_settings,
             rcon_sender=rcon_sender,
+            version_catalog=active_catalog,
         )
 
         application.state.settings = resolved_settings

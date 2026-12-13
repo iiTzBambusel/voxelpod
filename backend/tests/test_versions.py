@@ -189,16 +189,29 @@ async def test_versions_endpoint_and_live_log_version_detection(
                     "mc_type": "NEOFORGE",
                     "mc_version": "LATEST",
                     "accept_eula": True,
-                    "auto_start": True,
+                    "auto_start": False,
                 },
             ).json()
             await app.state.server_manager.wait_for_tasks()
             server_id = created["id"]
 
-            # Seed startup log line containing actual MC version 26.3.
+            # Even before starting, Latest is pre-populated from the catalog.
+            stopped_detail = client.get(f"/api/servers/{server_id}").json()
+            assert stopped_detail["runtime_state"] == "stopped"
+            assert stopped_detail["detected_mc_version"] == "26.3"
+
+            assert (
+                client.post(
+                    f"/api/servers/{server_id}/start",
+                    headers={"Origin": "http://localhost:8000", "X-CSRF-Token": csrf},
+                ).status_code
+                == 200
+            )
+
+            # Seed startup log line containing actual MC version 26.3.1 overriding catalog estimate.
             provider.append_log(
                 f"fake-{server_id}",
-                "[20:30:00] [Server thread/INFO]: Starting minecraft server version 26.3",
+                "[20:30:00] [Server thread/INFO]: Starting minecraft server version 26.3.1",
             )
 
             with client.websocket_connect(
@@ -213,12 +226,12 @@ async def test_versions_endpoint_and_live_log_version_detection(
                 saw_version_update = False
                 for _ in range(5):
                     msg = ws.receive_json()
-                    if msg.get("type") == "status" and msg.get("detected_mc_version") == "26.3":
+                    if msg.get("type") == "status" and msg.get("detected_mc_version") == "26.3.1":
                         saw_version_update = True
                         break
                 assert saw_version_update
 
             detail = client.get(f"/api/servers/{server_id}").json()
-            assert detail["detected_mc_version"] == "26.3"
+            assert detail["detected_mc_version"] == "26.3.1"
     finally:
         await catalog.aclose()
