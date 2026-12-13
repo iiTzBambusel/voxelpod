@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (Lint, Typecheck, Tests)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt -r backend/requirements-dev.txt
+
+      - name: Ruff lint
+        run: ruff check backend
+
+      - name: Ruff format check
+        run: ruff format --check backend
+
+      - name: Mypy typecheck
+        run: mypy --config-file backend/pyproject.toml backend/app
+
+      - name: Run backend unit tests
+        run: pytest backend/tests -m "not integration"
+
+  frontend:
+    name: Frontend (Lint, Typecheck, Build)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm --prefix frontend ci
+
+      - name: ESLint
+        run: npm --prefix frontend run lint
+
+      - name: TypeScript typecheck
+        run: npm --prefix frontend run typecheck
+
+      - name: Vite production build
+        run: npm --prefix frontend run build
+
+  docker:
+    name: Docker (Compose Build & Test Target)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build Docker test target
+        run: >-
+          docker buildx build
+          --target test
+          -f docker/Dockerfile
+          --cache-from type=gha
+          --cache-to type=gha,mode=max
+          --load
+          -t voxelpod-test
+          .
+
+      - name: Run backend unit tests in Docker test target
+        run: docker run --rm voxelpod-test pytest backend/tests -m "not integration"
+
+      - name: Build runtime image via Docker Compose
+        env:
+          VOXELPOD_HOST_DATA_DIR: /tmp/voxelpod-build-check
+        run: docker compose build
