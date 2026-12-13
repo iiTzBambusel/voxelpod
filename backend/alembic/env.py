@@ -6,6 +6,7 @@ from logging.config import fileConfig
 
 from sqlalchemy import engine_from_config, event, pool
 
+import app.models  # noqa: F401 - register ORM models on Base.metadata
 from alembic import context
 from app.config import Settings
 from app.db.base import Base
@@ -13,8 +14,8 @@ from app.db.session import _apply_sqlite_pragmas
 
 config = context.config
 
-if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+if config.config_file_name is not None and config.attributes.get("configure_logger", True):
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 

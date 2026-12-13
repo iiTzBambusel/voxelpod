@@ -2,25 +2,32 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 
 from app import __version__
+from app.api.auth import router as auth_router
 from app.api.health import router as health_router
+from app.api.setup import router as setup_router
 from app.config import Settings
-from app.db.session import create_db_engine
+from app.db.session import create_db_engine, create_session_factory, run_migrations
 from app.providers.base import ServerProvider
 from app.providers.docker_itzg import DockerItzgProvider
+from app.security.crypto import SecretCipher, load_master_key
 from app.security.paths import PathSecurityError, ensure_data_directories, resolve_within_root
+from app.security.rate_limit import AuthRateLimiter
+from app.services.setup import SetupManager
 
 
 def create_app(
     settings: Settings | None = None,
     provider: ServerProvider | None = None,
+    rate_limiter: AuthRateLimiter | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application instance."""
     resolved_settings = settings or Settings()
@@ -28,7 +35,18 @@ def create_app(
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         ensure_data_directories(resolved_settings.data_dir)
+        master_key = load_master_key(resolved_settings)
+        cipher = SecretCipher(master_key)
+
+        await asyncio.to_thread(run_migrations, resolved_settings.sync_database_url)
+
         engine = create_db_engine(resolved_settings.database_url)
+        session_factory = create_session_factory(engine)
+
+        setup_manager = SetupManager()
+        await setup_manager.initialize(session_factory)
+
+        active_limiter = rate_limiter or AuthRateLimiter()
 
         active_provider: ServerProvider
         owns_provider = provider is None
@@ -48,7 +66,11 @@ def create_app(
 
         application.state.settings = resolved_settings
         application.state.db_engine = engine
+        application.state.session_factory = session_factory
         application.state.provider = active_provider
+        application.state.cipher = cipher
+        application.state.setup_manager = setup_manager
+        application.state.rate_limiter = active_limiter
 
         try:
             yield
@@ -62,7 +84,23 @@ def create_app(
         version=__version__,
         lifespan=lifespan,
     )
+
+    @app.middleware("http")
+    async def add_security_headers(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "same-origin")
+        if request.url.path.startswith("/api/auth/") or request.url.path.startswith("/api/setup"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
     app.include_router(health_router)
+    app.include_router(setup_router)
+    app.include_router(auth_router)
 
     static_dir = resolved_settings.static_dir
     if static_dir is not None and static_dir.is_dir():

@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
+import { fetchMe, fetchSetupStatus, logout, logoutAll } from "./api/auth";
 import { fetchHealth } from "./api/health";
+import { LoginPage } from "./pages/LoginPage";
+import { SetupPage } from "./pages/SetupPage";
+import type { AuthResponse, User } from "./types/auth";
 import type { HealthResponse } from "./types/health";
+
+type ViewState = "loading" | "setup" | "login" | "authenticated";
 
 function StatusBadge({ ok, label }: { ok: boolean; label: string }) {
   return (
@@ -17,50 +23,156 @@ function StatusBadge({ ok, label }: { ok: boolean; label: string }) {
 }
 
 export default function App() {
+  const [view, setView] = useState<ViewState>("loading");
+  const [user, setUser] = useState<User | null>(null);
+  const [bootError, setBootError] = useState<string | null>(null);
+
   const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [healthError, setHealthError] = useState<string | null>(null);
+  const [healthLoading, setHealthLoading] = useState<boolean>(false);
+  const [signingOut, setSigningOut] = useState<boolean>(false);
 
   const loadHealth = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+    setHealthLoading(true);
+    setHealthError(null);
     try {
       const data = await fetchHealth();
       setHealth(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load health status");
+      setHealthError(err instanceof Error ? err.message : "Failed to load health status");
     } finally {
-      setLoading(false);
+      setHealthLoading(false);
+    }
+  }, []);
+
+  const bootstrapAuth = useCallback(async () => {
+    setBootError(null);
+    try {
+      const status = await fetchSetupStatus();
+      if (status.setup_required) {
+        setUser(null);
+        setView("setup");
+        return;
+      }
+      try {
+        const me = await fetchMe();
+        setUser(me.user);
+        setView("authenticated");
+      } catch {
+        setUser(null);
+        setView("login");
+      }
+    } catch (err) {
+      setBootError(err instanceof Error ? err.message : "Failed to connect to VoxelPod backend");
+      setView("login");
     }
   }, []);
 
   useEffect(() => {
-    void loadHealth();
-  }, [loadHealth]);
+    void bootstrapAuth();
+  }, [bootstrapAuth]);
+
+  useEffect(() => {
+    if (view === "authenticated") {
+      void loadHealth();
+    }
+  }, [view, loadHealth]);
+
+  function handleAuthenticated(auth: AuthResponse) {
+    setUser(auth.user);
+    setBootError(null);
+    setView("authenticated");
+  }
+
+  async function handleLogout(allDevices: boolean) {
+    setSigningOut(true);
+    try {
+      if (allDevices) {
+        await logoutAll();
+      } else {
+        await logout();
+      }
+    } finally {
+      setUser(null);
+      setHealth(null);
+      setSigningOut(false);
+      setView("login");
+    }
+  }
+
+  if (view === "loading") {
+    return (
+      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-12 text-center">
+        <p className="text-sm text-slate-400">Loading VoxelPod...</p>
+      </main>
+    );
+  }
+
+  if (view === "setup") {
+    return <SetupPage onSuccess={handleAuthenticated} />;
+  }
+
+  if (view === "login") {
+    return (
+      <>
+        {bootError && (
+          <div className="mx-auto max-w-md px-6 pt-6">
+            <div
+              role="alert"
+              className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3.5 text-sm text-rose-200"
+            >
+              {bootError}
+            </div>
+          </div>
+        )}
+        <LoginPage onSuccess={handleAuthenticated} />
+      </>
+    );
+  }
 
   return (
     <main className="mx-auto flex min-h-screen max-w-3xl flex-col justify-center px-6 py-12">
       <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-8 shadow-xl">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight text-white">VoxelPod</h1>
             <p className="mt-1 text-sm text-slate-400">
-              Minecraft Server Dashboard — System Health
+              Minecraft Server Dashboard — Signed in as{" "}
+              <span className="font-medium text-slate-200">{user?.username}</span>
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => void loadHealth()}
-            disabled={loading}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
-          >
-            {loading ? "Checking..." : "Refresh"}
-          </button>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => void loadHealth()}
+              disabled={healthLoading}
+              className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
+            >
+              {healthLoading ? "Checking..." : "Refresh"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleLogout(false)}
+              disabled={signingOut}
+              className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
+            >
+              Sign out
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleLogout(true)}
+              disabled={signingOut}
+              className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 py-2 text-sm font-medium text-rose-200 transition hover:bg-rose-500/20 disabled:opacity-50"
+            >
+              Sign out all devices
+            </button>
+          </div>
         </div>
 
-        {error && (
+        {healthError && (
           <div className="mt-6 rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
-            {error}
+            {healthError}
           </div>
         )}
 
