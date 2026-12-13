@@ -173,7 +173,9 @@ async def _sync_server_from_docker(
     server.runtime_state = status.state
     server.runtime_health = status.health
     server.last_exit_code = status.exit_code
-    if server.detected_mc_version is None and status.state in ("running", "starting"):
+    if status.state in ("running", "starting") or (
+        status.state == "stopped" and server.detected_mc_version is None
+    ):
         await _detect_version_from_logs(server, primary.container_id, provider)
 
 
@@ -183,7 +185,7 @@ async def _detect_version_from_logs(
     provider: ServerProvider,
 ) -> None:
     try:
-        async for line in provider.stream_logs(container_id, tail=150, follow=False):
+        async for line in provider.stream_logs(container_id, tail=400, follow=False):
             detected = extract_mc_version_from_log(line)
             if detected:
                 server.detected_mc_version = detected
@@ -319,7 +321,9 @@ async def handle_container_event(
                 server.runtime_state = status.state
                 server.runtime_health = status.health
                 server.last_exit_code = status.exit_code
-                if server.detected_mc_version is None and status.state in ("running", "starting"):
+                if status.state in ("running", "starting") or (
+                    status.state == "stopped" and server.detected_mc_version is None
+                ):
                     await _detect_version_from_logs(server, event.container_id, provider)
 
         await db.commit()

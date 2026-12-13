@@ -7,7 +7,7 @@ import logging
 import secrets
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -22,12 +22,13 @@ from app.providers.base import (
     ServerCreateSpec,
     ServerProvider,
 )
-from app.schemas.server import ServerCreateRequest, ServerUpdateRequest
+from app.schemas.server import ServerCreateRequest, ServerType, ServerUpdateRequest
 from app.security.crypto import SecretCipher
 from app.security.paths import PathSecurityError, safe_remove_tree
 from app.services.ports import allocate_port
 from app.services.rcon import RconError, send_rcon_command
 from app.services.secrets import delete_encrypted_secret, get_encrypted_secret, set_encrypted_secret
+from app.services.versions import VersionCatalogService
 
 logger = logging.getLogger("voxelpod.servers")
 
@@ -106,6 +107,7 @@ class ServerManager:
         settings: Settings,
         broadcaster: StatusBroadcaster | None = None,
         rcon_sender: RconSender = send_rcon_command,
+        version_catalog: VersionCatalogService | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._provider = provider
@@ -113,7 +115,21 @@ class ServerManager:
         self._settings = settings
         self.broadcaster = broadcaster or StatusBroadcaster()
         self._rcon_sender = rcon_sender
+        self._version_catalog = version_catalog
         self._tasks: set[asyncio.Task[None]] = set()
+
+    async def _resolve_initial_version(self, mc_type: str, mc_version: str) -> str | None:
+        upper = mc_version.strip().upper()
+        if upper == "LATEST":
+            if self._version_catalog is None:
+                return None
+            if mc_type in ("VANILLA", "PAPER", "FORGE", "NEOFORGE", "FABRIC"):
+                catalog = await self._version_catalog.get_versions(cast(ServerType, mc_type))
+                return catalog.latest
+            return None
+        if upper == "SNAPSHOT":
+            return None
+        return mc_version
 
     def _track_task(self, coro: Awaitable[None]) -> asyncio.Task[None]:
         task = asyncio.create_task(self._run_tracked(coro))
@@ -245,6 +261,10 @@ class ServerManager:
         """Persist a new server with encrypted RCON secret and provision its container."""
         server_id = f"srv_{secrets.token_hex(6)}"
         rcon_password = secrets.token_urlsafe(24)
+        initial_detected = await self._resolve_initial_version(
+            payload.mc_type,
+            payload.mc_version,
+        )
         now = datetime.now(UTC)
 
         for attempt in range(2):
@@ -254,11 +274,6 @@ class ServerManager:
                     self._provider,
                     self._settings,
                     payload.host_port,
-                )
-                initial_detected = (
-                    None
-                    if payload.mc_version.upper() in ("LATEST", "SNAPSHOT")
-                    else payload.mc_version
                 )
                 server = Server(
                     id=server_id,
@@ -368,22 +383,20 @@ class ServerManager:
                 )
 
             recreate_needed = False
+            type_or_version_changed = False
             if payload.mc_type is not None and payload.mc_type != server.mc_type:
                 server.mc_type = payload.mc_type
-                server.detected_mc_version = (
-                    None
-                    if server.mc_version.upper() in ("LATEST", "SNAPSHOT")
-                    else server.mc_version
-                )
+                type_or_version_changed = True
                 recreate_needed = True
             if payload.mc_version is not None and payload.mc_version != server.mc_version:
                 server.mc_version = payload.mc_version
-                server.detected_mc_version = (
-                    None
-                    if payload.mc_version.upper() in ("LATEST", "SNAPSHOT")
-                    else payload.mc_version
-                )
+                type_or_version_changed = True
                 recreate_needed = True
+            if type_or_version_changed:
+                server.detected_mc_version = await self._resolve_initial_version(
+                    server.mc_type,
+                    server.mc_version,
+                )
             if payload.memory_mb is not None and payload.memory_mb != server.memory_mb:
                 server.memory_mb = payload.memory_mb
                 recreate_needed = True
