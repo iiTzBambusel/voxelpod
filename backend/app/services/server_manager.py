@@ -1,0 +1,709 @@
+"""Server lifecycle orchestration, operation locking, RCON, and status broadcasting."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import secrets
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.config import Settings
+from app.models.server import Server
+from app.providers.base import (
+    ActiveOperation,
+    ContainerNotFoundError,
+    ProviderError,
+    ServerCreateSpec,
+    ServerProvider,
+)
+from app.schemas.server import ServerCreateRequest, ServerUpdateRequest
+from app.security.crypto import SecretCipher
+from app.security.paths import PathSecurityError, safe_remove_tree
+from app.services.ports import allocate_port
+from app.services.rcon import RconError, send_rcon_command
+from app.services.secrets import delete_encrypted_secret, get_encrypted_secret, set_encrypted_secret
+
+logger = logging.getLogger("voxelpod.servers")
+
+RconSender = Callable[[str, int, str, str], Awaitable[str]]
+
+
+class ServerNotFoundError(LookupError):
+    """Raised when a requested server does not exist."""
+
+
+class ServerConflictError(RuntimeError):
+    """Raised when an operation conflicts with the server's lock or state."""
+
+
+class ServerOperationError(RuntimeError):
+    """Raised when a container/RCON operation fails."""
+
+
+def rcon_secret_key(server_id: str) -> str:
+    """Return the app_secrets key for a server's RCON password."""
+    return f"server:{server_id}:rcon_password"
+
+
+class StatusBroadcaster:
+    """In-memory pub/sub for pushing server status updates to active WebSockets."""
+
+    def __init__(self) -> None:
+        self._subscribers: dict[str, set[asyncio.Queue[dict[str, Any]]]] = {}
+
+    def subscribe(self, server_id: str) -> asyncio.Queue[dict[str, Any]]:
+        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=64)
+        self._subscribers.setdefault(server_id, set()).add(queue)
+        return queue
+
+    def unsubscribe(self, server_id: str, queue: asyncio.Queue[dict[str, Any]]) -> None:
+        subs = self._subscribers.get(server_id)
+        if subs is None:
+            return
+        subs.discard(queue)
+        if not subs:
+            self._subscribers.pop(server_id, None)
+
+    async def publish(self, server_id: str, payload: dict[str, Any]) -> None:
+        for queue in list(self._subscribers.get(server_id, ())):
+            if queue.full():
+                try:
+                    queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+            queue.put_nowait(payload)
+
+
+def _server_status_event(server: Server) -> dict[str, Any]:
+    return {
+        "type": "status",
+        "server_id": server.id,
+        "container_id": server.container_id,
+        "runtime_state": server.runtime_state,
+        "runtime_health": server.runtime_health,
+        "last_exit_code": server.last_exit_code,
+        "last_error": server.last_error,
+        "active_operation": server.active_operation,
+        "detected_mc_version": server.detected_mc_version,
+    }
+
+
+class ServerManager:
+    """Coordinates SQLite server state, operation locks, Docker provider, and RCON."""
+
+    def __init__(
+        self,
+        *,
+        session_factory: async_sessionmaker[AsyncSession],
+        provider: ServerProvider,
+        cipher: SecretCipher,
+        settings: Settings,
+        broadcaster: StatusBroadcaster | None = None,
+        rcon_sender: RconSender = send_rcon_command,
+    ) -> None:
+        self._session_factory = session_factory
+        self._provider = provider
+        self._cipher = cipher
+        self._settings = settings
+        self.broadcaster = broadcaster or StatusBroadcaster()
+        self._rcon_sender = rcon_sender
+        self._tasks: set[asyncio.Task[None]] = set()
+
+    def _track_task(self, coro: Awaitable[None]) -> asyncio.Task[None]:
+        task = asyncio.create_task(self._run_tracked(coro))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return task
+
+    async def _run_tracked(self, coro: Awaitable[None]) -> None:
+        try:
+            await coro
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Unhandled exception in background server task.")
+
+    async def wait_for_tasks(self, timeout_seconds: float = 5.0) -> None:
+        """Wait for all active background provisioning/recreate tasks to finish."""
+        pending = [task for task in self._tasks if not task.done()]
+        if not pending:
+            return
+        await asyncio.wait(pending, timeout=timeout_seconds)
+
+    async def shutdown(self) -> None:
+        """Cancel and await any pending background tasks on application shutdown."""
+        pending = [task for task in self._tasks if not task.done()]
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+
+    async def _require_server(self, db: AsyncSession, server_id: str) -> Server:
+        server = await db.get(Server, server_id)
+        if server is None:
+            raise ServerNotFoundError(f"Server '{server_id}' not found.")
+        return server
+
+    async def _acquire_operation(
+        self,
+        db: AsyncSession,
+        server_id: str,
+        operation: ActiveOperation,
+    ) -> Server:
+        now = datetime.now(UTC)
+        stmt = (
+            update(Server)
+            .where(Server.id == server_id, Server.active_operation == "none")
+            .values(
+                active_operation=operation,
+                operation_started_at=now,
+                last_error=None,
+                updated_at=now,
+            )
+        )
+        result = await db.execute(stmt)
+        if result.rowcount == 0:  # type: ignore[attr-defined]
+            existing = await db.get(Server, server_id)
+            if existing is None:
+                raise ServerNotFoundError(f"Server '{server_id}' not found.")
+            raise ServerConflictError(
+                f"Server '{server_id}' is busy with operation '{existing.active_operation}'."
+            )
+        await db.commit()
+        server = await db.get(Server, server_id)
+        if server is None:
+            raise ServerNotFoundError(f"Server '{server_id}' not found.")
+        await self.broadcaster.publish(server_id, _server_status_event(server))
+        return server
+
+    async def list_servers(
+        self,
+        *,
+        search: str | None = None,
+        status: str | None = None,
+        mc_type: str | None = None,
+        sort: str = "created_at",
+        order: str = "desc",
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[Server], int, dict[str, int]]:
+        """Query servers with search, filtering, sorting, pagination, and state counts."""
+        async with self._session_factory() as db:
+            counts_rows = (
+                await db.execute(
+                    select(Server.runtime_state, func.count(Server.id)).group_by(
+                        Server.runtime_state
+                    )
+                )
+            ).all()
+            counts_by_state = {str(state): int(cnt) for state, cnt in counts_rows}
+
+            stmt = select(Server)
+            count_stmt = select(func.count(Server.id))
+
+            filters = []
+            if search and search.strip():
+                term = f"%{search.strip()}%"
+                filters.append(or_(Server.name.ilike(term), Server.id.ilike(term)))
+            if status and status.strip():
+                filters.append(Server.runtime_state == status.strip().lower())
+            if mc_type and mc_type.strip():
+                filters.append(Server.mc_type == mc_type.strip().upper())
+
+            for flt in filters:
+                stmt = stmt.where(flt)
+                count_stmt = count_stmt.where(flt)
+
+            total = int((await db.execute(count_stmt)).scalar_one())
+
+            sort_columns = {
+                "name": Server.name,
+                "host_port": Server.host_port,
+                "runtime_state": Server.runtime_state,
+                "created_at": Server.created_at,
+                "memory_mb": Server.memory_mb,
+            }
+            sort_col = sort_columns.get(sort, Server.created_at)
+            stmt = stmt.order_by(sort_col.asc() if order == "asc" else sort_col.desc())
+            stmt = stmt.offset((page - 1) * page_size).limit(page_size)
+
+            items = list((await db.execute(stmt)).scalars().all())
+            return items, total, counts_by_state
+
+    async def get_server(self, server_id: str) -> Server:
+        """Return a single server record or raise ServerNotFoundError."""
+        async with self._session_factory() as db:
+            return await self._require_server(db, server_id)
+
+    async def create_server(self, payload: ServerCreateRequest) -> Server:
+        """Persist a new server with encrypted RCON secret and provision its container."""
+        server_id = f"srv_{secrets.token_hex(6)}"
+        rcon_password = secrets.token_urlsafe(24)
+        now = datetime.now(UTC)
+
+        for attempt in range(2):
+            async with self._session_factory() as db:
+                host_port = await allocate_port(
+                    db,
+                    self._provider,
+                    self._settings,
+                    payload.host_port,
+                )
+                initial_detected = (
+                    None
+                    if payload.mc_version.upper() in ("LATEST", "SNAPSHOT")
+                    else payload.mc_version
+                )
+                server = Server(
+                    id=server_id,
+                    name=payload.name,
+                    mc_type=payload.mc_type,
+                    mc_version=payload.mc_version,
+                    detected_mc_version=initial_detected,
+                    image=payload.image,
+                    memory_mb=payload.memory_mb,
+                    host_port=host_port,
+                    container_id=None,
+                    runtime_state="not_created",
+                    runtime_health=None,
+                    last_exit_code=None,
+                    last_error=None,
+                    active_operation="creating",
+                    operation_started_at=now,
+                    eula_accepted_at=now,
+                )
+                db.add(server)
+                await set_encrypted_secret(
+                    db,
+                    self._cipher,
+                    rcon_secret_key(server_id),
+                    rcon_password,
+                )
+                try:
+                    await db.commit()
+                    await db.refresh(server)
+                    break
+                except IntegrityError as exc:
+                    await db.rollback()
+                    if payload.host_port is None and attempt == 0:
+                        continue
+                    raise ServerConflictError("Host port is already allocated.") from exc
+
+        self._track_task(self._provision_container(server_id, auto_start=payload.auto_start))
+        return server
+
+    async def _provision_container(self, server_id: str, *, auto_start: bool) -> None:
+        async with self._session_factory() as db:
+            server = await db.get(Server, server_id)
+            if server is None:
+                return
+            rcon_password = await get_encrypted_secret(
+                db,
+                self._cipher,
+                rcon_secret_key(server_id),
+            )
+            if not rcon_password:
+                server.runtime_state = "error"
+                server.last_error = "Missing encrypted RCON secret."
+                server.active_operation = "none"
+                server.operation_started_at = None
+                await db.commit()
+                return
+
+            spec = ServerCreateSpec(
+                server_id=server.id,
+                host_port=server.host_port,
+                rcon_password=rcon_password,
+                accept_eula=True,
+                image=server.image,
+                mc_type=server.mc_type,
+                mc_version=server.mc_version,
+                memory_mb=server.memory_mb,
+            )
+
+        try:
+            await self._provider.ensure_image(spec.image)
+            container_id = await self._provider.create_server(spec)
+            if auto_start:
+                await self._provider.start_server(container_id)
+            status = await self._provider.get_status(container_id)
+        except Exception as exc:
+            async with self._session_factory() as db:
+                server = await db.get(Server, server_id)
+                if server is not None:
+                    server.runtime_state = "error"
+                    server.last_error = str(exc)
+                    server.active_operation = "none"
+                    server.operation_started_at = None
+                    await db.commit()
+                    await self.broadcaster.publish(server_id, _server_status_event(server))
+            return
+
+        async with self._session_factory() as db:
+            server = await db.get(Server, server_id)
+            if server is not None:
+                server.container_id = container_id
+                server.runtime_state = status.state
+                server.runtime_health = status.health
+                server.last_exit_code = status.exit_code
+                server.last_error = None
+                server.active_operation = "none"
+                server.operation_started_at = None
+                await db.commit()
+                await self.broadcaster.publish(server_id, _server_status_event(server))
+
+    async def update_server(self, server_id: str, payload: ServerUpdateRequest) -> Server:
+        """Update server metadata or recreate its container if runtime config changed."""
+        async with self._session_factory() as db:
+            server = await self._require_server(db, server_id)
+            if server.active_operation != "none":
+                raise ServerConflictError(
+                    f"Server '{server_id}' is busy with operation '{server.active_operation}'."
+                )
+
+            recreate_needed = False
+            if payload.mc_type is not None and payload.mc_type != server.mc_type:
+                server.mc_type = payload.mc_type
+                server.detected_mc_version = (
+                    None
+                    if server.mc_version.upper() in ("LATEST", "SNAPSHOT")
+                    else server.mc_version
+                )
+                recreate_needed = True
+            if payload.mc_version is not None and payload.mc_version != server.mc_version:
+                server.mc_version = payload.mc_version
+                server.detected_mc_version = (
+                    None
+                    if payload.mc_version.upper() in ("LATEST", "SNAPSHOT")
+                    else payload.mc_version
+                )
+                recreate_needed = True
+            if payload.memory_mb is not None and payload.memory_mb != server.memory_mb:
+                server.memory_mb = payload.memory_mb
+                recreate_needed = True
+            if payload.image is not None and payload.image != server.image:
+                server.image = payload.image
+                recreate_needed = True
+            if payload.host_port is not None and payload.host_port != server.host_port:
+                allocated = await allocate_port(
+                    db,
+                    self._provider,
+                    self._settings,
+                    payload.host_port,
+                    exclude_server_id=server_id,
+                )
+                server.host_port = allocated
+                recreate_needed = True
+
+            if payload.name is not None:
+                server.name = payload.name
+
+            if not recreate_needed:
+                await db.commit()
+                await db.refresh(server)
+                return server
+
+            was_running = server.runtime_state in ("running", "starting")
+            old_container_id = server.container_id
+            server.active_operation = "recreating"
+            server.operation_started_at = datetime.now(UTC)
+            server.last_error = None
+            await db.commit()
+            await db.refresh(server)
+            await self.broadcaster.publish(server_id, _server_status_event(server))
+
+        self._track_task(
+            self._recreate_container(
+                server_id,
+                old_container_id=old_container_id,
+                was_running=was_running,
+            )
+        )
+        return server
+
+    async def _recreate_container(
+        self,
+        server_id: str,
+        *,
+        old_container_id: str | None,
+        was_running: bool,
+    ) -> None:
+        async with self._session_factory() as db:
+            server = await db.get(Server, server_id)
+            if server is None:
+                return
+            rcon_password = await get_encrypted_secret(
+                db,
+                self._cipher,
+                rcon_secret_key(server_id),
+            )
+            if not rcon_password:
+                server.runtime_state = "error"
+                server.last_error = "Missing encrypted RCON secret."
+                server.active_operation = "none"
+                server.operation_started_at = None
+                await db.commit()
+                return
+
+            spec = ServerCreateSpec(
+                server_id=server.id,
+                host_port=server.host_port,
+                rcon_password=rcon_password,
+                accept_eula=True,
+                image=server.image,
+                mc_type=server.mc_type,
+                mc_version=server.mc_version,
+                memory_mb=server.memory_mb,
+            )
+
+        try:
+            if old_container_id:
+                try:
+                    status = await self._provider.get_status(old_container_id)
+                    if status.state in ("running", "starting"):
+                        await self._provider.stop_server(
+                            old_container_id,
+                            timeout_seconds=self._settings.stop_timeout_seconds,
+                        )
+                    await self._provider.remove_server(old_container_id, force=True)
+                except ContainerNotFoundError:
+                    pass
+
+            await self._provider.ensure_image(spec.image)
+            new_container_id = await self._provider.create_server(spec)
+            if was_running:
+                await self._provider.start_server(new_container_id)
+            status = await self._provider.get_status(new_container_id)
+        except Exception as exc:
+            async with self._session_factory() as db:
+                server = await db.get(Server, server_id)
+                if server is not None:
+                    server.runtime_state = "error"
+                    server.last_error = str(exc)
+                    server.active_operation = "none"
+                    server.operation_started_at = None
+                    await db.commit()
+                    await self.broadcaster.publish(server_id, _server_status_event(server))
+            return
+
+        async with self._session_factory() as db:
+            server = await db.get(Server, server_id)
+            if server is not None:
+                server.container_id = new_container_id
+                server.runtime_state = status.state
+                server.runtime_health = status.health
+                server.last_exit_code = status.exit_code
+                server.last_error = None
+                server.active_operation = "none"
+                server.operation_started_at = None
+                await db.commit()
+                await self.broadcaster.publish(server_id, _server_status_event(server))
+
+    async def start_server(self, server_id: str) -> Server:
+        """Start a server container (creating it first if not yet created)."""
+        async with self._session_factory() as db:
+            server = await self._require_server(db, server_id)
+            if server.active_operation != "none":
+                raise ServerConflictError(
+                    f"Server '{server_id}' is busy with operation '{server.active_operation}'."
+                )
+            container_id = server.container_id
+            if container_id is None:
+                rcon_password = await get_encrypted_secret(
+                    db,
+                    self._cipher,
+                    rcon_secret_key(server_id),
+                )
+                if not rcon_password:
+                    raise ServerOperationError("Missing encrypted RCON secret.")
+                spec = ServerCreateSpec(
+                    server_id=server.id,
+                    host_port=server.host_port,
+                    rcon_password=rcon_password,
+                    accept_eula=True,
+                    image=server.image,
+                    mc_type=server.mc_type,
+                    mc_version=server.mc_version,
+                    memory_mb=server.memory_mb,
+                )
+                await self._provider.ensure_image(spec.image)
+                container_id = await self._provider.create_server(spec)
+                server.container_id = container_id
+
+            server.runtime_state = "starting"
+            server.last_error = None
+            await db.commit()
+
+        try:
+            await self._provider.start_server(container_id)
+            status = await self._provider.get_status(container_id)
+        except ProviderError as exc:
+            async with self._session_factory() as db:
+                server = await self._require_server(db, server_id)
+                server.runtime_state = "error"
+                server.last_error = str(exc)
+                await db.commit()
+                await self.broadcaster.publish(server_id, _server_status_event(server))
+            raise ServerOperationError(str(exc)) from exc
+
+        async with self._session_factory() as db:
+            server = await self._require_server(db, server_id)
+            server.container_id = container_id
+            server.runtime_state = status.state
+            server.runtime_health = status.health
+            server.last_exit_code = status.exit_code
+            await db.commit()
+            await db.refresh(server)
+            await self.broadcaster.publish(server_id, _server_status_event(server))
+            return server
+
+    async def stop_server(self, server_id: str) -> Server:
+        """Gracefully stop a running server container."""
+        async with self._session_factory() as db:
+            server = await self._require_server(db, server_id)
+            if server.active_operation != "none":
+                raise ServerConflictError(
+                    f"Server '{server_id}' is busy with operation '{server.active_operation}'."
+                )
+            if not server.container_id:
+                raise ServerConflictError("Server container has not been created yet.")
+            container_id = server.container_id
+            server.runtime_state = "stopping"
+            server.last_error = None
+            await db.commit()
+
+        try:
+            await self._provider.stop_server(
+                container_id,
+                timeout_seconds=self._settings.stop_timeout_seconds,
+            )
+            status = await self._provider.get_status(container_id)
+        except ProviderError as exc:
+            raise ServerOperationError(str(exc)) from exc
+
+        async with self._session_factory() as db:
+            server = await self._require_server(db, server_id)
+            server.runtime_state = status.state
+            server.runtime_health = status.health
+            server.last_exit_code = status.exit_code
+            await db.commit()
+            await db.refresh(server)
+            await self.broadcaster.publish(server_id, _server_status_event(server))
+            return server
+
+    async def restart_server(self, server_id: str) -> Server:
+        """Gracefully restart a server container."""
+        async with self._session_factory() as db:
+            server = await self._require_server(db, server_id)
+            if server.active_operation != "none":
+                raise ServerConflictError(
+                    f"Server '{server_id}' is busy with operation '{server.active_operation}'."
+                )
+            if not server.container_id:
+                raise ServerConflictError("Server container has not been created yet.")
+            container_id = server.container_id
+            server.runtime_state = "stopping"
+            server.last_error = None
+            await db.commit()
+
+        try:
+            await self._provider.restart_server(
+                container_id,
+                timeout_seconds=self._settings.stop_timeout_seconds,
+            )
+            status = await self._provider.get_status(container_id)
+        except ProviderError as exc:
+            raise ServerOperationError(str(exc)) from exc
+
+        async with self._session_factory() as db:
+            server = await self._require_server(db, server_id)
+            server.runtime_state = status.state
+            server.runtime_health = status.health
+            server.last_exit_code = status.exit_code
+            await db.commit()
+            await db.refresh(server)
+            await self.broadcaster.publish(server_id, _server_status_event(server))
+            return server
+
+    async def delete_server(self, server_id: str, *, delete_data: bool = False) -> None:
+        """Remove a server's container, DB record, RCON secret, and optionally its disk data."""
+        async with self._session_factory() as db:
+            server = await self._acquire_operation(db, server_id, "deleting")
+            container_id = server.container_id
+
+        if container_id:
+            try:
+                status = await self._provider.get_status(container_id)
+                if status.state in ("running", "starting"):
+                    await self._provider.stop_server(
+                        container_id,
+                        timeout_seconds=self._settings.stop_timeout_seconds,
+                    )
+                await self._provider.remove_server(container_id, force=True)
+            except ContainerNotFoundError:
+                pass
+            except ProviderError as exc:
+                logger.warning(
+                    "Container cleanup during delete failed for '%s': %s",
+                    server_id,
+                    exc,
+                )
+
+        async with self._session_factory() as db:
+            await delete_encrypted_secret(db, rcon_secret_key(server_id))
+            existing = await db.get(Server, server_id)
+            if existing is not None:
+                await db.delete(existing)
+            await db.commit()
+
+        if delete_data:
+            servers_root = self._settings.data_dir / "servers"
+            try:
+                await asyncio.to_thread(safe_remove_tree, servers_root, server_id)
+            except PathSecurityError as exc:
+                raise ServerOperationError(f"Refused unsafe data deletion: {exc}") from exc
+
+        await self.broadcaster.publish(server_id, {"type": "deleted", "server_id": server_id})
+
+    async def update_detected_mc_version(self, server_id: str, version: str) -> None:
+        """Persist a newly detected Minecraft version and broadcast updated status."""
+        async with self._session_factory() as db:
+            server = await db.get(Server, server_id)
+            if server is None or server.detected_mc_version == version:
+                return
+            server.detected_mc_version = version
+            await db.commit()
+            await db.refresh(server)
+            payload = _server_status_event(server)
+        await self.broadcaster.publish(server_id, payload)
+
+    async def execute_rcon_command(self, server_id: str, command: str) -> tuple[str, datetime]:
+        """Decrypt the server RCON secret in memory and send a single RCON command."""
+        async with self._session_factory() as db:
+            server = await self._require_server(db, server_id)
+            if server.active_operation != "none":
+                raise ServerConflictError(
+                    f"Server '{server_id}' is busy with operation '{server.active_operation}'."
+                )
+            if server.runtime_state not in ("running", "starting") or not server.container_id:
+                raise ServerConflictError(
+                    "Server must be running or starting to accept RCON commands."
+                )
+            container_id = server.container_id
+            password = await get_encrypted_secret(db, self._cipher, rcon_secret_key(server_id))
+            if not password:
+                raise ServerOperationError("Missing encrypted RCON secret.")
+
+        try:
+            endpoint = await self._provider.get_rcon_endpoint(container_id)
+            output = await self._rcon_sender(endpoint.host, endpoint.port, password, command)
+        except (ProviderError, RconError) as exc:
+            raise ServerOperationError(str(exc)) from exc
+
+        return output, datetime.now(UTC)

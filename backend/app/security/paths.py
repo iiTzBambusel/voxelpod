@@ -158,3 +158,33 @@ def write_secret_file(server_dir: Path, filename: str, secret_value: str) -> Pat
         raise
 
     return target
+
+
+def safe_remove_tree(root: Path, relative_dir: str) -> bool:
+    """Safely remove a directory inside root without ever following symlinks.
+
+    Returns True if the directory existed and was removed, False if it did not exist.
+    """
+    resolved_root = root.resolve()
+    target = resolve_within_root(resolved_root, relative_dir, allow_symlinks=False)
+    if target == resolved_root:
+        raise PathSecurityError("Refusing to remove root directory itself.")
+    if not target.exists():
+        return False
+    if not target.is_dir():
+        raise PathSecurityError(f"Expected directory to remove, got file: {target}")
+
+    for dirpath, dirnames, filenames in os.walk(target, topdown=False, followlinks=False):
+        current_dir = Path(dirpath)
+        for name in filenames:
+            entry = current_dir / name
+            entry.unlink(missing_ok=True)
+        for name in dirnames:
+            subdir = current_dir / name
+            if subdir.is_symlink():
+                subdir.unlink(missing_ok=True)
+            else:
+                subdir.rmdir()
+
+    target.rmdir()
+    return True

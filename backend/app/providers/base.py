@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
@@ -36,9 +37,24 @@ RuntimeState = Literal[
     "error",
 ]
 
+ActiveOperation = Literal[
+    "none",
+    "creating",
+    "recreating",
+    "backing_up",
+    "restoring",
+    "deleting",
+]
+
+SUPPORTED_MC_TYPES: tuple[str, ...] = ("VANILLA", "PAPER", "FORGE", "NEOFORGE", "FABRIC")
+
 
 class ProviderError(RuntimeError):
     """Raised when a container provider operation fails."""
+
+
+class ContainerNotFoundError(ProviderError):
+    """Raised when a referenced managed container does not exist."""
 
 
 def validate_allowed_image(image: str) -> str:
@@ -98,6 +114,28 @@ class RconEndpoint:
     port: int = 25575
 
 
+@dataclass(frozen=True, slots=True)
+class ManagedContainer:
+    """Summary of a Docker container labeled with voxelpod.managed=true."""
+
+    container_id: str
+    server_id: str
+    name: str
+    state: str
+    status_text: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ContainerEvent:
+    """Normalized Docker container lifecycle/health event for a managed server."""
+
+    action: str
+    container_id: str
+    server_id: str
+    health_status: str | None = None
+    exit_code: int | None = None
+
+
 class ServerProvider(Protocol):
     """Abstract interface for Minecraft server container orchestration."""
 
@@ -107,6 +145,10 @@ class ServerProvider(Protocol):
 
     async def pull_image(self, image: str) -> None:
         """Ensure the whitelisted container image is available locally."""
+        ...
+
+    async def ensure_image(self, image: str) -> None:
+        """Pull the whitelisted container image only if not already present locally."""
         ...
 
     async def create_server(self, spec: ServerCreateSpec) -> str:
@@ -121,6 +163,10 @@ class ServerProvider(Protocol):
         """Gracefully stop a managed container."""
         ...
 
+    async def restart_server(self, container_id: str, timeout_seconds: int = 30) -> None:
+        """Gracefully restart a managed container."""
+        ...
+
     async def remove_server(self, container_id: str, force: bool = False) -> None:
         """Remove a managed container."""
         ...
@@ -131,6 +177,28 @@ class ServerProvider(Protocol):
 
     async def get_rcon_endpoint(self, container_id: str) -> RconEndpoint:
         """Resolve the internal RCON host and port for a managed container."""
+        ...
+
+    async def list_managed_containers(self) -> list[ManagedContainer]:
+        """List all containers carrying voxelpod.managed=true."""
+        ...
+
+    async def list_used_docker_ports(self) -> set[int]:
+        """Return all host TCP ports currently bound by any Docker container."""
+        ...
+
+    def stream_logs(
+        self,
+        container_id: str,
+        *,
+        tail: int = 200,
+        follow: bool = True,
+    ) -> AsyncIterator[str]:
+        """Stream decoded log lines from a managed container."""
+        ...
+
+    def watch_events(self) -> AsyncIterator[ContainerEvent]:
+        """Stream Docker container events for voxelpod.managed=true containers."""
         ...
 
     async def aclose(self) -> None:

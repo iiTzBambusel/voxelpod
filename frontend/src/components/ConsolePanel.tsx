@@ -1,0 +1,348 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
+import { ApiError } from "../api/client";
+import { buildConsoleWsUrl, sendServerCommand } from "../api/servers";
+import type { ActiveOperation, RuntimeState } from "../types/server";
+import { parseConsoleLine } from "../utils/ansi";
+
+interface ConsoleEntry {
+  id: number;
+  kind: "log" | "command" | "rcon" | "info";
+  text: string;
+}
+
+interface StatusEventPayload {
+  type: "status";
+  server_id: string;
+  container_id: string | null;
+  runtime_state: RuntimeState;
+  runtime_health: string | null;
+  last_exit_code: number | null;
+  last_error: string | null;
+  active_operation: ActiveOperation;
+  detected_mc_version: string | null;
+}
+
+interface ConsolePanelProps {
+  serverId: string;
+  runtimeState: RuntimeState;
+  activeOperation: ActiveOperation;
+  onStatusPush?: (payload: StatusEventPayload) => void;
+  onServerDeleted?: () => void;
+}
+
+const MAX_LINES = 2000;
+const TERMINAL_WS_CLOSE_CODES = new Set([1008, 4401, 4404]);
+
+export function ConsolePanel({
+  serverId,
+  runtimeState,
+  activeOperation,
+  onStatusPush,
+  onServerDeleted,
+}: ConsolePanelProps) {
+  const [entries, setEntries] = useState<ConsoleEntry[]>([]);
+  const [wsState, setWsState] = useState<"connecting" | "connected" | "disconnected">(
+    "connecting",
+  );
+  const [autoScroll, setAutoScroll] = useState(true);
+  const [command, setCommand] = useState("");
+  const [sending, setSending] = useState(false);
+  const [commandError, setCommandError] = useState<string | null>(null);
+
+  const nextIdRef = useRef(1);
+  const logContainerRef = useRef<HTMLDivElement>(null);
+  const historyRef = useRef<string[]>([]);
+  const historyIndexRef = useRef(-1);
+
+  const onStatusPushRef = useRef(onStatusPush);
+  const onServerDeletedRef = useRef(onServerDeleted);
+  onStatusPushRef.current = onStatusPush;
+  onServerDeletedRef.current = onServerDeleted;
+
+  function appendEntry(kind: ConsoleEntry["kind"], text: string) {
+    setEntries((prev) => {
+      const next = [...prev, { id: nextIdRef.current++, kind, text }];
+      return next.length > MAX_LINES ? next.slice(next.length - MAX_LINES) : next;
+    });
+  }
+
+  useEffect(() => {
+    let closedByEffect = false;
+    let socket: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+    let attempt = 0;
+
+    setEntries([]);
+    setWsState("connecting");
+
+    function connect() {
+      if (closedByEffect) {
+        return;
+      }
+      setWsState("connecting");
+      const ws = new WebSocket(buildConsoleWsUrl(serverId));
+      socket = ws;
+
+      ws.onopen = () => {
+        attempt = 0;
+        setWsState("connected");
+      };
+
+      ws.onmessage = (event: MessageEvent<string>) => {
+        try {
+          const payload = JSON.parse(event.data) as Record<string, unknown>;
+          const msgType = payload.type;
+          if (msgType === "log" && typeof payload.line === "string") {
+            appendEntry("log", payload.line);
+          } else if (msgType === "info" && typeof payload.message === "string") {
+            appendEntry("info", payload.message);
+          } else if (msgType === "status") {
+            onStatusPushRef.current?.(payload as unknown as StatusEventPayload);
+          } else if (msgType === "deleted") {
+            onServerDeletedRef.current?.();
+          }
+        } catch {
+          // Ignore malformed frames.
+        }
+      };
+
+      ws.onclose = (closeEvent) => {
+        if (closedByEffect) {
+          return;
+        }
+        setWsState("disconnected");
+        if (TERMINAL_WS_CLOSE_CODES.has(closeEvent.code)) {
+          return;
+        }
+        const delayMs = Math.min(1000 * 2 ** attempt, 15000);
+        attempt += 1;
+        reconnectTimer = window.setTimeout(connect, delayMs);
+      };
+    }
+
+    connect();
+
+    return () => {
+      closedByEffect = true;
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+      }
+      if (socket && socket.readyState <= WebSocket.OPEN) {
+        socket.close();
+      }
+    };
+  }, [serverId]);
+
+  useEffect(() => {
+    const container = logContainerRef.current;
+    if (container && autoScroll) {
+      container.scrollTop = container.scrollHeight;
+    }
+  }, [entries, autoScroll]);
+
+  function handleScroll() {
+    const container = logContainerRef.current;
+    if (!container) {
+      return;
+    }
+    const distanceFromBottom =
+      container.scrollHeight - container.scrollTop - container.clientHeight;
+    setAutoScroll(distanceFromBottom < 36);
+  }
+
+  function jumpToBottom() {
+    const container = logContainerRef.current;
+    if (container) {
+      container.scrollTop = container.scrollHeight;
+      setAutoScroll(true);
+    }
+  }
+
+  const canSendRcon =
+    activeOperation === "none" &&
+    (runtimeState === "running" || runtimeState === "starting");
+
+  async function handleCommandSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = command.trim();
+    if (!trimmed || !canSendRcon) {
+      return;
+    }
+
+    setSending(true);
+    setCommandError(null);
+    appendEntry("command", `> ${trimmed}`);
+    historyRef.current = [trimmed, ...historyRef.current.slice(0, 49)];
+    historyIndexRef.current = -1;
+    setCommand("");
+
+    try {
+      const result = await sendServerCommand(serverId, trimmed);
+      const reply = result.output.trim() || "(no output)";
+      for (const line of reply.split(/\r?\n/)) {
+        appendEntry("rcon", line);
+      }
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setCommandError(err.message);
+      } else {
+        setCommandError("Failed to execute RCON command.");
+      }
+    } finally {
+      setSending(false);
+    }
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    const history = historyRef.current;
+    if (history.length === 0) {
+      return;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      const nextIndex = Math.min(historyIndexRef.current + 1, history.length - 1);
+      historyIndexRef.current = nextIndex;
+      setCommand(history[nextIndex]);
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      const nextIndex = historyIndexRef.current - 1;
+      if (nextIndex < 0) {
+        historyIndexRef.current = -1;
+        setCommand("");
+      } else {
+        historyIndexRef.current = nextIndex;
+        setCommand(history[nextIndex]);
+      }
+    }
+  }
+
+  return (
+    <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 shadow-xl">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
+        <div className="flex items-center gap-3">
+          <h2 className="text-sm font-semibold text-white">Live Console</h2>
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ${
+              wsState === "connected"
+                ? "bg-emerald-500/15 text-emerald-300"
+                : wsState === "connecting"
+                  ? "bg-amber-500/15 text-amber-300"
+                  : "bg-slate-700 text-slate-300"
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                wsState === "connected"
+                  ? "bg-emerald-400"
+                  : wsState === "connecting"
+                    ? "animate-pulse bg-amber-400"
+                    : "bg-slate-400"
+              }`}
+            />
+            {wsState === "connected"
+              ? "Stream connected"
+              : wsState === "connecting"
+                ? "Connecting..."
+                : "Disconnected"}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {!autoScroll && (
+            <button
+              type="button"
+              onClick={jumpToBottom}
+              className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
+            >
+              Jump to bottom
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setEntries([])}
+            className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-700"
+          >
+            Clear
+          </button>
+        </div>
+      </div>
+
+      <div
+        ref={logContainerRef}
+        onScroll={handleScroll}
+        className="h-96 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950 p-3 font-mono text-xs leading-5"
+      >
+        {entries.length === 0 ? (
+          <p className="text-slate-500">Waiting for console output...</p>
+        ) : (
+          entries.map((entry) => (
+            <div
+              key={entry.id}
+              className={`whitespace-pre-wrap break-words ${
+                entry.kind === "command"
+                  ? "text-sky-300"
+                  : entry.kind === "rcon"
+                    ? "text-emerald-300"
+                    : entry.kind === "info"
+                      ? "text-amber-300"
+                      : ""
+              }`}
+            >
+              {entry.kind === "log"
+                ? parseConsoleLine(entry.text).map((seg, idx) => (
+                    <span
+                      key={idx}
+                      className={`${seg.colorClass}${seg.bold ? " font-bold" : ""}${
+                        seg.italic ? " italic" : ""
+                      }${seg.underline ? " underline" : ""}`}
+                    >
+                      {seg.text}
+                    </span>
+                  ))
+                : entry.text}
+            </div>
+          ))
+        )}
+      </div>
+
+      {commandError && (
+        <div
+          role="alert"
+          className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
+        >
+          {commandError}
+        </div>
+      )}
+
+      <form onSubmit={(e) => void handleCommandSubmit(e)} className="mt-3 flex gap-2">
+        <input
+          type="text"
+          aria-label="RCON command"
+          value={command}
+          disabled={!canSendRcon || sending}
+          onKeyDown={handleKeyDown}
+          onChange={(e) => setCommand(e.target.value)}
+          placeholder={
+            canSendRcon
+              ? "Enter RCON command (e.g. list, say Hello)..."
+              : "Start the server to send RCON commands"
+          }
+          className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none disabled:opacity-50"
+        />
+        <button
+          type="submit"
+          disabled={!canSendRcon || sending || !command.trim()}
+          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+        >
+          {sending ? "Sending..." : "Send"}
+        </button>
+      </form>
+    </section>
+  );
+}

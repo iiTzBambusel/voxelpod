@@ -1,0 +1,259 @@
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { ApiError } from "../api/client";
+import { updateServer } from "../api/servers";
+import type { Server, ServerType } from "../types/server";
+import { formatServerType, JAVA_IMAGE_OPTIONS } from "../utils/format";
+import { VersionCombobox } from "./VersionCombobox";
+
+interface EditServerModalProps {
+  open: boolean;
+  server: Server;
+  onClose: () => void;
+  onUpdated: (server: Server) => void;
+}
+
+const SERVER_TYPES: ServerType[] = ["VANILLA", "PAPER", "FORGE", "NEOFORGE", "FABRIC"];
+
+export function EditServerModal({
+  open,
+  server,
+  onClose,
+  onUpdated,
+}: EditServerModalProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+
+  const [name, setName] = useState(server.name);
+  const [mcType, setMcType] = useState<ServerType>(server.mc_type as ServerType);
+  const [mcVersion, setMcVersion] = useState(server.mc_version);
+  const [memoryMb, setMemoryMb] = useState(server.memory_mb);
+  const [hostPort, setHostPort] = useState(server.host_port);
+  const [image, setImage] = useState(server.image);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) {
+      return;
+    }
+    if (open && !dialog.open) {
+      setName(server.name);
+      setMcType(server.mc_type as ServerType);
+      setMcVersion(server.mc_version);
+      setMemoryMb(server.memory_mb);
+      setHostPort(server.host_port);
+      setImage(server.image);
+      setError(null);
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open, server]);
+
+  const requiresRecreate =
+    mcType !== server.mc_type ||
+    mcVersion.trim() !== server.mc_version ||
+    memoryMb !== server.memory_mb ||
+    hostPort !== server.host_port ||
+    image.trim() !== server.image;
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitting(true);
+    setError(null);
+    try {
+      const updated = await updateServer(server.id, {
+        name: name.trim(),
+        mc_type: mcType,
+        mc_version: mcVersion.trim(),
+        memory_mb: memoryMb,
+        host_port: hostPort,
+        image: image.trim(),
+      });
+      onUpdated(updated);
+      onClose();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError("Failed to update server.");
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      onClose={onClose}
+      className="m-auto w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 text-slate-100 shadow-2xl"
+    >
+      <div className="flex items-center justify-between gap-4 border-b border-slate-800 pb-4">
+        <h1 id={titleId} className="text-lg font-semibold text-white">
+          Edit Server
+        </h1>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-lg px-2.5 py-1 text-sm text-slate-400 hover:bg-slate-800 hover:text-white"
+        >
+          Close
+        </button>
+      </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="mt-4 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-200"
+        >
+          {error}
+        </div>
+      )}
+
+      <form onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4">
+        <div>
+          <label htmlFor="edit-name" className="block text-sm font-medium text-slate-200">
+            Server Name
+          </label>
+          <input
+            id="edit-name"
+            type="text"
+            required
+            maxLength={100}
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+          />
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="edit-type" className="block text-sm font-medium text-slate-200">
+              Server Type
+            </label>
+            <select
+              id="edit-type"
+              value={mcType}
+              onChange={(e) => setMcType(e.target.value as ServerType)}
+              className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+            >
+              {SERVER_TYPES.map((typeOption) => (
+                <option key={typeOption} value={typeOption}>
+                  {formatServerType(typeOption)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="edit-version" className="block text-sm font-medium text-slate-200">
+              Minecraft Version
+            </label>
+            <VersionCombobox
+              id="edit-version"
+              mcType={mcType}
+              value={mcVersion}
+              onChange={setMcVersion}
+            />
+          </div>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="edit-memory" className="block text-sm font-medium text-slate-200">
+              Memory (MB)
+            </label>
+            <input
+              id="edit-memory"
+              type="number"
+              min={512}
+              max={65536}
+              step={256}
+              value={memoryMb}
+              onChange={(e) => setMemoryMb(Number.parseInt(e.target.value, 10) || 512)}
+              className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="edit-port" className="block text-sm font-medium text-slate-200">
+              Host Port
+            </label>
+            <input
+              id="edit-port"
+              type="number"
+              min={1024}
+              max={65535}
+              value={hostPort}
+              onChange={(e) => setHostPort(Number.parseInt(e.target.value, 10) || 25565)}
+              className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <details className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+          <summary className="cursor-pointer text-xs font-medium text-slate-300">
+            Advanced: Java Runtime
+          </summary>
+          <div className="mt-2.5">
+            <label htmlFor="edit-image" className="block text-xs text-slate-400">
+              Java version (uses official itzg/minecraft-server runtime)
+            </label>
+            <select
+              id="edit-image"
+              value={image}
+              onChange={(e) => setImage(e.target.value)}
+              className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
+            >
+              {JAVA_IMAGE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+              {!JAVA_IMAGE_OPTIONS.some((opt) => opt.value === image) && (
+                <option value={image}>{image}</option>
+              )}
+            </select>
+          </div>
+        </details>
+
+        <div
+          className={`rounded-lg border p-3 text-xs ${
+            requiresRecreate
+              ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
+              : "border-slate-800 bg-slate-950/60 text-slate-400"
+          }`}
+        >
+          {requiresRecreate
+            ? "Runtime configuration changed: VoxelPod will recreate the container while keeping all world data on disk. Running servers will briefly restart."
+            : "Only the display name changed: updates immediately without restarting the container."}
+        </div>
+
+        <div className="flex justify-end gap-2.5 border-t border-slate-800 pt-4">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+          >
+            {submitting
+              ? "Saving..."
+              : requiresRecreate
+                ? "Save & Recreate Container"
+                : "Save Changes"}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}

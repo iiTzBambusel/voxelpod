@@ -1,12 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
 import { fetchMe, fetchSetupStatus, logout, logoutAll } from "./api/auth";
 import { fetchHealth } from "./api/health";
+import { DashboardPage } from "./pages/DashboardPage";
 import { LoginPage } from "./pages/LoginPage";
+import { ServerDetailPage } from "./pages/ServerDetailPage";
 import { SetupPage } from "./pages/SetupPage";
 import type { AuthResponse, User } from "./types/auth";
 import type { HealthResponse } from "./types/health";
 
 type ViewState = "loading" | "setup" | "login" | "authenticated";
+
+function parseRoute(pathname: string): { page: "dashboard" } | { page: "server"; serverId: string } {
+  const match = /^\/servers\/([a-z0-9][a-z0-9_-]{2,47})\/?$/.exec(pathname);
+  if (match) {
+    return { page: "server", serverId: match[1] };
+  }
+  return { page: "dashboard" };
+}
 
 function StatusBadge({ ok, label }: { ok: boolean; label: string }) {
   return (
@@ -28,20 +38,31 @@ export default function App() {
   const [bootError, setBootError] = useState<string | null>(null);
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [healthError, setHealthError] = useState<string | null>(null);
-  const [healthLoading, setHealthLoading] = useState<boolean>(false);
-  const [signingOut, setSigningOut] = useState<boolean>(false);
+  const [healthOpen, setHealthOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [route, setRoute] = useState(() => parseRoute(window.location.pathname));
+
+  const navigate = useCallback((path: string) => {
+    if (window.location.pathname !== path) {
+      window.history.pushState({}, "", path);
+    }
+    setRoute(parseRoute(path));
+  }, []);
+
+  useEffect(() => {
+    function handlePopState() {
+      setRoute(parseRoute(window.location.pathname));
+    }
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
 
   const loadHealth = useCallback(async () => {
-    setHealthLoading(true);
-    setHealthError(null);
     try {
       const data = await fetchHealth();
       setHealth(data);
-    } catch (err) {
-      setHealthError(err instanceof Error ? err.message : "Failed to load health status");
-    } finally {
-      setHealthLoading(false);
+    } catch {
+      setHealth(null);
     }
   }, []);
 
@@ -130,32 +151,48 @@ export default function App() {
     );
   }
 
+  const systemOk = Boolean(health?.status === "ok" && health?.docker_proxy_ok && health?.database.ok);
+
   return (
-    <main className="mx-auto flex min-h-screen max-w-3xl flex-col justify-center px-6 py-12">
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-8 shadow-xl">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-white">VoxelPod</h1>
-            <p className="mt-1 text-sm text-slate-400">
-              Minecraft Server Dashboard — Signed in as{" "}
-              <span className="font-medium text-slate-200">{user?.username}</span>
-            </p>
+    <div className="min-h-screen bg-slate-950 text-slate-100">
+      <header className="border-b border-slate-800 bg-slate-900/70">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={() => navigate("/")}
+              className="text-lg font-semibold tracking-tight text-white hover:text-emerald-300"
+            >
+              VoxelPod
+            </button>
+            {health && (
+              <button
+                type="button"
+                onClick={() => setHealthOpen((prev) => !prev)}
+                className="inline-flex items-center gap-2 rounded-full border border-slate-800 bg-slate-950/70 px-2.5 py-1 text-xs text-slate-300 hover:border-slate-700"
+              >
+                <StatusBadge
+                  ok={systemOk}
+                  label={
+                    health.docker_proxy_ok
+                      ? "Docker Proxy OK"
+                      : "Docker Proxy Unreachable"
+                  }
+                />
+                <span className="text-slate-500">v{health.version}</span>
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => void loadHealth()}
-              disabled={healthLoading}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
-            >
-              {healthLoading ? "Checking..." : "Refresh"}
-            </button>
+            <span className="text-xs text-slate-400">
+              Signed in as <strong className="text-slate-200">{user?.username}</strong>
+            </span>
             <button
               type="button"
               onClick={() => void handleLogout(false)}
               disabled={signingOut}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
+              className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
             >
               Sign out
             </button>
@@ -163,61 +200,34 @@ export default function App() {
               type="button"
               onClick={() => void handleLogout(true)}
               disabled={signingOut}
-              className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 py-2 text-sm font-medium text-rose-200 transition hover:bg-rose-500/20 disabled:opacity-50"
+              className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/20 disabled:opacity-50"
             >
               Sign out all devices
             </button>
           </div>
         </div>
 
-        {healthError && (
-          <div className="mt-6 rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
-            {healthError}
+        {healthOpen && health && (
+          <div className="border-t border-slate-800 bg-slate-950/60 px-4 py-2.5 sm:px-6">
+            <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 text-xs text-slate-300">
+              <span>Backend: {health.status}</span>
+              <span>Docker Proxy: {health.docker_proxy_ok ? "connected" : "unreachable"}</span>
+              <span>
+                SQLite: {health.database.ok ? "ready" : "error"} (journal=
+                {health.database.journal_mode}, fk={String(health.database.foreign_keys)})
+              </span>
+            </div>
           </div>
         )}
+      </header>
 
-        {health && (
-          <dl className="mt-6 grid gap-4 sm:grid-cols-2">
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-              <dt className="text-xs uppercase tracking-wider text-slate-400">Backend</dt>
-              <dd className="mt-2 flex items-center justify-between">
-                <span className="font-mono text-sm text-slate-200">v{health.version}</span>
-                <StatusBadge ok={health.status === "ok"} label={health.status} />
-              </dd>
-            </div>
-
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-              <dt className="text-xs uppercase tracking-wider text-slate-400">Docker Proxy</dt>
-              <dd className="mt-2 flex items-center justify-between">
-                <span className="text-sm text-slate-200">wollomatic/socket-proxy</span>
-                <StatusBadge
-                  ok={health.docker_proxy_ok}
-                  label={health.docker_proxy_ok ? "connected" : "unreachable"}
-                />
-              </dd>
-            </div>
-
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 sm:col-span-2">
-              <dt className="text-xs uppercase tracking-wider text-slate-400">SQLite Database</dt>
-              <dd className="mt-2 flex flex-wrap items-center gap-3 text-sm text-slate-200">
-                <StatusBadge
-                  ok={health.database.ok}
-                  label={health.database.ok ? "ready" : "error"}
-                />
-                <span className="font-mono text-xs text-slate-300">
-                  journal_mode={health.database.journal_mode}
-                </span>
-                <span className="font-mono text-xs text-slate-300">
-                  foreign_keys={String(health.database.foreign_keys)}
-                </span>
-                <span className="font-mono text-xs text-slate-300">
-                  busy_timeout={health.database.busy_timeout_ms}ms
-                </span>
-              </dd>
-            </div>
-          </dl>
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+        {route.page === "dashboard" ? (
+          <DashboardPage onOpenServer={(id) => navigate(`/servers/${id}`)} />
+        ) : (
+          <ServerDetailPage serverId={route.serverId} onBack={() => navigate("/")} />
         )}
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }

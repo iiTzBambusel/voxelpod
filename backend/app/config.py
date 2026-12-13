@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.providers.base import validate_allowed_image
 from app.security.paths import validate_host_data_dir
 
 type IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
@@ -61,6 +62,12 @@ class Settings(BaseSettings):
     session_sliding_days: int = Field(default=7, ge=1, le=90)
     session_absolute_days: int = Field(default=30, ge=1, le=365)
     session_cookie_name: str = "voxelpod_session"
+
+    # Stage 1c: Server lifecycle, port allocation & live console
+    port_range: str = "25565-25665"
+    stop_timeout_seconds: int = Field(default=30, ge=5, le=300)
+    enable_docker_events: bool = True
+    default_mc_image: str = "itzg/minecraft-server:latest"
 
     @field_validator("host_data_dir")
     @classmethod
@@ -119,6 +126,33 @@ class Settings(BaseSettings):
         if self.session_absolute_days < self.session_sliding_days:
             raise ValueError("session_absolute_days must be >= session_sliding_days.")
         return self
+
+    @field_validator("port_range")
+    @classmethod
+    def _validate_port_range(cls, value: str) -> str:
+        cleaned = value.strip()
+        parts = cleaned.split("-")
+        if len(parts) != 2:
+            raise ValueError("port_range must follow 'start-end' format (e.g. '25565-25665').")
+        try:
+            start = int(parts[0].strip())
+            end = int(parts[1].strip())
+        except ValueError as exc:
+            raise ValueError("port_range bounds must be integers.") from exc
+        if not (1024 <= start <= end <= 65535):
+            raise ValueError("port_range must satisfy 1024 <= start <= end <= 65535.")
+        return f"{start}-{end}"
+
+    @field_validator("default_mc_image")
+    @classmethod
+    def _validate_default_mc_image(cls, value: str) -> str:
+        return validate_allowed_image(value.strip())
+
+    @property
+    def port_range_bounds(self) -> tuple[int, int]:
+        """Return parsed (start_port, end_port) tuple for automatic port allocation."""
+        start_s, end_s = self.port_range.split("-", maxsplit=1)
+        return int(start_s), int(end_s)
 
     @property
     def trusted_proxy_networks(self) -> tuple[IPNetwork, ...]:

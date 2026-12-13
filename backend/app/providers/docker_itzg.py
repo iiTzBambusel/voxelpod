@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import codecs
 import json
+import struct
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, Literal
 
 import httpx
 
 from app.providers.base import (
+    ContainerEvent,
+    ContainerNotFoundError,
     ContainerStatus,
+    ManagedContainer,
     ProviderError,
     RconEndpoint,
     RuntimeState,
@@ -21,6 +27,129 @@ from app.security.paths import resolve_within_root, validate_host_data_dir, writ
 RCON_SECRET_FILENAME = ".voxelpod-rcon-secret"  # noqa: S105 - filename, not a password
 RCON_PORT = 25575
 JVM_HEADROOM_MB = 512
+_MAX_DOCKER_LOG_FRAME_BYTES = 16 * 1024 * 1024
+
+
+def _is_docker_multiplex_header(header: bytes) -> bool:
+    if len(header) < 8:
+        return False
+    if header[0] not in (0, 1, 2) or header[1:4] != b"\x00\x00\x00":
+        return False
+    (frame_size,) = struct.unpack(">I", header[4:8])
+    return int(frame_size) <= _MAX_DOCKER_LOG_FRAME_BYTES
+
+
+async def demux_docker_log_stream(chunks: AsyncIterator[bytes]) -> AsyncIterator[str]:
+    """Decode Docker's 8-byte multiplexed stdout/stderr log stream into text lines.
+
+    Falls back to raw UTF-8 line splitting when the container uses a TTY stream.
+    """
+    buffer = bytearray()
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    line_buf = ""
+    mode: Literal["unknown", "multiplex", "raw"] = "unknown"
+
+    def _push_text(text: str) -> list[str]:
+        nonlocal line_buf
+        if not text:
+            return []
+        line_buf += text
+        lines: list[str] = []
+        while "\n" in line_buf:
+            line, line_buf = line_buf.split("\n", 1)
+            lines.append(line.rstrip("\r"))
+        return lines
+
+    async for chunk in chunks:
+        if not chunk:
+            continue
+        buffer.extend(chunk)
+
+        if mode == "unknown" and len(buffer) >= 8:
+            mode = "multiplex" if _is_docker_multiplex_header(bytes(buffer[:8])) else "raw"
+
+        if mode == "raw":
+            text = decoder.decode(bytes(buffer), final=False)
+            buffer.clear()
+            for line in _push_text(text):
+                yield line
+            continue
+
+        if mode == "multiplex":
+            while len(buffer) >= 8:
+                header = bytes(buffer[:8])
+                if not _is_docker_multiplex_header(header):
+                    # Unexpected non-header bytes; drain remainder as raw text.
+                    mode = "raw"
+                    text = decoder.decode(bytes(buffer), final=False)
+                    buffer.clear()
+                    for line in _push_text(text):
+                        yield line
+                    break
+                (frame_size,) = struct.unpack(">I", header[4:8])
+                if len(buffer) < 8 + frame_size:
+                    break
+                payload = bytes(buffer[8 : 8 + frame_size])
+                del buffer[: 8 + frame_size]
+                text = decoder.decode(payload, final=False)
+                for line in _push_text(text):
+                    yield line
+
+    if buffer:
+        text = decoder.decode(bytes(buffer), final=True)
+        buffer.clear()
+    else:
+        text = decoder.decode(b"", final=True)
+    for line in _push_text(text):
+        yield line
+    if line_buf:
+        yield line_buf.rstrip("\r")
+
+
+def parse_docker_event(raw_line: str) -> ContainerEvent | None:
+    """Parse a single NDJSON line from Docker /events into a ContainerEvent."""
+    cleaned = raw_line.strip()
+    if not cleaned:
+        return None
+    try:
+        data = json.loads(cleaned)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+
+    action = data.get("Action") or data.get("status")
+    actor = data.get("Actor") or {}
+    if not isinstance(action, str) or not isinstance(actor, dict):
+        return None
+
+    container_id = actor.get("ID")
+    attributes = actor.get("Attributes") or {}
+    if not isinstance(container_id, str) or not container_id or not isinstance(attributes, dict):
+        return None
+
+    server_id = attributes.get("voxelpod.server_id")
+    if not isinstance(server_id, str) or not server_id:
+        return None
+
+    health_status: str | None = None
+    if action.startswith("health_status:"):
+        health_status = action.split(":", maxsplit=1)[1].strip() or None
+
+    exit_code: int | None = None
+    raw_exit = attributes.get("exitCode")
+    if isinstance(raw_exit, str) and raw_exit.lstrip("-").isdigit():
+        exit_code = int(raw_exit)
+    elif isinstance(raw_exit, int):
+        exit_code = raw_exit
+
+    return ContainerEvent(
+        action=action,
+        container_id=container_id,
+        server_id=server_id,
+        health_status=health_status,
+        exit_code=exit_code,
+    )
 
 
 class DockerItzgProvider:
@@ -95,6 +224,29 @@ class DockerItzgProvider:
                         raise ProviderError(f"Image pull error: {event['error']}")
         except httpx.HTTPError as exc:
             raise ProviderError(f"HTTP error while pulling image '{validated}': {exc}") from exc
+
+    async def ensure_image(self, image: str) -> None:
+        """Pull the whitelisted image only when it is not already present locally."""
+        validated = validate_allowed_image(image)
+        try:
+            response = await self._client.get(
+                f"{self._api_prefix}/images/json",
+                params={"filters": json.dumps({"reference": [validated]})},
+            )
+        except httpx.HTTPError as exc:
+            raise ProviderError(f"HTTP error while checking image '{validated}': {exc}") from exc
+
+        if response.status_code == 200:
+            items = response.json()
+            if isinstance(items, list) and len(items) > 0:
+                return
+        elif response.status_code >= 400:
+            raise ProviderError(
+                f"Failed to list images for '{validated}' "
+                f"(HTTP {response.status_code}): {response.text}"
+            )
+
+        await self.pull_image(validated)
 
     async def create_server(self, spec: ServerCreateSpec) -> str:
         """Prepare server directory, secret file, and create hardened container."""
@@ -178,7 +330,7 @@ class DockerItzgProvider:
             ) from exc
 
         if response.status_code == 404:
-            raise ProviderError(f"Container '{container_id}' not found.")
+            raise ContainerNotFoundError(f"Container '{container_id}' not found.")
         if response.status_code >= 400:
             raise ProviderError(
                 f"Failed to inspect container '{container_id}' "
@@ -225,6 +377,24 @@ class DockerItzgProvider:
         if response.status_code not in (204, 304):
             raise ProviderError(
                 f"Failed to stop container '{container_id}' "
+                f"(HTTP {response.status_code}): {response.text}"
+            )
+
+    async def restart_server(self, container_id: str, timeout_seconds: int = 30) -> None:
+        """Gracefully restart a managed container."""
+        await self.inspect_managed(container_id)
+        try:
+            response = await self._client.post(
+                f"{self._api_prefix}/containers/{container_id}/restart",
+                params={"t": timeout_seconds},
+                timeout=httpx.Timeout(float(timeout_seconds) + 15.0, connect=5.0),
+            )
+        except httpx.HTTPError as exc:
+            raise ProviderError(f"HTTP error while restarting '{container_id}': {exc}") from exc
+
+        if response.status_code != 204:
+            raise ProviderError(
+                f"Failed to restart container '{container_id}' "
                 f"(HTTP {response.status_code}): {response.text}"
             )
 
@@ -294,3 +464,138 @@ class DockerItzgProvider:
                 f"Container '{container_id}' has no IP address in network '{self._mc_network}'."
             )
         return RconEndpoint(host=ip_address, port=RCON_PORT)
+
+    async def list_managed_containers(self) -> list[ManagedContainer]:
+        """List all containers labeled voxelpod.managed=true."""
+        try:
+            response = await self._client.get(
+                f"{self._api_prefix}/containers/json",
+                params={
+                    "all": "true",
+                    "filters": json.dumps({"label": ["voxelpod.managed=true"]}),
+                },
+            )
+        except httpx.HTTPError as exc:
+            raise ProviderError(f"HTTP error while listing managed containers: {exc}") from exc
+
+        if response.status_code >= 400:
+            raise ProviderError(
+                f"Failed to list managed containers (HTTP {response.status_code}): {response.text}"
+            )
+
+        payload = response.json()
+        if not isinstance(payload, list):
+            raise ProviderError("Unexpected container list payload.")
+
+        results: list[ManagedContainer] = []
+        for item in payload:
+            if not isinstance(item, dict):
+                continue
+            cid = item.get("Id")
+            labels = item.get("Labels") or {}
+            server_id = labels.get("voxelpod.server_id") if isinstance(labels, dict) else None
+            if not isinstance(cid, str) or not isinstance(server_id, str) or not server_id:
+                continue
+            names = item.get("Names") or []
+            raw_name = names[0] if isinstance(names, list) and names else cid[:12]
+            results.append(
+                ManagedContainer(
+                    container_id=cid,
+                    server_id=server_id,
+                    name=str(raw_name).lstrip("/"),
+                    state=str(item.get("State", "unknown")),
+                    status_text=str(item.get("Status")) if item.get("Status") else None,
+                )
+            )
+        return results
+
+    async def list_used_docker_ports(self) -> set[int]:
+        """Return all host TCP ports currently bound by any Docker container."""
+        try:
+            response = await self._client.get(
+                f"{self._api_prefix}/containers/json",
+                params={"all": "true"},
+            )
+        except httpx.HTTPError as exc:
+            raise ProviderError(f"HTTP error while inspecting Docker ports: {exc}") from exc
+
+        if response.status_code >= 400:
+            raise ProviderError(
+                f"Failed to list Docker ports (HTTP {response.status_code}): {response.text}"
+            )
+
+        payload = response.json()
+        if not isinstance(payload, list):
+            return set()
+
+        ports: set[int] = set()
+        for container in payload:
+            if not isinstance(container, dict):
+                continue
+            for port_entry in container.get("Ports") or []:
+                if not isinstance(port_entry, dict):
+                    continue
+                public_port = port_entry.get("PublicPort")
+                if isinstance(public_port, int) and 1 <= public_port <= 65535:
+                    ports.add(public_port)
+        return ports
+
+    async def stream_logs(
+        self,
+        container_id: str,
+        *,
+        tail: int = 200,
+        follow: bool = True,
+    ) -> AsyncIterator[str]:
+        """Stream decoded log lines from a managed container."""
+        await self.inspect_managed(container_id)
+        timeout = httpx.Timeout(None if follow else 30.0, connect=5.0)
+        try:
+            async with self._client.stream(
+                "GET",
+                f"{self._api_prefix}/containers/{container_id}/logs",
+                params={
+                    "stdout": "true",
+                    "stderr": "true",
+                    "follow": "true" if follow else "false",
+                    "tail": str(max(0, tail)),
+                },
+                timeout=timeout,
+            ) as response:
+                if response.status_code == 404:
+                    raise ContainerNotFoundError(f"Container '{container_id}' not found.")
+                if response.status_code >= 400:
+                    body = (await response.aread()).decode("utf-8", errors="replace")
+                    raise ProviderError(
+                        f"Failed to stream logs for '{container_id}' "
+                        f"(HTTP {response.status_code}): {body}"
+                    )
+                async for line in demux_docker_log_stream(response.aiter_bytes()):
+                    yield line
+        except httpx.HTTPError as exc:
+            raise ProviderError(
+                f"HTTP error while streaming logs for '{container_id}': {exc}"
+            ) from exc
+
+    async def watch_events(self) -> AsyncIterator[ContainerEvent]:
+        """Stream Docker container events for voxelpod.managed=true containers."""
+        timeout = httpx.Timeout(None, connect=5.0)
+        filters = json.dumps({"type": ["container"], "label": ["voxelpod.managed=true"]})
+        try:
+            async with self._client.stream(
+                "GET",
+                f"{self._api_prefix}/events",
+                params={"filters": filters},
+                timeout=timeout,
+            ) as response:
+                if response.status_code >= 400:
+                    body = (await response.aread()).decode("utf-8", errors="replace")
+                    raise ProviderError(
+                        f"Failed to watch Docker events (HTTP {response.status_code}): {body}"
+                    )
+                async for raw_line in response.aiter_lines():
+                    event = parse_docker_event(raw_line)
+                    if event is not None:
+                        yield event
+        except httpx.HTTPError as exc:
+            raise ProviderError(f"HTTP error while watching Docker events: {exc}") from exc

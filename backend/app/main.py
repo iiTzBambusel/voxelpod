@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -13,6 +14,7 @@ from fastapi.responses import FileResponse
 from app import __version__
 from app.api.auth import router as auth_router
 from app.api.health import router as health_router
+from app.api.servers import router as servers_router
 from app.api.setup import router as setup_router
 from app.config import Settings
 from app.db.session import create_db_engine, create_session_factory, run_migrations
@@ -21,13 +23,19 @@ from app.providers.docker_itzg import DockerItzgProvider
 from app.security.crypto import SecretCipher, load_master_key
 from app.security.paths import PathSecurityError, ensure_data_directories, resolve_within_root
 from app.security.rate_limit import AuthRateLimiter
+from app.services.rcon import send_rcon_command
+from app.services.reconciler import reconcile_servers, run_event_watcher
+from app.services.server_manager import RconSender, ServerManager
 from app.services.setup import SetupManager
+from app.services.versions import VersionCatalogService
 
 
 def create_app(
     settings: Settings | None = None,
     provider: ServerProvider | None = None,
     rate_limiter: AuthRateLimiter | None = None,
+    rcon_sender: RconSender = send_rcon_command,
+    version_catalog: VersionCatalogService | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application instance."""
     resolved_settings = settings or Settings()
@@ -64,6 +72,17 @@ def create_app(
         else:
             active_provider = provider
 
+        owns_catalog = version_catalog is None
+        active_catalog = version_catalog or VersionCatalogService()
+
+        server_manager = ServerManager(
+            session_factory=session_factory,
+            provider=active_provider,
+            cipher=cipher,
+            settings=resolved_settings,
+            rcon_sender=rcon_sender,
+        )
+
         application.state.settings = resolved_settings
         application.state.db_engine = engine
         application.state.session_factory = session_factory
@@ -71,10 +90,40 @@ def create_app(
         application.state.cipher = cipher
         application.state.setup_manager = setup_manager
         application.state.rate_limiter = active_limiter
+        application.state.server_manager = server_manager
+        application.state.version_catalog = active_catalog
+
+        await reconcile_servers(
+            session_factory,
+            active_provider,
+            cipher,
+            resolved_settings,
+            rcon_sender=rcon_sender,
+            on_state_change=server_manager.broadcaster.publish,
+        )
+
+        event_watcher_task: asyncio.Task[None] | None = None
+        if resolved_settings.enable_docker_events:
+            event_watcher_task = asyncio.create_task(
+                run_event_watcher(
+                    session_factory,
+                    active_provider,
+                    cipher,
+                    resolved_settings,
+                    on_state_change=server_manager.broadcaster.publish,
+                )
+            )
 
         try:
             yield
         finally:
+            if event_watcher_task is not None:
+                event_watcher_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await event_watcher_task
+            await server_manager.shutdown()
+            if owns_catalog:
+                await active_catalog.aclose()
             if owns_provider:
                 await active_provider.aclose()
             await engine.dispose()
@@ -101,6 +150,7 @@ def create_app(
     app.include_router(health_router)
     app.include_router(setup_router)
     app.include_router(auth_router)
+    app.include_router(servers_router)
 
     static_dir = resolved_settings.static_dir
     if static_dir is not None and static_dir.is_dir():
