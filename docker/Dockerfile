@@ -23,6 +23,9 @@ COPY backend/alembic.ini /app/backend/alembic.ini
 COPY backend/pyproject.toml /app/backend/pyproject.toml
 COPY --from=frontend-builder /frontend/dist /app/static
 
+RUN printf '#!/bin/sh\nexec python -m app.cli "$@"\n' > /usr/local/bin/voxelpod-cli \
+    && chmod 755 /usr/local/bin/voxelpod-cli
+
 FROM backend-base AS test
 COPY backend/requirements-dev.txt /app/backend/requirements-dev.txt
 RUN pip install --no-cache-dir -r /app/backend/requirements-dev.txt

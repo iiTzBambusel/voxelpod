@@ -4,6 +4,9 @@ version = "0.1.0"
 description = "Lightweight, security-focused web dashboard for Dockerized Minecraft servers."
 requires-python = ">=3.12"
 
+[project.scripts]
+voxelpod-cli = "app.cli:main"
+
 [tool.ruff]
 target-version = "py312"
 line-length = 100

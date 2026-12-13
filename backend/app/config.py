@@ -2,13 +2,33 @@
 
 from __future__ import annotations
 
+import ipaddress
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
-from pydantic import AliasChoices, Field, field_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.security.paths import validate_host_data_dir
+
+type IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
+
+
+def _normalize_public_origin(raw_url: str) -> str:
+    parsed = urlparse(raw_url)
+    scheme = parsed.scheme.lower()
+    if scheme not in {"http", "https"} or not parsed.hostname:
+        raise ValueError("public_url must use http:// or https:// with a valid hostname.")
+    if parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
+        raise ValueError("public_url must not contain a path, query, or fragment.")
+    host = parsed.hostname.lower()
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    port = parsed.port
+    if port is None or (scheme == "http" and port == 80) or (scheme == "https" and port == 443):
+        return f"{scheme}://{host}"
+    return f"{scheme}://{host}:{port}"
 
 
 class Settings(BaseSettings):
@@ -32,6 +52,16 @@ class Settings(BaseSettings):
     mc_network: str = "voxelpod-mc"
     static_dir: Path | None = None
 
+    # Stage 1b: Encryption at rest, auth, sessions & reverse-proxy settings
+    master_key: SecretStr | None = None
+    master_key_file: Path | None = None
+    trusted_proxies: str = ""
+    public_url: str | None = None
+    cookie_secure: Literal["auto", "true", "false"] = "auto"
+    session_sliding_days: int = Field(default=7, ge=1, le=90)
+    session_absolute_days: int = Field(default=30, ge=1, le=365)
+    session_cookie_name: str = "voxelpod_session"
+
     @field_validator("host_data_dir")
     @classmethod
     def _validate_host_data_dir(cls, value: str) -> str:
@@ -51,6 +81,60 @@ class Settings(BaseSettings):
         if not (cleaned.startswith("http://") or cleaned.startswith("https://")):
             raise ValueError("docker_proxy_url must use http:// or https://.")
         return cleaned
+
+    @field_validator("master_key_file", mode="before")
+    @classmethod
+    def _empty_path_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("master_key", mode="before")
+    @classmethod
+    def _empty_secret_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("trusted_proxies")
+    @classmethod
+    def _validate_trusted_proxies(cls, value: str) -> str:
+        entries = [item.strip() for item in value.split(",") if item.strip()]
+        for entry in entries:
+            ipaddress.ip_network(entry, strict=False)
+        return ",".join(entries)
+
+    @field_validator("public_url")
+    @classmethod
+    def _validate_public_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip().rstrip("/")
+        if not cleaned:
+            return None
+        return _normalize_public_origin(cleaned)
+
+    @model_validator(mode="after")
+    def _validate_session_lifetimes(self) -> Settings:
+        if self.session_absolute_days < self.session_sliding_days:
+            raise ValueError("session_absolute_days must be >= session_sliding_days.")
+        return self
+
+    @property
+    def trusted_proxy_networks(self) -> tuple[IPNetwork, ...]:
+        """Parsed trusted proxy IP/CIDR networks."""
+        if not self.trusted_proxies:
+            return ()
+        return tuple(
+            ipaddress.ip_network(entry, strict=False)
+            for entry in self.trusted_proxies.split(",")
+            if entry
+        )
+
+    @property
+    def public_origin(self) -> str | None:
+        """Normalized public origin (scheme://host[:port]) if configured."""
+        return self.public_url
 
     @property
     def database_url(self) -> str:
