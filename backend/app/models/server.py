@@ -19,6 +19,7 @@ class Server(Base):
     name: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
     mc_type: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
     mc_version: Mapped[str] = mapped_column(String(32), nullable=False, default="LATEST")
+    detected_mc_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     image: Mapped[str] = mapped_column(
         String(128),
         nullable=False,

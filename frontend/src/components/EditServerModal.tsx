@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "../api/client";
 import { updateServer } from "../api/servers";
 import type { Server, ServerType } from "../types/server";
+import { formatServerType, JAVA_IMAGE_OPTIONS } from "../utils/format";
+import { VersionCombobox } from "./VersionCombobox";
 
 interface EditServerModalProps {
   open: boolean;
@@ -141,7 +143,7 @@ export function EditServerModal({
             >
               {SERVER_TYPES.map((typeOption) => (
                 <option key={typeOption} value={typeOption}>
-                  {typeOption}
+                  {formatServerType(typeOption)}
                 </option>
               ))}
             </select>
@@ -151,14 +153,11 @@ export function EditServerModal({
             <label htmlFor="edit-version" className="block text-sm font-medium text-slate-200">
               Minecraft Version
             </label>
-            <input
+            <VersionCombobox
               id="edit-version"
-              type="text"
-              required
-              maxLength={32}
+              mcType={mcType}
               value={mcVersion}
-              onChange={(e) => setMcVersion(e.target.value)}
-              className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+              onChange={setMcVersion}
             />
           </div>
         </div>
@@ -196,19 +195,31 @@ export function EditServerModal({
           </div>
         </div>
 
-        <div>
-          <label htmlFor="edit-image" className="block text-sm font-medium text-slate-200">
-            Docker Image
-          </label>
-          <input
-            id="edit-image"
-            type="text"
-            required
-            value={image}
-            onChange={(e) => setImage(e.target.value)}
-            className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-emerald-500 focus:outline-none"
-          />
-        </div>
+        <details className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+          <summary className="cursor-pointer text-xs font-medium text-slate-300">
+            Advanced: Java Runtime
+          </summary>
+          <div className="mt-2.5">
+            <label htmlFor="edit-image" className="block text-xs text-slate-400">
+              Java version (uses official itzg/minecraft-server runtime)
+            </label>
+            <select
+              id="edit-image"
+              value={image}
+              onChange={(e) => setImage(e.target.value)}
+              className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
+            >
+              {JAVA_IMAGE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+              {!JAVA_IMAGE_OPTIONS.some((opt) => opt.value === image) && (
+                <option value={image}>{image}</option>
+              )}
+            </select>
+          </div>
+        </details>
 
         <div
           className={`rounded-lg border p-3 text-xs ${

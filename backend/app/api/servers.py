@@ -31,9 +31,11 @@ from app.schemas.server import (
     ServerListResponse,
     ServerMetaResponse,
     ServerOut,
+    ServerType,
     ServerUpdateRequest,
     SortField,
     SortOrder,
+    VersionCatalogResponse,
 )
 from app.security.dependencies import (
     AuthContext,
@@ -50,6 +52,7 @@ from app.services.server_manager import (
     ServerNotFoundError,
     ServerOperationError,
 )
+from app.services.versions import VersionCatalogService, extract_mc_version_from_log
 
 router = APIRouter(prefix="/api/servers", tags=["servers"])
 
@@ -90,6 +93,17 @@ async def get_server_meta(
         default_image=settings.default_mc_image,
         mc_bind_address=settings.mc_bind_address,
     )
+
+
+@router.get("/versions", response_model=VersionCatalogResponse)
+async def get_server_versions(
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_auth)],
+    mc_type: Annotated[ServerType, Query()] = "VANILLA",
+) -> VersionCatalogResponse:
+    """Return available Minecraft versions for the given server type."""
+    catalog: VersionCatalogService = request.app.state.version_catalog
+    return await catalog.get_versions(mc_type)
 
 
 @router.get("", response_model=ServerListResponse)
@@ -315,6 +329,7 @@ async def console_websocket(websocket: WebSocket, server_id: str) -> None:
             "last_exit_code": server.last_exit_code,
             "last_error": server.last_error,
             "active_operation": server.active_operation,
+            "detected_mc_version": server.detected_mc_version,
         }
 
     await websocket.accept()
@@ -349,6 +364,10 @@ async def console_websocket(websocket: WebSocket, server_id: str) -> None:
             state_changed_event.clear()
             try:
                 async for line in provider.stream_logs(cid, tail=200, follow=follow):
+                    detected = extract_mc_version_from_log(line)
+                    if detected and detected != current_state.get("detected_mc_version"):
+                        current_state["detected_mc_version"] = detected
+                        await manager.update_detected_mc_version(clean_id, detected)
                     await safe_send({"type": "log", "line": line})
             except asyncio.CancelledError:
                 raise

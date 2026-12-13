@@ -90,6 +90,7 @@ def _server_status_event(server: Server) -> dict[str, Any]:
         "last_exit_code": server.last_exit_code,
         "last_error": server.last_error,
         "active_operation": server.active_operation,
+        "detected_mc_version": server.detected_mc_version,
     }
 
 
@@ -254,11 +255,17 @@ class ServerManager:
                     self._settings,
                     payload.host_port,
                 )
+                initial_detected = (
+                    None
+                    if payload.mc_version.upper() in ("LATEST", "SNAPSHOT")
+                    else payload.mc_version
+                )
                 server = Server(
                     id=server_id,
                     name=payload.name,
                     mc_type=payload.mc_type,
                     mc_version=payload.mc_version,
+                    detected_mc_version=initial_detected,
                     image=payload.image,
                     memory_mb=payload.memory_mb,
                     host_port=host_port,
@@ -363,9 +370,19 @@ class ServerManager:
             recreate_needed = False
             if payload.mc_type is not None and payload.mc_type != server.mc_type:
                 server.mc_type = payload.mc_type
+                server.detected_mc_version = (
+                    None
+                    if server.mc_version.upper() in ("LATEST", "SNAPSHOT")
+                    else server.mc_version
+                )
                 recreate_needed = True
             if payload.mc_version is not None and payload.mc_version != server.mc_version:
                 server.mc_version = payload.mc_version
+                server.detected_mc_version = (
+                    None
+                    if payload.mc_version.upper() in ("LATEST", "SNAPSHOT")
+                    else payload.mc_version
+                )
                 recreate_needed = True
             if payload.memory_mb is not None and payload.memory_mb != server.memory_mb:
                 server.memory_mb = payload.memory_mb
@@ -653,6 +670,18 @@ class ServerManager:
                 raise ServerOperationError(f"Refused unsafe data deletion: {exc}") from exc
 
         await self.broadcaster.publish(server_id, {"type": "deleted", "server_id": server_id})
+
+    async def update_detected_mc_version(self, server_id: str, version: str) -> None:
+        """Persist a newly detected Minecraft version and broadcast updated status."""
+        async with self._session_factory() as db:
+            server = await db.get(Server, server_id)
+            if server is None or server.detected_mc_version == version:
+                return
+            server.detected_mc_version = version
+            await db.commit()
+            await db.refresh(server)
+            payload = _server_status_event(server)
+        await self.broadcaster.publish(server_id, payload)
 
     async def execute_rcon_command(self, server_id: str, command: str) -> tuple[str, datetime]:
         """Decrypt the server RCON secret in memory and send a single RCON command."""

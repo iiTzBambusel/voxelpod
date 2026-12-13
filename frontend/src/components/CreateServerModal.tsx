@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "../api/client";
 import { createServer } from "../api/servers";
 import type { Server, ServerMetaResponse, ServerType } from "../types/server";
+import { formatServerType, JAVA_IMAGE_OPTIONS } from "../utils/format";
+import { VersionCombobox } from "./VersionCombobox";
 
 interface CreateServerModalProps {
   open: boolean;
@@ -160,7 +162,7 @@ export function CreateServerModal({
             >
               {supportedTypes.map((typeOption) => (
                 <option key={typeOption} value={typeOption}>
-                  {typeOption}
+                  {formatServerType(typeOption)}
                 </option>
               ))}
             </select>
@@ -170,15 +172,11 @@ export function CreateServerModal({
             <label htmlFor="create-version" className="block text-sm font-medium text-slate-200">
               Minecraft Version
             </label>
-            <input
+            <VersionCombobox
               id="create-version"
-              type="text"
-              required
-              maxLength={32}
+              mcType={mcType}
               value={mcVersion}
-              onChange={(e) => setMcVersion(e.target.value)}
-              placeholder="LATEST or 1.21.4"
-              className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              onChange={setMcVersion}
             />
           </div>
         </div>
@@ -258,19 +256,24 @@ export function CreateServerModal({
 
         <details className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
           <summary className="cursor-pointer text-xs font-medium text-slate-300">
-            Advanced Docker Image
+            Advanced: Java Runtime
           </summary>
           <div className="mt-2.5">
             <label htmlFor="create-image" className="block text-xs text-slate-400">
-              Whitelisted itzg/minecraft-server tag
+              Java version (uses official itzg/minecraft-server runtime)
             </label>
-            <input
+            <select
               id="create-image"
-              type="text"
               value={image}
               onChange={(e) => setImage(e.target.value)}
-              className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-white focus:border-emerald-500 focus:outline-none"
-            />
+              className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
+            >
+              {JAVA_IMAGE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
           </div>
         </details>
 

@@ -24,6 +24,7 @@ def upgrade() -> None:
         sa.Column("name", sa.String(length=100), nullable=False),
         sa.Column("mc_type", sa.String(length=32), nullable=False),
         sa.Column("mc_version", sa.String(length=32), nullable=False),
+        sa.Column("detected_mc_version", sa.String(length=32), nullable=True),
         sa.Column("image", sa.String(length=128), nullable=False),
         sa.Column("memory_mb", sa.Integer(), nullable=False),
         sa.Column("host_port", sa.Integer(), nullable=False),

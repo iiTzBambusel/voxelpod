@@ -27,6 +27,7 @@ from app.services.rcon import send_rcon_command
 from app.services.reconciler import reconcile_servers, run_event_watcher
 from app.services.server_manager import RconSender, ServerManager
 from app.services.setup import SetupManager
+from app.services.versions import VersionCatalogService
 
 
 def create_app(
@@ -34,6 +35,7 @@ def create_app(
     provider: ServerProvider | None = None,
     rate_limiter: AuthRateLimiter | None = None,
     rcon_sender: RconSender = send_rcon_command,
+    version_catalog: VersionCatalogService | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application instance."""
     resolved_settings = settings or Settings()
@@ -70,6 +72,9 @@ def create_app(
         else:
             active_provider = provider
 
+        owns_catalog = version_catalog is None
+        active_catalog = version_catalog or VersionCatalogService()
+
         server_manager = ServerManager(
             session_factory=session_factory,
             provider=active_provider,
@@ -86,6 +91,7 @@ def create_app(
         application.state.setup_manager = setup_manager
         application.state.rate_limiter = active_limiter
         application.state.server_manager = server_manager
+        application.state.version_catalog = active_catalog
 
         await reconcile_servers(
             session_factory,
@@ -116,6 +122,8 @@ def create_app(
                 with contextlib.suppress(asyncio.CancelledError):
                     await event_watcher_task
             await server_manager.shutdown()
+            if owns_catalog:
+                await active_catalog.aclose()
             if owns_provider:
                 await active_provider.aclose()
             await engine.dispose()

@@ -24,6 +24,7 @@ from app.security.crypto import SecretCipher
 from app.security.paths import PathSecurityError, resolve_within_root, safe_remove_tree
 from app.services.rcon import RconError, send_rcon_command
 from app.services.secrets import delete_encrypted_secret, get_encrypted_secret
+from app.services.versions import extract_mc_version_from_log
 
 logger = logging.getLogger("voxelpod.reconciler")
 
@@ -45,6 +46,7 @@ def _status_payload(server: Server) -> dict[str, Any]:
         "last_exit_code": server.last_exit_code,
         "last_error": server.last_error,
         "active_operation": server.active_operation,
+        "detected_mc_version": server.detected_mc_version,
     }
 
 
@@ -171,6 +173,22 @@ async def _sync_server_from_docker(
     server.runtime_state = status.state
     server.runtime_health = status.health
     server.last_exit_code = status.exit_code
+    if server.detected_mc_version is None and status.state in ("running", "starting"):
+        await _detect_version_from_logs(server, primary.container_id, provider)
+
+
+async def _detect_version_from_logs(
+    server: Server,
+    container_id: str,
+    provider: ServerProvider,
+) -> None:
+    try:
+        async for line in provider.stream_logs(container_id, tail=150, follow=False):
+            detected = extract_mc_version_from_log(line)
+            if detected:
+                server.detected_mc_version = detected
+    except ProviderError:
+        pass
 
 
 async def reconcile_servers(
@@ -301,6 +319,8 @@ async def handle_container_event(
                 server.runtime_state = status.state
                 server.runtime_health = status.health
                 server.last_exit_code = status.exit_code
+                if server.detected_mc_version is None and status.state in ("running", "starting"):
+                    await _detect_version_from_logs(server, event.container_id, provider)
 
         await db.commit()
         payload = _status_payload(server)

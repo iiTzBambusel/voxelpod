@@ -6,6 +6,7 @@ import { DeleteServerModal } from "../components/DeleteServerModal";
 import { EditServerModal } from "../components/EditServerModal";
 import { OperationBadge, RuntimeStateBadge } from "../components/ServerBadges";
 import type { Server } from "../types/server";
+import { formatServerType, resolveDisplayVersion } from "../utils/format";
 
 interface ServerDetailPageProps {
   serverId: string;
@@ -133,7 +134,8 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
               <OperationBadge operation={server.active_operation} />
             </div>
             <p className="mt-0.5 font-mono text-xs text-slate-400">
-              {server.id} · Port :{server.host_port} · {server.mc_type} {server.mc_version}
+              {server.id} · Port :{server.host_port} · {formatServerType(server.mc_type)}{" "}
+              {resolveDisplayVersion(server.mc_version, server.detected_mc_version).primary}
             </p>
           </div>
         </div>
@@ -207,24 +209,36 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
 
       <dl className="grid gap-3 sm:grid-cols-4">
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
-          <dt className="text-xs uppercase tracking-wider text-slate-400">Type / Version</dt>
+          <dt className="text-xs font-medium text-slate-400">Server Type</dt>
           <dd className="mt-1 text-sm font-medium text-white">
-            {server.mc_type} {server.mc_version}
+            {formatServerType(server.mc_type)}
           </dd>
         </div>
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
-          <dt className="text-xs uppercase tracking-wider text-slate-400">Memory</dt>
+          <dt className="text-xs font-medium text-slate-400">Minecraft Version</dt>
+          <dd className="mt-1 flex items-center gap-2 text-sm font-medium text-white">
+            {(() => {
+              const ver = resolveDisplayVersion(server.mc_version, server.detected_mc_version);
+              return (
+                <>
+                  <span>{ver.primary}</span>
+                  {ver.isLatestTag && (
+                    <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[11px] font-normal text-slate-400">
+                      Auto-Latest
+                    </span>
+                  )}
+                </>
+              );
+            })()}
+          </dd>
+        </div>
+        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
+          <dt className="text-xs font-medium text-slate-400">Memory Limit</dt>
           <dd className="mt-1 text-sm font-medium text-white">{server.memory_mb} MB</dd>
         </div>
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
-          <dt className="text-xs uppercase tracking-wider text-slate-400">Host Port</dt>
+          <dt className="text-xs font-medium text-slate-400">Host Port</dt>
           <dd className="mt-1 font-mono text-sm font-medium text-white">:{server.host_port}</dd>
-        </div>
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
-          <dt className="text-xs uppercase tracking-wider text-slate-400">Image</dt>
-          <dd className="mt-1 truncate font-mono text-xs text-slate-300" title={server.image}>
-            {server.image}
-          </dd>
         </div>
       </dl>
 
@@ -243,6 +257,8 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
                   last_exit_code: payload.last_exit_code,
                   last_error: payload.last_error,
                   active_operation: payload.active_operation,
+                  detected_mc_version:
+                    payload.detected_mc_version ?? prev.detected_mc_version,
                 }
               : prev,
           );

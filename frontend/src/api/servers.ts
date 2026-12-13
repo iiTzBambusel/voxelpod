@@ -6,11 +6,19 @@ import type {
   ServerCreatePayload,
   ServerListResponse,
   ServerMetaResponse,
+  ServerType,
   ServerUpdatePayload,
+  VersionCatalogResponse,
 } from "../types/server";
 
 export function fetchServerMeta(): Promise<ServerMetaResponse> {
   return apiRequest<ServerMetaResponse>("/api/servers/meta");
+}
+
+export function fetchServerVersions(mcType: ServerType): Promise<VersionCatalogResponse> {
+  return apiRequest<VersionCatalogResponse>(
+    `/api/servers/versions?mc_type=${encodeURIComponent(mcType)}`,
+  );
 }
 
 export function listServers(params: ListServersParams = {}): Promise<ServerListResponse> {

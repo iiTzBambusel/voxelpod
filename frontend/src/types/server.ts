@@ -22,6 +22,7 @@ export interface Server {
   name: string;
   mc_type: ServerType | string;
   mc_version: string;
+  detected_mc_version: string | null;
   image: string;
   memory_mb: number;
   host_port: number;
@@ -52,6 +53,13 @@ export interface ServerMetaResponse {
   supported_types: ServerType[];
   default_image: string;
   mc_bind_address: string;
+}
+
+export interface VersionCatalogResponse {
+  mc_type: ServerType;
+  latest: string | null;
+  versions: string[];
+  source: "live" | "cache" | "fallback";
 }
 
 export interface ServerCreatePayload {

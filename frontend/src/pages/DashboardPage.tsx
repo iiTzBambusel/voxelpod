@@ -15,6 +15,7 @@ import type {
   ServerListResponse,
   ServerMetaResponse,
 } from "../types/server";
+import { formatServerType, resolveDisplayVersion } from "../utils/format";
 
 interface DashboardPageProps {
   onOpenServer: (serverId: string) => void;
@@ -214,7 +215,7 @@ export function DashboardPage({ onOpenServer }: DashboardPageProps) {
           {(meta?.supported_types ?? ["VANILLA", "PAPER", "FORGE", "NEOFORGE", "FABRIC"]).map(
             (t) => (
               <option key={t} value={t}>
-                {t}
+                {formatServerType(t)}
               </option>
             ),
           )}
@@ -272,7 +273,7 @@ export function DashboardPage({ onOpenServer }: DashboardPageProps) {
             className="hidden overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/70 md:block"
           >
             <table className="w-full border-collapse text-left text-sm">
-              <thead className="border-b border-slate-800 bg-slate-950/70 text-xs uppercase tracking-wider text-slate-400">
+              <thead className="border-b border-slate-800 bg-slate-950/70 text-xs text-slate-400">
                 <tr>
                   <th className="px-4 py-3 font-medium">Server</th>
                   <th className="px-4 py-3 font-medium">Type &amp; Version</th>
@@ -300,8 +301,25 @@ export function DashboardPage({ onOpenServer }: DashboardPageProps) {
                         <div className="font-mono text-xs text-slate-500">{srv.id}</div>
                       </th>
                       <td className="px-4 py-3.5 text-slate-300">
-                        <span className="font-medium text-slate-200">{srv.mc_type}</span>{" "}
-                        <span className="text-xs text-slate-400">{srv.mc_version}</span>
+                        {(() => {
+                          const ver = resolveDisplayVersion(
+                            srv.mc_version,
+                            srv.detected_mc_version,
+                          );
+                          return (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-medium text-slate-200">
+                                {formatServerType(srv.mc_type)}
+                              </span>
+                              <span className="text-xs text-slate-300">{ver.primary}</span>
+                              {ver.isLatestTag && (
+                                <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
+                                  Latest
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="px-4 py-3.5 font-mono text-xs text-slate-300">
                         :{srv.host_port}
@@ -391,7 +409,8 @@ export function DashboardPage({ onOpenServer }: DashboardPageProps) {
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-400">
                     <span>
-                      {srv.mc_type} {srv.mc_version}
+                      {formatServerType(srv.mc_type)}{" "}
+                      {resolveDisplayVersion(srv.mc_version, srv.detected_mc_version).primary}
                     </span>
                     <span>·</span>
                     <span>{srv.memory_mb} MB</span>

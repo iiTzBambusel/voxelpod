@@ -114,6 +114,7 @@ class ServerOut(BaseModel):
     name: str
     mc_type: str
     mc_version: str
+    detected_mc_version: str | None = None
     image: str
     memory_mb: int
     host_port: int
@@ -150,6 +151,15 @@ class ServerMetaResponse(BaseModel):
     supported_types: list[str]
     default_image: str
     mc_bind_address: str
+
+
+class VersionCatalogResponse(BaseModel):
+    """Cached list of available Minecraft versions for a server type."""
+
+    mc_type: ServerType
+    latest: str | None
+    versions: list[str]
+    source: Literal["live", "cache", "fallback"]
 
 
 class CommandRequest(BaseModel):

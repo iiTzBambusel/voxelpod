@@ -25,6 +25,7 @@ interface StatusEventPayload {
   last_exit_code: number | null;
   last_error: string | null;
   active_operation: ActiveOperation;
+  detected_mc_version: string | null;
 }
 
 interface ConsolePanelProps {

@@ -1,0 +1,46 @@
+export const JAVA_IMAGE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: "itzg/minecraft-server:latest", label: "Auto (Default – Latest)" },
+  { value: "itzg/minecraft-server:java21", label: "Java 21" },
+  { value: "itzg/minecraft-server:java17", label: "Java 17 (MC 1.18–1.20.4)" },
+  { value: "itzg/minecraft-server:java8", label: "Java 8 (Legacy MC <= 1.16)" },
+];
+
+const SERVER_TYPE_LABELS: Record<string, string> = {
+  VANILLA: "Vanilla",
+  PAPER: "Paper",
+  FORGE: "Forge",
+  NEOFORGE: "NeoForge",
+  FABRIC: "Fabric",
+};
+
+export function formatServerType(mcType: string): string {
+  return SERVER_TYPE_LABELS[mcType.toUpperCase()] ?? mcType;
+}
+
+export function formatConfiguredVersion(mcVersion: string): string {
+  const upper = mcVersion.trim().toUpperCase();
+  if (upper === "LATEST") {
+    return "Latest";
+  }
+  if (upper === "SNAPSHOT") {
+    return "Snapshot";
+  }
+  return mcVersion;
+}
+
+export function resolveDisplayVersion(
+  mcVersion: string,
+  detectedVersion: string | null,
+): { primary: string; isLatestTag: boolean } {
+  const isLatest = mcVersion.trim().toUpperCase() === "LATEST";
+  if (isLatest) {
+    return {
+      primary: detectedVersion ?? "Latest",
+      isLatestTag: Boolean(detectedVersion),
+    };
+  }
+  return {
+    primary: detectedVersion ?? formatConfiguredVersion(mcVersion),
+    isLatestTag: false,
+  };
+}
