@@ -6,12 +6,14 @@ import asyncio
 import logging
 import os
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import Settings
+from app.models.backup import Backup
 from app.models.server import Server
 from app.providers.base import (
     ContainerEvent,
@@ -19,11 +21,23 @@ from app.providers.base import (
     ManagedContainer,
     ProviderError,
     ServerProvider,
+    image_requires_cf_api_key,
 )
+from app.providers.docker_itzg import CF_API_KEY_SECRET_FILENAME, RCON_SECRET_FILENAME
 from app.security.crypto import SecretCipher
-from app.security.paths import PathSecurityError, resolve_within_root, safe_remove_tree
+from app.security.paths import (
+    PathSecurityError,
+    resolve_within_root,
+    safe_remove_tree,
+    write_secret_file,
+)
+from app.services.backup_archive import inject_server_properties_rcon_password
 from app.services.rcon import RconError, send_rcon_command
-from app.services.secrets import delete_encrypted_secret, get_encrypted_secret
+from app.services.secrets import (
+    CURSEFORGE_API_KEY_SECRET,
+    delete_encrypted_secret,
+    get_encrypted_secret,
+)
 from app.services.versions import extract_mc_version_from_log
 
 logger = logging.getLogger("voxelpod.reconciler")
@@ -73,6 +87,25 @@ async def _recover_backing_up(
     rcon_sender: RconSender,
 ) -> None:
     """Recover an interrupted backing_up operation per ADR 0003."""
+    running_backups = list(
+        (
+            await db.execute(
+                select(Backup).where(
+                    Backup.server_id == server.id,
+                    Backup.status == "running",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    should_restart = any(item.restart_after for item in running_backups)
+    now = datetime.now(UTC)
+    for item in running_backups:
+        item.status = "failed"
+        item.error_message = "Interrupted by VoxelPod restart."
+        item.completed_at = now
+
     if server.container_id:
         try:
             status = await provider.get_status(server.container_id)
@@ -81,8 +114,10 @@ async def _recover_backing_up(
                 if password:
                     endpoint = await provider.get_rcon_endpoint(server.container_id)
                     await rcon_sender(endpoint.host, endpoint.port, password, "save-on")
+            elif should_restart:
+                await provider.start_server(server.container_id)
         except (ProviderError, RconError) as exc:
-            logger.warning("RCON save-on recovery failed for '%s': %s", server.id, exc)
+            logger.warning("Backup recovery failed for '%s': %s", server.id, exc)
 
     try:
         backups_root = resolve_within_root(settings.data_dir, "backups")
@@ -98,9 +133,39 @@ async def _recover_backing_up(
     server.operation_started_at = None
 
 
-async def _recover_restoring(server: Server, settings: Settings) -> None:
+async def _recover_restoring(
+    server: Server,
+    settings: Settings,
+    cipher: SecretCipher,
+    db: AsyncSession,
+) -> None:
     """Recover an interrupted atomic restore swap per ADR 0003."""
+    running_backups = list(
+        (
+            await db.execute(
+                select(Backup).where(
+                    Backup.server_id == server.id,
+                    Backup.status == "running",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    now = datetime.now(UTC)
+    for item in running_backups:
+        item.status = "failed"
+        item.error_message = "Interrupted by VoxelPod restart."
+        item.completed_at = now
+
     try:
+        backups_root = resolve_within_root(settings.data_dir, "backups")
+        server_backup_dir = resolve_within_root(backups_root, server.id)
+        if server_backup_dir.is_dir():
+            for tmp_file in server_backup_dir.glob("*.tar.zst.tmp"):
+                if not tmp_file.is_symlink():
+                    tmp_file.unlink(missing_ok=True)
+
         servers_root = resolve_within_root(settings.data_dir, "servers")
         for staging in servers_root.glob(f".staging-{server.id}-*"):
             if staging.is_symlink():
@@ -124,6 +189,30 @@ async def _recover_restoring(server: Server, settings: Settings) -> None:
             server.last_error = (
                 "Restore interrupted with missing world directory; manual check needed."
             )
+
+        if live_dir.is_dir():
+            rcon_password = await get_encrypted_secret(db, cipher, _rcon_secret_key(server.id))
+            if rcon_password:
+                await asyncio.to_thread(
+                    write_secret_file,
+                    live_dir,
+                    RCON_SECRET_FILENAME,
+                    rcon_password,
+                )
+                await asyncio.to_thread(
+                    inject_server_properties_rcon_password,
+                    live_dir,
+                    rcon_password,
+                )
+            if server.modpack_platform == "curseforge" and image_requires_cf_api_key(server.image):
+                cf_key = await get_encrypted_secret(db, cipher, CURSEFORGE_API_KEY_SECRET)
+                if cf_key:
+                    await asyncio.to_thread(
+                        write_secret_file,
+                        live_dir,
+                        CF_API_KEY_SECRET_FILENAME,
+                        cf_key,
+                    )
     except (PathSecurityError, OSError) as exc:
         server.runtime_state = "error"
         server.last_error = f"Restore recovery failed: {exc}"
@@ -244,7 +333,7 @@ async def reconcile_servers(
                 await _recover_backing_up(server, provider, cipher, db, settings, rcon_sender)
                 recovered_count += 1
             elif op == "restoring":
-                await _recover_restoring(server, settings)
+                await _recover_restoring(server, settings, cipher, db)
                 recovered_count += 1
             elif op in ("creating", "recreating"):
                 server.active_operation = "none"
