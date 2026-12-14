@@ -212,13 +212,16 @@ export function DashboardPage({ onOpenServer }: DashboardPageProps) {
           className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-200 focus:border-emerald-500 focus:outline-none"
         >
           <option value="">All Types</option>
-          {(meta?.supported_types ?? ["VANILLA", "PAPER", "FORGE", "NEOFORGE", "FABRIC"]).map(
-            (t) => (
-              <option key={t} value={t}>
-                {formatServerType(t)}
-              </option>
-            ),
-          )}
+          {[
+            ...(meta?.supported_types ?? ["VANILLA", "PAPER", "FORGE", "NEOFORGE", "FABRIC"]),
+            "MODRINTH",
+            "AUTO_CURSEFORGE",
+            "FTBA",
+          ].map((t) => (
+            <option key={t} value={t}>
+              {formatServerType(t)}
+            </option>
+          ))}
         </select>
 
         <select
@@ -301,25 +304,41 @@ export function DashboardPage({ onOpenServer }: DashboardPageProps) {
                         <div className="font-mono text-xs text-slate-500">{srv.id}</div>
                       </th>
                       <td className="px-4 py-3.5 text-slate-300">
-                        {(() => {
-                          const ver = resolveDisplayVersion(
-                            srv.mc_version,
-                            srv.detected_mc_version,
-                          );
-                          return (
+                        {srv.modpack_platform ? (
+                          <div>
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="font-medium text-slate-200">
                                 {formatServerType(srv.mc_type)}
                               </span>
-                              <span className="text-xs text-slate-300">{ver.primary}</span>
-                              {ver.isLatestTag && (
-                                <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
-                                  Latest
-                                </span>
-                              )}
+                              <span className="text-xs text-slate-300">
+                                {srv.modpack_name ?? srv.modpack_project_id}
+                              </span>
                             </div>
-                          );
-                        })()}
+                            <div className="text-[11px] text-slate-400">
+                              {srv.modpack_version_name ?? "Latest"}
+                            </div>
+                          </div>
+                        ) : (
+                          (() => {
+                            const ver = resolveDisplayVersion(
+                              srv.mc_version,
+                              srv.detected_mc_version,
+                            );
+                            return (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-medium text-slate-200">
+                                  {formatServerType(srv.mc_type)}
+                                </span>
+                                <span className="text-xs text-slate-300">{ver.primary}</span>
+                                {ver.isLatestTag && (
+                                  <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
+                                    Latest
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })()
+                        )}
                       </td>
                       <td className="px-4 py-3.5 font-mono text-xs text-slate-300">
                         :{srv.host_port}
@@ -409,8 +428,9 @@ export function DashboardPage({ onOpenServer }: DashboardPageProps) {
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-400">
                     <span>
-                      {formatServerType(srv.mc_type)}{" "}
-                      {resolveDisplayVersion(srv.mc_version, srv.detected_mc_version).primary}
+                      {srv.modpack_platform
+                        ? `${formatServerType(srv.mc_type)} · ${srv.modpack_name ?? srv.modpack_project_id} (${srv.modpack_version_name ?? "Latest"})`
+                        : `${formatServerType(srv.mc_type)} ${resolveDisplayVersion(srv.mc_version, srv.detected_mc_version).primary}`}
                     </span>
                     <span>·</span>
                     <span>{srv.memory_mb} MB</span>

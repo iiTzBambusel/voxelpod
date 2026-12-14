@@ -14,7 +14,9 @@ from fastapi.responses import FileResponse
 from app import __version__
 from app.api.auth import router as auth_router
 from app.api.health import router as health_router
+from app.api.modpacks import router as modpacks_router
 from app.api.servers import router as servers_router
+from app.api.settings import router as settings_router
 from app.api.setup import router as setup_router
 from app.config import Settings
 from app.db.session import create_db_engine, create_session_factory, run_migrations
@@ -23,6 +25,7 @@ from app.providers.docker_itzg import DockerItzgProvider
 from app.security.crypto import SecretCipher, load_master_key
 from app.security.paths import PathSecurityError, ensure_data_directories, resolve_within_root
 from app.security.rate_limit import AuthRateLimiter
+from app.services.modpacks import ModpackHubService
 from app.services.rcon import send_rcon_command
 from app.services.reconciler import reconcile_servers, run_event_watcher
 from app.services.server_manager import RconSender, ServerManager
@@ -36,6 +39,7 @@ def create_app(
     rate_limiter: AuthRateLimiter | None = None,
     rcon_sender: RconSender = send_rcon_command,
     version_catalog: VersionCatalogService | None = None,
+    modpack_hub: ModpackHubService | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application instance."""
     resolved_settings = settings or Settings()
@@ -75,6 +79,9 @@ def create_app(
         owns_catalog = version_catalog is None
         active_catalog = version_catalog or VersionCatalogService()
 
+        owns_modpack_hub = modpack_hub is None
+        active_modpack_hub = modpack_hub or ModpackHubService()
+
         server_manager = ServerManager(
             session_factory=session_factory,
             provider=active_provider,
@@ -93,6 +100,7 @@ def create_app(
         application.state.rate_limiter = active_limiter
         application.state.server_manager = server_manager
         application.state.version_catalog = active_catalog
+        application.state.modpack_hub = active_modpack_hub
 
         await reconcile_servers(
             session_factory,
@@ -123,6 +131,8 @@ def create_app(
                 with contextlib.suppress(asyncio.CancelledError):
                     await event_watcher_task
             await server_manager.shutdown()
+            if owns_modpack_hub:
+                await active_modpack_hub.aclose()
             if owns_catalog:
                 await active_catalog.aclose()
             if owns_provider:
@@ -144,7 +154,11 @@ def create_app(
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "same-origin")
-        if request.url.path.startswith("/api/auth/") or request.url.path.startswith("/api/setup"):
+        if (
+            request.url.path.startswith("/api/auth/")
+            or request.url.path.startswith("/api/setup")
+            or request.url.path.startswith("/api/settings/")
+        ):
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -152,6 +166,8 @@ def create_app(
     app.include_router(setup_router)
     app.include_router(auth_router)
     app.include_router(servers_router)
+    app.include_router(modpacks_router)
+    app.include_router(settings_router)
 
     static_dir = resolved_settings.static_dir
     if static_dir is not None and static_dir.is_dir():

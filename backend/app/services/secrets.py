@@ -16,6 +16,9 @@ def _aad_for_key(key: str) -> bytes:
     return key.encode("utf-8")
 
 
+CURSEFORGE_API_KEY_SECRET = "integration:curseforge:api_key"  # noqa: S105 - app_secrets key name
+
+
 async def set_encrypted_secret(
     db: AsyncSession,
     cipher: SecretCipher,

@@ -20,11 +20,13 @@ from app.providers.base import (
     RconEndpoint,
     RuntimeState,
     ServerCreateSpec,
+    image_requires_cf_api_key,
     validate_allowed_image,
 )
 from app.security.paths import resolve_within_root, validate_host_data_dir, write_secret_file
 
 RCON_SECRET_FILENAME = ".voxelpod-rcon-secret"  # noqa: S105 - filename, not a password
+CF_API_KEY_SECRET_FILENAME = ".voxelpod-cf-api-key"  # noqa: S105 - filename, not a key
 RCON_PORT = 25575
 JVM_HEADROOM_MB = 512
 _MAX_DOCKER_LOG_FRAME_BYTES = 16 * 1024 * 1024
@@ -255,14 +257,31 @@ class DockerItzgProvider:
         server_dir.mkdir(parents=True, exist_ok=True)
         write_secret_file(server_dir, RCON_SECRET_FILENAME, spec.rcon_password)
 
+        cf_secret_path = resolve_within_root(
+            server_dir,
+            CF_API_KEY_SECRET_FILENAME,
+            allow_symlinks=False,
+        )
+        needs_cf_key_file = (
+            spec.modpack is not None
+            and spec.modpack.platform == "curseforge"
+            and image_requires_cf_api_key(spec.image)
+        )
+        if needs_cf_key_file:
+            if not spec.cf_api_key:
+                raise ProviderError(
+                    "CurseForge API key is required for Java 8 AUTO_CURSEFORGE containers."
+                )
+            write_secret_file(server_dir, CF_API_KEY_SECRET_FILENAME, spec.cf_api_key)
+        elif cf_secret_path.exists():
+            cf_secret_path.unlink(missing_ok=True)
+
         host_server_dir = f"{self._host_data_dir}/servers/{spec.server_id}"
         container_name = f"voxelpod-mc-{spec.server_id}"
 
         env_map: dict[str, str] = {
             **spec.extra_env,
             "EULA": "TRUE",
-            "TYPE": spec.mc_type,
-            "VERSION": spec.mc_version,
             "MEMORY": f"{spec.memory_mb}M",
             "UID": str(self._uid),
             "GID": str(self._gid),
@@ -270,6 +289,30 @@ class DockerItzgProvider:
             "RCON_PORT": str(RCON_PORT),
             "RCON_PASSWORD_FILE": f"/data/{RCON_SECRET_FILENAME}",
         }
+        if spec.modpack is None:
+            env_map["TYPE"] = spec.mc_type
+            env_map["VERSION"] = spec.mc_version
+        elif spec.modpack.platform == "modrinth":
+            env_map["TYPE"] = "MODRINTH"
+            env_map["MODRINTH_MODPACK"] = spec.modpack.project_id
+            if spec.modpack.version_id:
+                env_map["MODRINTH_VERSION"] = spec.modpack.version_id
+            elif spec.mc_version:
+                env_map["VERSION"] = spec.mc_version
+        elif spec.modpack.platform == "curseforge":
+            env_map["TYPE"] = "AUTO_CURSEFORGE"
+            if not spec.modpack.slug:
+                raise ProviderError("CurseForge modpack requires a valid slug.")
+            env_map["CF_SLUG"] = spec.modpack.slug
+            if spec.modpack.version_id:
+                env_map["CF_FILE_ID"] = spec.modpack.version_id
+            if needs_cf_key_file:
+                env_map["CF_API_KEY_FILE"] = f"/data/{CF_API_KEY_SECRET_FILENAME}"
+        elif spec.modpack.platform == "ftb":
+            env_map["TYPE"] = "FTBA"
+            env_map["FTB_MODPACK_ID"] = spec.modpack.project_id
+            if spec.modpack.version_id:
+                env_map["FTB_MODPACK_VERSION_ID"] = spec.modpack.version_id
         env_list = [f"{key}={value}" for key, value in env_map.items()]
 
         payload: dict[str, Any] = {

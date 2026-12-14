@@ -61,7 +61,17 @@ class FakeServerProvider:
     async def start_server(self, container_id: str) -> None:
         spec, _ = self._require(container_id)
         self._containers[container_id] = (spec, "running")
-        self.append_log(container_id, f"[Server] Starting {spec.mc_type} server {spec.server_id}")
+        if spec.modpack is not None:
+            self.append_log(
+                container_id,
+                f"[Server] Starting {spec.mc_type} modpack "
+                f"{spec.modpack.project_id} ({spec.server_id})",
+            )
+        else:
+            self.append_log(
+                container_id,
+                f"[Server] Starting {spec.mc_type} server {spec.server_id}",
+            )
 
     async def stop_server(self, container_id: str, timeout_seconds: int = 30) -> None:
         _ = timeout_seconds
