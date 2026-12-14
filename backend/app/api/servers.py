@@ -425,7 +425,8 @@ async def console_websocket(websocket: WebSocket, server_id: str) -> None:
         done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         for task in pending:
             task.cancel()
-        await asyncio.gather(*pending, return_exceptions=True)
+        if pending:
+            await asyncio.wait(pending)
         for task in done:
             if task.cancelled():
                 continue
@@ -441,5 +442,10 @@ async def console_websocket(websocket: WebSocket, server_id: str) -> None:
         for task in tasks:
             if not task.done():
                 task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        unfinished = [task for task in tasks if not task.done()]
+        if unfinished:
+            await asyncio.wait(unfinished)
+        for task in tasks:
+            if task.done() and not task.cancelled():
+                _ = task.exception()
         manager.broadcaster.unsubscribe(clean_id, status_queue)
