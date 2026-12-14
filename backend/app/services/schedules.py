@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import secrets
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.base import BaseTrigger
@@ -38,6 +39,21 @@ class ScheduleNotFoundError(LookupError):
     """Raised when a requested server schedule does not exist."""
 
 
+def _decode_days_of_week(schedule: ServerSchedule) -> list[int] | None:
+    if schedule.days_of_week_json:
+        try:
+            raw = json.loads(schedule.days_of_week_json)
+            if isinstance(raw, list):
+                days = sorted({int(d) for d in raw if 0 <= int(d) <= 6})
+                if days:
+                    return days
+        except (ValueError, TypeError):
+            pass
+    if schedule.day_of_week is not None and 0 <= schedule.day_of_week <= 6:
+        return [int(schedule.day_of_week)]
+    return None
+
+
 def _build_trigger(schedule: ServerSchedule) -> BaseTrigger:
     if schedule.schedule_type == "interval":
         value = int(schedule.interval_value or 1)
@@ -52,10 +68,19 @@ def _build_trigger(schedule: ServerSchedule) -> BaseTrigger:
     hour = int(hour_s)
     minute = int(minute_s)
 
+    if schedule.schedule_type == "every_x_days":
+        day_step = max(1, int(schedule.interval_value or 1))
+        now = datetime.now(UTC)
+        candidate = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if candidate <= now:
+            candidate += timedelta(days=day_step)
+        return IntervalTrigger(days=day_step, start_date=candidate, timezone=UTC)
+
     if schedule.schedule_type == "weekly":
-        day_idx = int(schedule.day_of_week or 0)
+        days = _decode_days_of_week(schedule) or [0]
+        days_expr = ",".join(_WEEKDAY_CRON_NAMES[d] for d in days)
         return CronTrigger(
-            day_of_week=_WEEKDAY_CRON_NAMES[day_idx],
+            day_of_week=days_expr,
             hour=hour,
             minute=minute,
             timezone=UTC,
@@ -180,6 +205,7 @@ class ScheduleManager:
                 config_name = cfg.name
         out = ServerScheduleOut.model_validate(schedule)
         out.backup_config_name = config_name
+        out.days_of_week = _decode_days_of_week(schedule)
         out.next_run_at = self._get_next_run_at(schedule.id)
         return out
 
@@ -228,15 +254,28 @@ class ScheduleManager:
                 ),
                 schedule_type=payload.schedule_type,
                 interval_value=(
-                    payload.interval_value if payload.schedule_type == "interval" else None
+                    payload.interval_value
+                    if payload.schedule_type in ("interval", "every_x_days")
+                    else None
                 ),
                 interval_unit=(
                     payload.interval_unit if payload.schedule_type == "interval" else None
                 ),
                 time_of_day=(
-                    payload.time_of_day if payload.schedule_type in ("daily", "weekly") else None
+                    payload.time_of_day
+                    if payload.schedule_type in ("daily", "every_x_days", "weekly")
+                    else None
                 ),
-                day_of_week=(payload.day_of_week if payload.schedule_type == "weekly" else None),
+                day_of_week=(
+                    payload.days_of_week[0]
+                    if payload.schedule_type == "weekly" and payload.days_of_week
+                    else (payload.day_of_week if payload.schedule_type == "weekly" else None)
+                ),
+                days_of_week_json=(
+                    json.dumps(payload.days_of_week)
+                    if payload.schedule_type == "weekly" and payload.days_of_week
+                    else None
+                ),
                 enabled=payload.enabled,
                 delete_after_execution=payload.delete_after_execution,
             )
@@ -295,9 +334,14 @@ class ScheduleManager:
                 if "day_of_week" in payload.model_fields_set
                 else schedule.day_of_week
             )
+            new_dows = (
+                payload.days_of_week
+                if "days_of_week" in payload.model_fields_set
+                else _decode_days_of_week(schedule)
+            )
 
             try:
-                _validate_schedule_fields(
+                normalized_days = _validate_schedule_fields(
                     action=new_action,
                     backup_config_id=new_cfg_id,
                     custom_command=new_cmd,
@@ -306,6 +350,7 @@ class ScheduleManager:
                     interval_unit=new_iunit,
                     time_of_day=new_tod,
                     day_of_week=new_dow,
+                    days_of_week=new_dows,
                 )
             except ValueError as exc:
                 raise ServerConflictError(str(exc)) from exc
@@ -323,10 +368,17 @@ class ScheduleManager:
             schedule.backup_config_id = new_cfg_id if new_action == "backup_server" else None
             schedule.custom_command = new_cmd if new_action == "custom_command" else None
             schedule.schedule_type = new_type
-            schedule.interval_value = new_ival if new_type == "interval" else None
+            schedule.interval_value = new_ival if new_type in ("interval", "every_x_days") else None
             schedule.interval_unit = new_iunit if new_type == "interval" else None
-            schedule.time_of_day = new_tod if new_type in ("daily", "weekly") else None
-            schedule.day_of_week = new_dow if new_type == "weekly" else None
+            schedule.time_of_day = (
+                new_tod if new_type in ("daily", "every_x_days", "weekly") else None
+            )
+            if new_type == "weekly" and normalized_days:
+                schedule.day_of_week = normalized_days[0]
+                schedule.days_of_week_json = json.dumps(normalized_days)
+            else:
+                schedule.day_of_week = None
+                schedule.days_of_week_json = None
             if payload.enabled is not None:
                 schedule.enabled = payload.enabled
             if payload.delete_after_execution is not None:

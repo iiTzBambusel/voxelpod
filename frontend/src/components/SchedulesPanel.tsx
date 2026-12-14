@@ -9,7 +9,7 @@ interface SchedulesPanelProps {
   serverId: string;
 }
 
-const WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 function formatAction(schedule: ServerSchedule): string {
   switch (schedule.action) {
@@ -32,9 +32,18 @@ function formatTiming(schedule: ServerSchedule): string {
   if (schedule.schedule_type === "interval") {
     return `Every ${schedule.interval_value ?? 1} ${schedule.interval_unit ?? "hours"}`;
   }
+  if (schedule.schedule_type === "every_x_days") {
+    const count = schedule.interval_value ?? 1;
+    const unit = count === 1 ? "day" : "days";
+    return `Every ${count} ${unit} at ${schedule.time_of_day ?? "00:00"} UTC`;
+  }
   if (schedule.schedule_type === "weekly") {
-    const day = WEEKDAY_NAMES[schedule.day_of_week ?? 0] ?? "Monday";
-    return `Weekly on ${day} at ${schedule.time_of_day ?? "00:00"} UTC`;
+    const days =
+      schedule.days_of_week && schedule.days_of_week.length > 0
+        ? schedule.days_of_week
+        : [schedule.day_of_week ?? 0];
+    const labels = days.map((d) => WEEKDAY_NAMES[d] ?? "Mon").join(", ");
+    return `Weekly on ${labels} at ${schedule.time_of_day ?? "00:00"} UTC`;
   }
   return `Daily at ${schedule.time_of_day ?? "00:00"} UTC`;
 }

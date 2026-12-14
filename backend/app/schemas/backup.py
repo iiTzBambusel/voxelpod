@@ -27,7 +27,7 @@ ScheduleAction = Literal[
     "backup_server",
     "custom_command",
 ]
-ScheduleType = Literal["interval", "daily", "weekly"]
+ScheduleType = Literal["interval", "daily", "every_x_days", "weekly"]
 IntervalUnit = Literal["minutes", "hours", "days"]
 
 _TIME_OF_DAY_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
@@ -208,6 +208,49 @@ class BackupListResponse(BaseModel):
     free_disk_bytes: int
 
 
+class FileTreeNode(BaseModel):
+    """Directory or file entry returned for interactive backup exclusions."""
+
+    name: str
+    path: str
+    is_dir: bool
+    has_children: bool = False
+    size_bytes: int | None = None
+    children: list[FileTreeNode] | None = None
+
+
+class ServerFileTreeResponse(BaseModel):
+    """Server directory tree slice for the backup exclusion picker."""
+
+    exists: bool
+    base_path: str
+    entries: list[FileTreeNode]
+    truncated: bool = False
+
+
+def _normalize_days_of_week(
+    days_of_week: list[int] | None,
+    day_of_week: int | None,
+) -> list[int] | None:
+    raw = (
+        days_of_week
+        if days_of_week is not None
+        else ([day_of_week] if day_of_week is not None else None)
+    )
+    if raw is None:
+        return None
+    seen: set[int] = set()
+    cleaned: list[int] = []
+    for day in raw:
+        if not (0 <= day <= 6):
+            raise ValueError("days_of_week values must be between 0 (Monday) and 6 (Sunday).")
+        if day not in seen:
+            seen.add(day)
+            cleaned.append(day)
+    cleaned.sort()
+    return cleaned
+
+
 def _validate_schedule_fields(
     *,
     action: str,
@@ -218,7 +261,8 @@ def _validate_schedule_fields(
     interval_unit: str | None,
     time_of_day: str | None,
     day_of_week: int | None,
-) -> None:
+    days_of_week: list[int] | None = None,
+) -> list[int] | None:
     if action == "backup_server" and not backup_config_id:
         raise ValueError("backup_config_id is required when action is 'backup_server'.")
     if action == "custom_command":
@@ -227,6 +271,7 @@ def _validate_schedule_fields(
         if "\x00" in custom_command or "\r" in custom_command or "\n" in custom_command:
             raise ValueError("custom_command must not contain newline or null-byte characters.")
 
+    normalized_days: list[int] | None = None
     if schedule_type == "interval":
         if interval_value is None or not (1 <= interval_value <= 10080):
             raise ValueError("interval_value must be between 1 and 10080.")
@@ -235,11 +280,19 @@ def _validate_schedule_fields(
     elif schedule_type == "daily":
         if not time_of_day or not _TIME_OF_DAY_RE.fullmatch(time_of_day):
             raise ValueError("time_of_day must follow 'HH:MM' (00:00-23:59) format.")
+    elif schedule_type == "every_x_days":
+        if interval_value is None or not (1 <= interval_value <= 365):
+            raise ValueError("interval_value must be between 1 and 365 for 'every_x_days'.")
+        if not time_of_day or not _TIME_OF_DAY_RE.fullmatch(time_of_day):
+            raise ValueError("time_of_day must follow 'HH:MM' (00:00-23:59) format.")
     elif schedule_type == "weekly":
         if not time_of_day or not _TIME_OF_DAY_RE.fullmatch(time_of_day):
             raise ValueError("time_of_day must follow 'HH:MM' (00:00-23:59) format.")
-        if day_of_week is None or not (0 <= day_of_week <= 6):
-            raise ValueError("day_of_week must be between 0 (Monday) and 6 (Sunday).")
+        normalized_days = _normalize_days_of_week(days_of_week, day_of_week)
+        if not normalized_days:
+            raise ValueError("At least one day of the week must be selected for weekly schedules.")
+
+    return normalized_days
 
 
 class ServerScheduleCreateRequest(BaseModel):
@@ -254,6 +307,7 @@ class ServerScheduleCreateRequest(BaseModel):
     interval_unit: IntervalUnit | None = None
     time_of_day: str | None = Field(default=None, max_length=5)
     day_of_week: int | None = Field(default=None, ge=0, le=6)
+    days_of_week: list[int] | None = None
     enabled: bool = True
     delete_after_execution: bool = False
 
@@ -275,7 +329,7 @@ class ServerScheduleCreateRequest(BaseModel):
 
     @model_validator(mode="after")
     def _validate_cross_fields(self) -> ServerScheduleCreateRequest:
-        _validate_schedule_fields(
+        normalized_days = _validate_schedule_fields(
             action=self.action,
             backup_config_id=self.backup_config_id,
             custom_command=self.custom_command,
@@ -284,7 +338,11 @@ class ServerScheduleCreateRequest(BaseModel):
             interval_unit=self.interval_unit,
             time_of_day=self.time_of_day,
             day_of_week=self.day_of_week,
+            days_of_week=self.days_of_week,
         )
+        if self.schedule_type == "weekly" and normalized_days is not None:
+            self.days_of_week = normalized_days
+            self.day_of_week = normalized_days[0]
         return self
 
 
@@ -300,6 +358,7 @@ class ServerScheduleUpdateRequest(BaseModel):
     interval_unit: IntervalUnit | None = None
     time_of_day: str | None = Field(default=None, max_length=5)
     day_of_week: int | None = Field(default=None, ge=0, le=6)
+    days_of_week: list[int] | None = None
     enabled: bool | None = None
     delete_after_execution: bool | None = None
 
@@ -339,6 +398,7 @@ class ServerScheduleOut(BaseModel):
     interval_unit: str | None
     time_of_day: str | None
     day_of_week: int | None
+    days_of_week: list[int] | None = None
     enabled: bool
     delete_after_execution: bool
     last_run_at: datetime | None

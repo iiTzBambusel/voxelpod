@@ -104,6 +104,7 @@ class ServerSchedule(Base):
     interval_unit: Mapped[str | None] = mapped_column(String(16), nullable=True)
     time_of_day: Mapped[str | None] = mapped_column(String(5), nullable=True)
     day_of_week: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    days_of_week_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     delete_after_execution: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

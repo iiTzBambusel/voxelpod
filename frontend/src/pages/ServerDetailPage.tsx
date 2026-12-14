@@ -212,7 +212,7 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
         </div>
       )}
 
-      <dl className="grid gap-3 sm:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
           <dt className="text-xs font-medium text-slate-400">
             {server.modpack_platform ? "Modpack" : "Server Type"}
@@ -260,7 +260,7 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
       <div
         role="tablist"
         aria-label="Server sections"
-        className="flex items-center gap-1 border-b border-slate-800 pb-2"
+        className="flex items-center gap-1 overflow-x-auto border-b border-slate-800 pb-2"
       >
         {(
           [

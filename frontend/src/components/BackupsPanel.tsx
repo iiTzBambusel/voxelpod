@@ -218,15 +218,15 @@ export function BackupsPanel({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
-        <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex flex-col gap-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
           <input
             type="text"
             maxLength={200}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="Optional note (e.g. Before Nether reset)"
-            className="w-64 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none sm:w-64"
           />
           <button
             type="button"
@@ -237,7 +237,7 @@ export function BackupsPanel({
             Quick Backup
           </button>
         </div>
-        <div className="flex items-center gap-3 text-xs text-slate-400">
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400 sm:justify-end">
           <span>Free disk space: {formatBytes(freeDiskBytes)}</span>
           <button
             type="button"
@@ -343,104 +343,177 @@ export function BackupsPanel({
             No backups recorded for this server yet.
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/60">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-800 text-xs text-slate-400">
-                <tr>
-                  <th className="px-4 py-3 font-medium">Created</th>
-                  <th className="px-4 py-3 font-medium">Profile / Trigger</th>
-                  <th className="px-4 py-3 font-medium">Mode</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                  <th className="px-4 py-3 font-medium">Size</th>
-                  <th className="px-4 py-3 font-medium">Note</th>
-                  <th className="px-4 py-3 text-right font-medium">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/80 text-slate-200">
-                {backups.map((bkp) => (
-                  <tr key={bkp.id} className="hover:bg-slate-800/30">
-                    <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-300">
-                      {new Date(bkp.created_at).toLocaleString()}
-                    </td>
-                    <td className="px-4 py-3 text-xs">
-                      <span className="font-medium text-white">
-                        {bkp.config_name ?? formatTriggerLabel(bkp.trigger)}
-                      </span>
-                      {bkp.config_name && (
-                        <span className="ml-1.5 text-slate-400">
-                          ({formatTriggerLabel(bkp.trigger)})
+          <>
+            <div className="hidden overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/60 md:block">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-slate-800 text-xs text-slate-400">
+                  <tr>
+                    <th className="px-4 py-3 font-medium">Created</th>
+                    <th className="px-4 py-3 font-medium">Profile / Trigger</th>
+                    <th className="px-4 py-3 font-medium">Mode</th>
+                    <th className="px-4 py-3 font-medium">Status</th>
+                    <th className="px-4 py-3 font-medium">Size</th>
+                    <th className="px-4 py-3 font-medium">Note</th>
+                    <th className="px-4 py-3 text-right font-medium">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/80 text-slate-200">
+                  {backups.map((bkp) => (
+                    <tr key={bkp.id} className="hover:bg-slate-800/30">
+                      <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-300">
+                        {new Date(bkp.created_at).toLocaleString()}
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        <span className="font-medium text-white">
+                          {bkp.config_name ?? formatTriggerLabel(bkp.trigger)}
                         </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-300">
-                      {formatModeLabel(bkp.mode)}
-                    </td>
-                    <td className="px-4 py-3 text-xs">
-                      <span
-                        className={`inline-flex rounded-full px-2 py-0.5 font-medium ${
-                          bkp.status === "completed"
-                            ? "bg-emerald-500/15 text-emerald-200"
+                        {bkp.config_name && (
+                          <span className="ml-1.5 text-slate-400">
+                            ({formatTriggerLabel(bkp.trigger)})
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-300">
+                        {formatModeLabel(bkp.mode)}
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        <span
+                          className={`inline-flex rounded-full px-2 py-0.5 font-medium ${
+                            bkp.status === "completed"
+                              ? "bg-emerald-500/15 text-emerald-200"
+                              : bkp.status === "running"
+                                ? "bg-amber-500/15 text-amber-200"
+                                : "bg-rose-500/15 text-rose-200"
+                          }`}
+                        >
+                          {bkp.status === "completed"
+                            ? "Completed"
                             : bkp.status === "running"
-                              ? "bg-amber-500/15 text-amber-200"
-                              : "bg-rose-500/15 text-rose-200"
-                        }`}
-                      >
-                        {bkp.status === "completed"
-                          ? "Completed"
-                          : bkp.status === "running"
-                            ? "Running"
-                            : "Failed"}
-                      </span>
-                      {bkp.error_message && (
-                        <div className="mt-1 max-w-xs truncate text-[11px] text-rose-300">
-                          {bkp.error_message}
-                        </div>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-300">
-                      {formatBytes(bkp.size_bytes)}
-                    </td>
-                    <td className="max-w-xs truncate px-4 py-3 text-xs text-slate-400">
-                      {bkp.note ?? "—"}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        {bkp.status === "completed" && (
-                          <>
+                              ? "Running"
+                              : "Failed"}
+                        </span>
+                        {bkp.error_message && (
+                          <div className="mt-1 max-w-xs truncate text-[11px] text-rose-300">
+                            {bkp.error_message}
+                          </div>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-300">
+                        {formatBytes(bkp.size_bytes)}
+                      </td>
+                      <td className="max-w-xs truncate px-4 py-3 text-xs text-slate-400">
+                        {bkp.note ?? "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          {bkp.status === "completed" && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={locked}
+                                onClick={() => setRestoreTarget(bkp)}
+                                className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-200 hover:bg-amber-500/20 disabled:opacity-40"
+                              >
+                                Restore
+                              </button>
+                              <a
+                                href={getBackupDownloadUrl(serverId, bkp.id)}
+                                download={bkp.filename}
+                                className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                              >
+                                Download
+                              </a>
+                            </>
+                          )}
+                          {bkp.status !== "running" && (
                             <button
                               type="button"
                               disabled={locked}
-                              onClick={() => setRestoreTarget(bkp)}
-                              className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-200 hover:bg-amber-500/20 disabled:opacity-40"
+                              onClick={() => void handleDeleteBackup(bkp)}
+                              className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-200 hover:bg-rose-500/20 disabled:opacity-40"
                             >
-                              Restore
+                              Delete
                             </button>
-                            <a
-                              href={getBackupDownloadUrl(serverId, bkp.id)}
-                              download={bkp.filename}
-                              className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700"
-                            >
-                              Download
-                            </a>
-                          </>
-                        )}
-                        {bkp.status !== "running" && (
-                          <button
-                            type="button"
-                            disabled={locked}
-                            onClick={() => void handleDeleteBackup(bkp)}
-                            className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-200 hover:bg-rose-500/20 disabled:opacity-40"
-                          >
-                            Delete
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="space-y-3 md:hidden">
+              {backups.map((bkp) => (
+                <div
+                  key={bkp.id}
+                  className="space-y-2.5 rounded-2xl border border-slate-800 bg-slate-900/60 p-4"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-white">
+                        {bkp.config_name ?? formatTriggerLabel(bkp.trigger)}
+                      </p>
+                      <p className="text-xs text-slate-400">
+                        {new Date(bkp.created_at).toLocaleString()} · {formatModeLabel(bkp.mode)} ·{" "}
+                        {formatBytes(bkp.size_bytes)}
+                      </p>
+                    </div>
+                    <span
+                      className={`inline-flex shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${
+                        bkp.status === "completed"
+                          ? "bg-emerald-500/15 text-emerald-200"
+                          : bkp.status === "running"
+                            ? "bg-amber-500/15 text-amber-200"
+                            : "bg-rose-500/15 text-rose-200"
+                      }`}
+                    >
+                      {bkp.status === "completed"
+                        ? "Completed"
+                        : bkp.status === "running"
+                          ? "Running"
+                          : "Failed"}
+                    </span>
+                  </div>
+                  {bkp.note && <p className="text-xs text-slate-300">{bkp.note}</p>}
+                  {bkp.error_message && (
+                    <p className="text-xs text-rose-300">{bkp.error_message}</p>
+                  )}
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {bkp.status === "completed" && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={locked}
+                          onClick={() => setRestoreTarget(bkp)}
+                          className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 disabled:opacity-40"
+                        >
+                          Restore
+                        </button>
+                        <a
+                          href={getBackupDownloadUrl(serverId, bkp.id)}
+                          download={bkp.filename}
+                          className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200"
+                        >
+                          Download
+                        </a>
+                      </>
+                    )}
+                    {bkp.status !== "running" && (
+                      <button
+                        type="button"
+                        disabled={locked}
+                        onClick={() => void handleDeleteBackup(bkp)}
+                        className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-200 disabled:opacity-40"
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
         )}
       </section>
 

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse
 
+from app.config import Settings
 from app.schemas.backup import (
     BackupConfigCreateRequest,
     BackupConfigOut,
@@ -15,14 +17,18 @@ from app.schemas.backup import (
     BackupListResponse,
     BackupOut,
     BackupRestoreRequest,
+    FileTreeNode,
+    ServerFileTreeResponse,
 )
 from app.security.dependencies import AuthContext, require_auth, require_csrf
 from app.security.paths import (
     PathSecurityError,
+    resolve_within_root,
     validate_backup_config_id,
     validate_backup_id,
     validate_server_id,
 )
+from app.services.backup_archive import list_server_file_tree
 from app.services.backups import BackupManager, BackupNotFoundError
 from app.services.server_manager import ServerConflictError, ServerNotFoundError
 
@@ -260,3 +266,40 @@ async def delete_backup(
     except ServerConflictError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/files/tree", response_model=ServerFileTreeResponse)
+async def get_server_files_tree(
+    server_id: str,
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_auth)],
+    path: Annotated[str, Query(max_length=500)] = "",
+    depth: Annotated[int, Query(ge=1, le=3)] = 1,
+) -> ServerFileTreeResponse:
+    """List directories and files inside a server data directory for backup exclusions."""
+    clean_server_id = _validate_server_or_404(server_id)
+    manager = _get_backup_manager(request)
+    try:
+        await manager.list_configs(clean_server_id)
+    except ServerNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+    settings: Settings = request.app.state.settings
+    servers_root = resolve_within_root(settings.data_dir, "servers")
+    try:
+        exists, entries, truncated = await asyncio.to_thread(
+            list_server_file_tree,
+            servers_root,
+            clean_server_id,
+            rel_path=path,
+            depth=depth,
+        )
+    except PathSecurityError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    return ServerFileTreeResponse(
+        exists=exists,
+        base_path=path.strip().strip("/"),
+        entries=[FileTreeNode.model_validate(item) for item in entries],
+        truncated=truncated,
+    )

@@ -13,7 +13,7 @@ import stat
 import tarfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 import zstandard as zstd
 
@@ -460,3 +460,106 @@ def atomic_directory_swap(servers_root: Path, server_id: str, staging_dir: Path)
 
     if old_dir.exists():
         safe_remove_tree(servers_root, old_dir.name)
+
+
+def list_server_file_tree(
+    servers_root: Path,
+    server_id: str,
+    *,
+    rel_path: str = "",
+    depth: int = 1,
+    max_entries: int = 200,
+) -> tuple[bool, list[dict[str, Any]], bool]:
+    """List non-secret directories and files under servers/<server_id>/ safely."""
+    server_dir = resolve_within_root(servers_root, server_id, allow_symlinks=False)
+    if not server_dir.is_dir():
+        return False, [], False
+
+    cleaned_rel = rel_path.strip().strip("/")
+    if "\x00" in cleaned_rel or "\\" in cleaned_rel or ":" in cleaned_rel:
+        raise PathSecurityError(f"Unsafe relative path: {rel_path}")
+    target_dir = (
+        resolve_within_root(server_dir, cleaned_rel, allow_symlinks=False)
+        if cleaned_rel
+        else server_dir
+    )
+    if not target_dir.is_dir():
+        return True, [], False
+
+    bounded_depth = max(1, min(depth, 3))
+    truncated_any = False
+
+    def _scan_dir(current_dir: Path, prefix: str, current_depth: int) -> list[dict[str, Any]]:
+        nonlocal truncated_any
+        dirs: list[os.DirEntry[str]] = []
+        files: list[os.DirEntry[str]] = []
+        try:
+            with os.scandir(current_dir) as it:
+                for entry in it:
+                    if _is_hard_excluded(entry.name):
+                        continue
+                    if entry.is_symlink():
+                        continue
+                    if entry.is_dir(follow_symlinks=False):
+                        dirs.append(entry)
+                    elif entry.is_file(follow_symlinks=False):
+                        files.append(entry)
+        except OSError:
+            return []
+
+        dirs.sort(key=lambda e: e.name.lower())
+        files.sort(key=lambda e: e.name.lower())
+        combined = dirs + files
+        if len(combined) > max_entries:
+            truncated_any = True
+            combined = combined[:max_entries]
+
+        nodes: list[dict[str, Any]] = []
+        for entry in combined:
+            rel_item = f"{prefix}/{entry.name}" if prefix else entry.name
+            is_dir = entry.is_dir(follow_symlinks=False)
+            if is_dir:
+                has_children = False
+                try:
+                    with os.scandir(entry.path) as child_it:
+                        for child in child_it:
+                            if not _is_hard_excluded(child.name) and not child.is_symlink():
+                                has_children = True
+                                break
+                except OSError:
+                    has_children = False
+
+                children = (
+                    _scan_dir(Path(entry.path), rel_item, current_depth - 1)
+                    if current_depth > 1 and has_children
+                    else None
+                )
+                nodes.append(
+                    {
+                        "name": entry.name,
+                        "path": rel_item,
+                        "is_dir": True,
+                        "has_children": has_children,
+                        "size_bytes": None,
+                        "children": children,
+                    }
+                )
+            else:
+                try:
+                    size_bytes = entry.stat(follow_symlinks=False).st_size
+                except OSError:
+                    size_bytes = None
+                nodes.append(
+                    {
+                        "name": entry.name,
+                        "path": rel_item,
+                        "is_dir": False,
+                        "has_children": False,
+                        "size_bytes": size_bytes,
+                        "children": None,
+                    }
+                )
+        return nodes
+
+    entries = _scan_dir(target_dir, cleaned_rel, bounded_depth)
+    return True, entries, truncated_any

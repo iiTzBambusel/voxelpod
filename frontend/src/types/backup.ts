@@ -67,8 +67,24 @@ export type ScheduleAction =
   | "backup_server"
   | "custom_command";
 
-export type ScheduleType = "interval" | "daily" | "weekly";
+export type ScheduleType = "interval" | "daily" | "every_x_days" | "weekly";
 export type IntervalUnit = "minutes" | "hours" | "days";
+
+export interface FileTreeNode {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  has_children: boolean;
+  size_bytes: number | null;
+  children: FileTreeNode[] | null;
+}
+
+export interface ServerFileTreeResponse {
+  exists: boolean;
+  base_path: string;
+  entries: FileTreeNode[];
+  truncated: boolean;
+}
 
 export interface ServerSchedule {
   id: string;
@@ -83,6 +99,7 @@ export interface ServerSchedule {
   interval_unit: IntervalUnit | null;
   time_of_day: string | null;
   day_of_week: number | null;
+  days_of_week: number[] | null;
   enabled: boolean;
   delete_after_execution: boolean;
   last_run_at: string | null;
@@ -103,6 +120,7 @@ export interface ServerSchedulePayload {
   interval_unit?: IntervalUnit | null;
   time_of_day?: string | null;
   day_of_week?: number | null;
+  days_of_week?: number[] | null;
   enabled: boolean;
   delete_after_execution: boolean;
 }

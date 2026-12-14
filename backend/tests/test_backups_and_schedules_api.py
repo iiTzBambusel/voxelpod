@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import time
 
@@ -509,3 +510,102 @@ async def test_server_schedules_crud_and_all_five_actions(
         assert linked["enabled"] is False
         assert linked["backup_config_id"] is None
         assert linked["next_run_at"] is None
+
+
+async def test_server_file_tree_and_extended_schedule_frequencies(
+    tmp_settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.WARNING, logger="voxelpod.setup")
+    settings = Settings(
+        data_dir=tmp_settings.data_dir,
+        host_data_dir=tmp_settings.host_data_dir,
+        master_key=tmp_settings.master_key,
+        enable_docker_events=False,
+        enable_backup_scheduler=True,
+    )
+    provider = FakeServerProvider()
+    app = create_app(settings=settings, provider=provider)
+    with TestClient(app, base_url="http://localhost:8000") as client:
+        csrf = _bootstrap_client(client, caplog)
+        headers = {"Origin": "http://localhost:8000", "X-CSRF-Token": csrf}
+        server_id = _create_running_server(client, headers, settings)
+
+        srv_dir = settings.data_dir / "servers" / server_id
+        (srv_dir / "logs").mkdir(exist_ok=True)
+        (srv_dir / "logs" / "latest.log").write_text("hi\n", encoding="utf-8")
+        (srv_dir / "world" / "session.lock").write_bytes(b"lock")
+        outside = settings.data_dir / "outside.txt"
+        outside.write_text("nope", encoding="utf-8")
+        os.symlink(outside, srv_dir / "escape.txt")
+
+        tree_resp = client.get(f"/api/servers/{server_id}/files/tree?depth=2")
+        assert tree_resp.status_code == 200
+        tree = tree_resp.json()
+        assert tree["exists"] is True
+        names = {node["name"] for node in tree["entries"]}
+        assert {"logs", "world", "server.properties"} <= names
+        assert ".voxelpod-rcon-secret" not in names
+        assert "escape.txt" not in names
+
+        world_node = next(n for n in tree["entries"] if n["name"] == "world")
+        child_names = {c["name"] for c in world_node["children"]}
+        assert "level.dat" in child_names
+        assert "session.lock" not in child_names
+
+        sub_resp = client.get(f"/api/servers/{server_id}/files/tree?path=logs&depth=1")
+        assert sub_resp.status_code == 200
+        assert [e["name"] for e in sub_resp.json()["entries"]] == ["latest.log"]
+
+        bad_tree = client.get(f"/api/servers/{server_id}/files/tree?path=../app")
+        assert bad_tree.status_code == 400
+
+        # Every X Days schedule
+        every_days = client.post(
+            f"/api/servers/{server_id}/schedules",
+            headers=headers,
+            json={
+                "name": "Every 3 Days Restart",
+                "action": "restart_server",
+                "schedule_type": "every_x_days",
+                "interval_value": 3,
+                "time_of_day": "04:30",
+                "enabled": True,
+                "delete_after_execution": False,
+            },
+        )
+        assert every_days.status_code == 201
+        assert every_days.json()["interval_value"] == 3
+        assert every_days.json()["time_of_day"] == "04:30"
+        assert every_days.json()["next_run_at"] is not None
+
+        # Multi-day Weekly schedule
+        empty_weekly = client.post(
+            f"/api/servers/{server_id}/schedules",
+            headers=headers,
+            json={
+                "name": "Invalid Weekly",
+                "action": "restart_server",
+                "schedule_type": "weekly",
+                "days_of_week": [],
+                "time_of_day": "05:00",
+            },
+        )
+        assert empty_weekly.status_code == 422
+
+        multi_weekly = client.post(
+            f"/api/servers/{server_id}/schedules",
+            headers=headers,
+            json={
+                "name": "MWF Restart",
+                "action": "restart_server",
+                "schedule_type": "weekly",
+                "days_of_week": [4, 0, 2],
+                "time_of_day": "05:15",
+                "enabled": True,
+                "delete_after_execution": False,
+            },
+        )
+        assert multi_weekly.status_code == 201
+        assert multi_weekly.json()["days_of_week"] == [0, 2, 4]
+        assert multi_weekly.json()["next_run_at"] is not None

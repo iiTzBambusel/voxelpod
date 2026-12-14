@@ -72,7 +72,7 @@ export function RestoreBackupModal({
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={onClose}
-      className="m-auto w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 text-slate-100 shadow-2xl"
+      className="m-auto max-h-[90vh] w-full max-w-[95vw] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900 p-4 text-slate-100 shadow-2xl sm:w-[90vw] sm:max-w-2xl sm:p-6"
     >
       <h1 id={titleId} className="text-lg font-semibold text-white">
         Restore Backup

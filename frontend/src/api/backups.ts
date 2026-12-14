@@ -6,6 +6,7 @@ import type {
   BackupCreatePayload,
   BackupListResponse,
   BackupRestorePayload,
+  ServerFileTreeResponse,
 } from "../types/backup";
 
 export function listBackupConfigs(serverId: string): Promise<BackupConfig[]> {
@@ -77,4 +78,19 @@ export function deleteBackup(serverId: string, backupId: string): Promise<void> 
 
 export function getBackupDownloadUrl(serverId: string, backupId: string): string {
   return `/api/servers/${encodeURIComponent(serverId)}/backups/${encodeURIComponent(backupId)}/download`;
+}
+
+export function getServerFileTree(
+  serverId: string,
+  path = "",
+  depth = 1,
+): Promise<ServerFileTreeResponse> {
+  const params = new URLSearchParams();
+  if (path) {
+    params.set("path", path);
+  }
+  params.set("depth", String(depth));
+  return apiRequest<ServerFileTreeResponse>(
+    `/api/servers/${encodeURIComponent(serverId)}/files/tree?${params.toString()}`,
+  );
 }

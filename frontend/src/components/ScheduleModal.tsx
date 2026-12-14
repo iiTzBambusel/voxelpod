@@ -8,6 +8,7 @@ import type {
   ScheduleType,
   ServerSchedule,
 } from "../types/backup";
+import { TimePickerInput } from "./TimePickerInput";
 
 interface ScheduleModalProps {
   open: boolean;
@@ -19,14 +20,16 @@ interface ScheduleModalProps {
 }
 
 const WEEKDAYS = [
-  { value: 0, label: "Monday" },
-  { value: 1, label: "Tuesday" },
-  { value: 2, label: "Wednesday" },
-  { value: 3, label: "Thursday" },
-  { value: 4, label: "Friday" },
-  { value: 5, label: "Saturday" },
-  { value: 6, label: "Sunday" },
+  { value: 0, short: "Mon" },
+  { value: 1, short: "Tue" },
+  { value: 2, short: "Wed" },
+  { value: 3, short: "Thu" },
+  { value: 4, short: "Fri" },
+  { value: 5, short: "Sat" },
+  { value: 6, short: "Sun" },
 ];
+
+const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 export function ScheduleModal({
   open,
@@ -45,8 +48,8 @@ export function ScheduleModal({
   const typeId = useId();
   const intervalValId = useId();
   const intervalUnitId = useId();
+  const everyDaysId = useId();
   const timeId = useId();
-  const dayId = useId();
   const enabledId = useId();
   const deleteAfterId = useId();
 
@@ -57,12 +60,14 @@ export function ScheduleModal({
   const [scheduleType, setScheduleType] = useState<ScheduleType>("daily");
   const [intervalValue, setIntervalValue] = useState("6");
   const [intervalUnit, setIntervalUnit] = useState<IntervalUnit>("hours");
+  const [everyXDays, setEveryXDays] = useState("2");
   const [timeOfDay, setTimeOfDay] = useState("04:00");
-  const [dayOfWeek, setDayOfWeek] = useState("0");
+  const [daysOfWeek, setDaysOfWeek] = useState<number[]>([0]);
   const [enabled, setEnabled] = useState(true);
   const [deleteAfter, setDeleteAfter] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -76,10 +81,21 @@ export function ScheduleModal({
         setBackupConfigId(schedule.backup_config_id ?? backupConfigs[0]?.id ?? "");
         setCustomCommand(schedule.custom_command ?? "");
         setScheduleType(schedule.schedule_type);
-        setIntervalValue(String(schedule.interval_value ?? 6));
+        setIntervalValue(
+          schedule.schedule_type === "interval" ? String(schedule.interval_value ?? 6) : "6",
+        );
         setIntervalUnit(schedule.interval_unit ?? "hours");
+        setEveryXDays(
+          schedule.schedule_type === "every_x_days" ? String(schedule.interval_value ?? 2) : "2",
+        );
         setTimeOfDay(schedule.time_of_day ?? "04:00");
-        setDayOfWeek(String(schedule.day_of_week ?? 0));
+        setDaysOfWeek(
+          schedule.days_of_week && schedule.days_of_week.length > 0
+            ? schedule.days_of_week
+            : schedule.day_of_week !== null
+              ? [schedule.day_of_week]
+              : [0],
+        );
         setEnabled(schedule.enabled);
         setDeleteAfter(schedule.delete_after_execution);
       } else {
@@ -90,40 +106,93 @@ export function ScheduleModal({
         setScheduleType("daily");
         setIntervalValue("6");
         setIntervalUnit("hours");
+        setEveryXDays("2");
         setTimeOfDay("04:00");
-        setDayOfWeek("0");
+        setDaysOfWeek([0]);
         setEnabled(true);
         setDeleteAfter(false);
       }
       setError(null);
+      setFieldErrors({});
       dialog.showModal();
     } else if (!open && dialog.open) {
       dialog.close();
     }
   }, [open, schedule, backupConfigs]);
 
+  function toggleWeekday(day: number) {
+    setDaysOfWeek((prev) =>
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort((a, b) => a - b),
+    );
+    setFieldErrors((prev) => ({ ...prev, daysOfWeek: "" }));
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    setSubmitting(true);
-    setError(null);
 
+    const errors: Record<string, string> = {};
+    if (!name.trim()) {
+      errors.name = "Please enter a schedule name.";
+    }
     if (action === "backup_server" && !backupConfigId) {
-      setError("Please select a backup configuration first.");
-      setSubmitting(false);
-      return;
+      errors.backupConfigId = "Please select a backup configuration.";
+    }
+    if (action === "custom_command" && !customCommand.trim()) {
+      errors.customCommand = "Please enter an RCON command.";
     }
 
     const parsedInterval = Number.parseInt(intervalValue, 10);
+    const parsedEveryDays = Number.parseInt(everyXDays, 10);
+
+    if (scheduleType === "interval") {
+      if (!Number.isFinite(parsedInterval) || parsedInterval < 1 || parsedInterval > 10080) {
+        errors.intervalValue = "Interval must be between 1 and 10080.";
+      }
+    }
+    if (scheduleType === "every_x_days") {
+      if (!Number.isFinite(parsedEveryDays) || parsedEveryDays < 1 || parsedEveryDays > 365) {
+        errors.everyXDays = "Day interval must be between 1 and 365.";
+      }
+    }
+    if (
+      (scheduleType === "daily" ||
+        scheduleType === "every_x_days" ||
+        scheduleType === "weekly") &&
+      !TIME_RE.test(timeOfDay.trim())
+    ) {
+      errors.timeOfDay = "Please enter a valid 24-hour time (HH:MM).";
+    }
+    if (scheduleType === "weekly" && daysOfWeek.length === 0) {
+      errors.daysOfWeek = "Select at least one day of the week.";
+    }
+
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      return;
+    }
+
+    setSubmitting(true);
+    setError(null);
+
     const payload = {
       name: name.trim(),
       action,
       backup_config_id: action === "backup_server" ? backupConfigId : null,
       custom_command: action === "custom_command" ? customCommand.trim() : null,
       schedule_type: scheduleType,
-      interval_value: scheduleType === "interval" ? parsedInterval : null,
+      interval_value:
+        scheduleType === "interval"
+          ? parsedInterval
+          : scheduleType === "every_x_days"
+            ? parsedEveryDays
+            : null,
       interval_unit: scheduleType === "interval" ? intervalUnit : null,
-      time_of_day: scheduleType === "daily" || scheduleType === "weekly" ? timeOfDay : null,
-      day_of_week: scheduleType === "weekly" ? Number.parseInt(dayOfWeek, 10) : null,
+      time_of_day:
+        scheduleType === "daily" || scheduleType === "every_x_days" || scheduleType === "weekly"
+          ? timeOfDay.trim()
+          : null,
+      day_of_week: scheduleType === "weekly" ? daysOfWeek[0] : null,
+      days_of_week: scheduleType === "weekly" ? daysOfWeek : null,
       enabled,
       delete_after_execution: deleteAfter,
     };
@@ -152,14 +221,25 @@ export function ScheduleModal({
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={onClose}
-      className="m-auto w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 text-slate-100 shadow-2xl"
+      className="m-auto max-h-[90vh] w-full max-w-[95vw] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900 p-4 text-slate-100 shadow-2xl sm:w-[90vw] sm:max-w-5xl sm:p-6"
     >
-      <h1 id={titleId} className="text-lg font-semibold text-white">
-        {schedule ? "Edit Schedule" : "New Server Schedule"}
-      </h1>
-      <p className="mt-1 text-sm text-slate-400">
-        Automate server starts, restarts, shutdowns, backups, or console commands (UTC).
-      </p>
+      <div className="flex items-center justify-between gap-4 border-b border-slate-800 pb-4">
+        <div>
+          <h1 id={titleId} className="text-lg font-semibold text-white">
+            {schedule ? "Edit Schedule" : "New Server Schedule"}
+          </h1>
+          <p className="mt-1 text-sm text-slate-400">
+            Automate server starts, restarts, shutdowns, backups, or console commands (UTC).
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-lg px-2.5 py-1 text-sm text-slate-400 hover:bg-slate-800 hover:text-white"
+        >
+          Close
+        </button>
+      </div>
 
       {error && (
         <div
@@ -170,7 +250,7 @@ export function ScheduleModal({
         </div>
       )}
 
-      <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4">
+      <form noValidate onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4">
         <div>
           <label htmlFor={nameId} className="block text-xs font-medium text-slate-300">
             Schedule Name
@@ -179,13 +259,21 @@ export function ScheduleModal({
             id={nameId}
             type="text"
             autoFocus
-            required
             maxLength={100}
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              setName(e.target.value);
+              setFieldErrors((prev) => ({ ...prev, name: "" }));
+            }}
             placeholder="e.g. Nightly Backup"
-            className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+            aria-invalid={Boolean(fieldErrors.name)}
+            className={`mt-1 w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none ${
+              fieldErrors.name
+                ? "border-rose-500 focus:border-rose-500"
+                : "border-slate-700 focus:border-indigo-500"
+            }`}
           />
+          {fieldErrors.name && <p className="mt-1 text-xs text-rose-400">{fieldErrors.name}</p>}
         </div>
 
         <div>
@@ -195,7 +283,14 @@ export function ScheduleModal({
           <select
             id={actionId}
             value={action}
-            onChange={(e) => setAction(e.target.value as ScheduleAction)}
+            onChange={(e) => {
+              setAction(e.target.value as ScheduleAction);
+              setFieldErrors((prev) => ({
+                ...prev,
+                backupConfigId: "",
+                customCommand: "",
+              }));
+            }}
             className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
           >
             <option value="backup_server">Backup Server</option>
@@ -219,7 +314,10 @@ export function ScheduleModal({
               <select
                 id={configSelectId}
                 value={backupConfigId}
-                onChange={(e) => setBackupConfigId(e.target.value)}
+                onChange={(e) => {
+                  setBackupConfigId(e.target.value);
+                  setFieldErrors((prev) => ({ ...prev, backupConfigId: "" }));
+                }}
                 className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
               >
                 {backupConfigs.map((cfg) => (
@@ -228,6 +326,9 @@ export function ScheduleModal({
                   </option>
                 ))}
               </select>
+            )}
+            {fieldErrors.backupConfigId && (
+              <p className="mt-1 text-xs text-rose-400">{fieldErrors.backupConfigId}</p>
             )}
           </div>
         )}
@@ -240,17 +341,27 @@ export function ScheduleModal({
             <input
               id={cmdId}
               type="text"
-              required
               maxLength={500}
               value={customCommand}
-              onChange={(e) => setCustomCommand(e.target.value)}
+              onChange={(e) => {
+                setCustomCommand(e.target.value);
+                setFieldErrors((prev) => ({ ...prev, customCommand: "" }));
+              }}
               placeholder="e.g. say Server maintenance in 10 minutes"
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+              aria-invalid={Boolean(fieldErrors.customCommand)}
+              className={`mt-1 w-full rounded-lg border bg-slate-950 px-3 py-2 font-mono text-xs text-white placeholder-slate-500 focus:outline-none ${
+                fieldErrors.customCommand
+                  ? "border-rose-500 focus:border-rose-500"
+                  : "border-slate-700 focus:border-indigo-500"
+              }`}
             />
+            {fieldErrors.customCommand && (
+              <p className="mt-1 text-xs text-rose-400">{fieldErrors.customCommand}</p>
+            )}
           </div>
         )}
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label htmlFor={typeId} className="block text-xs font-medium text-slate-300">
               Frequency
@@ -258,12 +369,22 @@ export function ScheduleModal({
             <select
               id={typeId}
               value={scheduleType}
-              onChange={(e) => setScheduleType(e.target.value as ScheduleType)}
+              onChange={(e) => {
+                setScheduleType(e.target.value as ScheduleType);
+                setFieldErrors((prev) => ({
+                  ...prev,
+                  intervalValue: "",
+                  everyXDays: "",
+                  timeOfDay: "",
+                  daysOfWeek: "",
+                }));
+              }}
               className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
             >
-              <option value="interval">Repeating Interval</option>
               <option value="daily">Daily</option>
+              <option value="every_x_days">Every X Days</option>
               <option value="weekly">Weekly</option>
+              <option value="interval">Repeating Interval</option>
             </select>
           </div>
 
@@ -278,11 +399,20 @@ export function ScheduleModal({
                   type="number"
                   min={1}
                   max={10080}
-                  required
                   value={intervalValue}
-                  onChange={(e) => setIntervalValue(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+                  onChange={(e) => {
+                    setIntervalValue(e.target.value);
+                    setFieldErrors((prev) => ({ ...prev, intervalValue: "" }));
+                  }}
+                  className={`mt-1 w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none ${
+                    fieldErrors.intervalValue
+                      ? "border-rose-500 focus:border-rose-500"
+                      : "border-slate-700 focus:border-indigo-500"
+                  }`}
                 />
+                {fieldErrors.intervalValue && (
+                  <p className="mt-1 text-xs text-rose-400">{fieldErrors.intervalValue}</p>
+                )}
               </div>
               <div>
                 <label
@@ -308,35 +438,80 @@ export function ScheduleModal({
               <label htmlFor={timeId} className="block text-xs font-medium text-slate-300">
                 Time (UTC)
               </label>
-              <input
-                id={timeId}
-                type="time"
-                required
-                value={timeOfDay}
-                onChange={(e) => setTimeOfDay(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
-              />
+              <div className="mt-1">
+                <TimePickerInput
+                  id={timeId}
+                  value={timeOfDay}
+                  hasError={Boolean(fieldErrors.timeOfDay)}
+                  onChange={(val) => {
+                    setTimeOfDay(val);
+                    setFieldErrors((prev) => ({ ...prev, timeOfDay: "" }));
+                  }}
+                />
+              </div>
+              {fieldErrors.timeOfDay && (
+                <p className="mt-1 text-xs text-rose-400">{fieldErrors.timeOfDay}</p>
+              )}
             </div>
           )}
         </div>
 
+        {scheduleType === "every_x_days" && (
+          <div>
+            <label htmlFor={everyDaysId} className="block text-xs font-medium text-slate-300">
+              Repeat Every (Days)
+            </label>
+            <div className="mt-1 flex items-center gap-2">
+              <input
+                id={everyDaysId}
+                type="number"
+                min={1}
+                max={365}
+                value={everyXDays}
+                onChange={(e) => {
+                  setEveryXDays(e.target.value);
+                  setFieldErrors((prev) => ({ ...prev, everyXDays: "" }));
+                }}
+                className={`w-28 rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none ${
+                  fieldErrors.everyXDays
+                    ? "border-rose-500 focus:border-rose-500"
+                    : "border-slate-700 focus:border-indigo-500"
+                }`}
+              />
+              <span className="text-xs text-slate-400">days</span>
+            </div>
+            {fieldErrors.everyXDays && (
+              <p className="mt-1 text-xs text-rose-400">{fieldErrors.everyXDays}</p>
+            )}
+          </div>
+        )}
+
         {scheduleType === "weekly" && (
           <div>
-            <label htmlFor={dayId} className="block text-xs font-medium text-slate-300">
-              Day of Week
-            </label>
-            <select
-              id={dayId}
-              value={dayOfWeek}
-              onChange={(e) => setDayOfWeek(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
-            >
-              {WEEKDAYS.map((day) => (
-                <option key={day.value} value={day.value}>
-                  {day.label}
-                </option>
-              ))}
-            </select>
+            <span className="block text-xs font-medium text-slate-300">Days of Week</span>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {WEEKDAYS.map((day) => {
+                const selected = daysOfWeek.includes(day.value);
+                return (
+                  <button
+                    key={day.value}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => toggleWeekday(day.value)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                      selected
+                        ? "bg-indigo-600 text-white"
+                        : "border border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800"
+                    }`}
+                  >
+                    {day.short}
+                  </button>
+                );
+              })}
+            </div>
+            {fieldErrors.daysOfWeek && (
+              <p className="mt-1 text-xs text-rose-400">{fieldErrors.daysOfWeek}</p>
+            )}
           </div>
         )}
 
@@ -366,7 +541,7 @@ export function ScheduleModal({
           </label>
         </div>
 
-        <div className="flex justify-end gap-2.5 pt-2">
+        <div className="flex flex-col-reverse gap-2 border-t border-slate-800 pt-4 sm:flex-row sm:justify-end">
           <button
             type="button"
             onClick={onClose}

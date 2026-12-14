@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { createBackupConfig, updateBackupConfig } from "../api/backups";
 import { ApiError } from "../api/client";
 import type { BackupConfig, BackupMode } from "../types/backup";
+import { BackupExcludeTree } from "./BackupExcludeTree";
 
 interface BackupConfigModalProps {
   open: boolean;
@@ -29,18 +30,18 @@ export function BackupConfigModal({
   const titleId = useId();
   const nameId = useId();
   const maxBackupsId = useId();
-  const excludesId = useId();
   const beforeId = useId();
   const afterId = useId();
 
   const [name, setName] = useState("");
   const [mode, setMode] = useState<BackupMode>("live");
   const [maxBackups, setMaxBackups] = useState("10");
-  const [excludeText, setExcludeText] = useState("");
+  const [excludePaths, setExcludePaths] = useState<string[]>([]);
   const [beforeText, setBeforeText] = useState("");
   const [afterText, setAfterText] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -52,18 +53,19 @@ export function BackupConfigModal({
         setName(config.name);
         setMode(config.mode);
         setMaxBackups(String(config.max_backups));
-        setExcludeText(config.exclude_paths.join("\n"));
+        setExcludePaths(config.exclude_paths);
         setBeforeText(config.before_commands.join("\n"));
         setAfterText(config.after_commands.join("\n"));
       } else {
         setName("");
         setMode("live");
         setMaxBackups("10");
-        setExcludeText("");
+        setExcludePaths([]);
         setBeforeText("");
         setAfterText("");
       }
       setError(null);
+      setFieldErrors({});
       dialog.showModal();
     } else if (!open && dialog.open) {
       dialog.close();
@@ -72,20 +74,28 @@ export function BackupConfigModal({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    setSubmitting(true);
-    setError(null);
+
+    const errors: Record<string, string> = {};
+    if (!name.trim()) {
+      errors.name = "Please enter a profile name.";
+    }
     const parsedMax = Number.parseInt(maxBackups, 10);
     if (!Number.isFinite(parsedMax) || parsedMax < 1 || parsedMax > 100) {
-      setError("Keep last backups must be between 1 and 100.");
-      setSubmitting(false);
+      errors.maxBackups = "Keep last backups must be between 1 and 100.";
+    }
+
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) {
       return;
     }
 
+    setSubmitting(true);
+    setError(null);
     const payload = {
       name: name.trim(),
       mode,
       max_backups: parsedMax,
-      exclude_paths: splitLines(excludeText),
+      exclude_paths: excludePaths,
       before_commands: splitLines(beforeText),
       after_commands: splitLines(afterText),
     };
@@ -114,14 +124,25 @@ export function BackupConfigModal({
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={onClose}
-      className="m-auto w-full max-w-xl rounded-2xl border border-slate-800 bg-slate-900 p-6 text-slate-100 shadow-2xl"
+      className="m-auto max-h-[90vh] w-full max-w-[95vw] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900 p-4 text-slate-100 shadow-2xl sm:w-[90vw] sm:max-w-5xl sm:p-6"
     >
-      <h1 id={titleId} className="text-lg font-semibold text-white">
-        {config ? "Edit Backup Configuration" : "New Backup Configuration"}
-      </h1>
-      <p className="mt-1 text-sm text-slate-400">
-        Define a reusable backup profile with its own retention, exclusions, and RCON hooks.
-      </p>
+      <div className="flex items-center justify-between gap-4 border-b border-slate-800 pb-4">
+        <div>
+          <h1 id={titleId} className="text-lg font-semibold text-white">
+            {config ? "Edit Backup Configuration" : "New Backup Configuration"}
+          </h1>
+          <p className="mt-1 text-sm text-slate-400">
+            Define a reusable backup profile with its own retention, exclusions, and RCON hooks.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-lg px-2.5 py-1 text-sm text-slate-400 hover:bg-slate-800 hover:text-white"
+        >
+          Close
+        </button>
+      </div>
 
       {error && (
         <div
@@ -132,8 +153,8 @@ export function BackupConfigModal({
         </div>
       )}
 
-      <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
+      <form noValidate onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor={nameId} className="block text-xs font-medium text-slate-300">
               Profile Name
@@ -142,13 +163,23 @@ export function BackupConfigModal({
               id={nameId}
               type="text"
               autoFocus
-              required
               maxLength={100}
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value);
+                setFieldErrors((prev) => ({ ...prev, name: "" }));
+              }}
               placeholder="e.g. Nightly Cold Backup"
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+              aria-invalid={Boolean(fieldErrors.name)}
+              className={`mt-1 w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none ${
+                fieldErrors.name
+                  ? "border-rose-500 focus:border-rose-500"
+                  : "border-slate-700 focus:border-indigo-500"
+              }`}
             />
+            {fieldErrors.name && (
+              <p className="mt-1 text-xs text-rose-400">{fieldErrors.name}</p>
+            )}
           </div>
           <div>
             <label htmlFor={maxBackupsId} className="block text-xs font-medium text-slate-300">
@@ -159,17 +190,27 @@ export function BackupConfigModal({
               type="number"
               min={1}
               max={100}
-              required
               value={maxBackups}
-              onChange={(e) => setMaxBackups(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+              onChange={(e) => {
+                setMaxBackups(e.target.value);
+                setFieldErrors((prev) => ({ ...prev, maxBackups: "" }));
+              }}
+              aria-invalid={Boolean(fieldErrors.maxBackups)}
+              className={`mt-1 w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none ${
+                fieldErrors.maxBackups
+                  ? "border-rose-500 focus:border-rose-500"
+                  : "border-slate-700 focus:border-indigo-500"
+              }`}
             />
+            {fieldErrors.maxBackups && (
+              <p className="mt-1 text-xs text-rose-400">{fieldErrors.maxBackups}</p>
+            )}
           </div>
         </div>
 
         <fieldset className="space-y-2">
           <legend className="text-xs font-medium text-slate-300">Backup Mode</legend>
-          <div className="grid gap-2.5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <label
               className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-sm ${
                 mode === "live"
@@ -230,25 +271,13 @@ export function BackupConfigModal({
           )}
         </fieldset>
 
-        <div>
-          <label htmlFor={excludesId} className="block text-xs font-medium text-slate-300">
-            Excluded Paths (optional, one relative path or pattern per line)
-          </label>
-          <textarea
-            id={excludesId}
-            rows={2}
-            value={excludeText}
-            onChange={(e) => setExcludeText(e.target.value)}
-            placeholder={"logs\ncrash-reports\ndynmap/web"}
-            className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
-          />
-          <p className="mt-1 text-[11px] text-slate-400">
-            System secrets and <span className="font-mono">session.lock</span> are always excluded
-            automatically.
-          </p>
-        </div>
+        <BackupExcludeTree
+          serverId={serverId}
+          selectedPaths={excludePaths}
+          onChange={setExcludePaths}
+        />
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-4">
           <div>
             <label htmlFor={beforeId} className="block text-xs font-medium text-slate-300">
               Before Commands (optional, one RCON command per line)
@@ -258,7 +287,7 @@ export function BackupConfigModal({
               rows={3}
               value={beforeText}
               onChange={(e) => setBeforeText(e.target.value)}
-              placeholder={"say Starting backup..."}
+              placeholder="say Starting backup..."
               className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
             />
           </div>
@@ -271,13 +300,13 @@ export function BackupConfigModal({
               rows={3}
               value={afterText}
               onChange={(e) => setAfterText(e.target.value)}
-              placeholder={"say Backup complete!"}
+              placeholder="say Backup complete!"
               className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
             />
           </div>
         </div>
 
-        <div className="flex justify-end gap-2.5 pt-2">
+        <div className="flex flex-col-reverse gap-2 border-t border-slate-800 pt-4 sm:flex-row sm:justify-end">
           <button
             type="button"
             onClick={onClose}
