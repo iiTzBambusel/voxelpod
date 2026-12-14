@@ -10,7 +10,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from app.providers.base import ProviderError, ServerCreateSpec
+from app.providers.base import ModpackSpec, ProviderError, ServerCreateSpec
 from app.providers.docker_itzg import DockerItzgProvider
 
 
@@ -146,3 +146,127 @@ async def test_rcon_endpoint_dns_and_bridge_ip(tmp_path: Path) -> None:
     finally:
         await dns_provider.aclose()
         await ip_provider.aclose()
+
+
+def test_modpack_spec_and_managed_env_validation() -> None:
+    with pytest.raises(ValueError):
+        ModpackSpec(platform="curseforge", project_id="123", slug=None)
+    with pytest.raises(ValueError):
+        ModpackSpec(platform="modrinth", project_id="../bad")
+    with pytest.raises(ValueError):
+        ServerCreateSpec(
+            server_id="srv_01",
+            host_port=25565,
+            rcon_password="a" * 32,
+            accept_eula=True,
+            extra_env={"CF_API_KEY": "leak"},
+        )
+
+
+async def test_create_server_modpack_envs_and_java8_cf_key_file(tmp_path: Path) -> None:
+    captured_envs: list[list[str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/v1.47/containers/create":
+            body = json.loads(request.content.decode("utf-8"))
+            captured_envs.append(body["Env"])
+            return httpx.Response(201, json={"Id": f"cid-{len(captured_envs)}"})
+        return httpx.Response(404)
+
+    provider = _make_provider(tmp_path, handler)
+    try:
+        # 1. Modrinth
+        await provider.create_server(
+            ServerCreateSpec(
+                server_id="srv-mr",
+                host_port=25565,
+                rcon_password="r" * 32,
+                accept_eula=True,
+                mc_type="MODRINTH",
+                modpack=ModpackSpec(platform="modrinth", project_id="abc123", version_id="v1"),
+            )
+        )
+        assert "TYPE=MODRINTH" in captured_envs[-1]
+        assert "MODRINTH_MODPACK=abc123" in captured_envs[-1]
+        assert "MODRINTH_VERSION=v1" in captured_envs[-1]
+
+        # 2. FTB
+        await provider.create_server(
+            ServerCreateSpec(
+                server_id="srv-ftb",
+                host_port=25566,
+                rcon_password="r" * 32,
+                accept_eula=True,
+                mc_type="FTBA",
+                modpack=ModpackSpec(platform="ftb", project_id="125", version_id="100653"),
+            )
+        )
+        assert "TYPE=FTBA" in captured_envs[-1]
+        assert "FTB_MODPACK_ID=125" in captured_envs[-1]
+        assert "FTB_MODPACK_VERSION_ID=100653" in captured_envs[-1]
+
+        # 3. CurseForge on Java 21: NEVER writes .voxelpod-cf-api-key
+        await provider.create_server(
+            ServerCreateSpec(
+                server_id="srv-cf",
+                host_port=25567,
+                rcon_password="r" * 32,
+                accept_eula=True,
+                image="itzg/minecraft-server:java21",
+                mc_type="AUTO_CURSEFORGE",
+                modpack=ModpackSpec(
+                    platform="curseforge",
+                    project_id="925200",
+                    slug="all-the-mods-10",
+                    version_id="5990001",
+                ),
+            )
+        )
+        assert "TYPE=AUTO_CURSEFORGE" in captured_envs[-1]
+        assert "CF_SLUG=all-the-mods-10" in captured_envs[-1]
+        assert "CF_FILE_ID=5990001" in captured_envs[-1]
+        assert not any(e.startswith("CF_API_KEY") for e in captured_envs[-1])
+        cf_secret_file = tmp_path / "data" / "servers" / "srv-cf" / ".voxelpod-cf-api-key"
+        assert not cf_secret_file.exists()
+
+        # 4. CurseForge on Java 8: writes 0600 .voxelpod-cf-api-key and sets CF_API_KEY_FILE
+        await provider.create_server(
+            ServerCreateSpec(
+                server_id="srv-cf",
+                host_port=25567,
+                rcon_password="r" * 32,
+                accept_eula=True,
+                image="itzg/minecraft-server:java8",
+                mc_type="AUTO_CURSEFORGE",
+                modpack=ModpackSpec(
+                    platform="curseforge",
+                    project_id="238222",
+                    slug="skyfactory-4",
+                ),
+                cf_api_key="my-cf-secret-key",
+            )
+        )
+        assert "CF_API_KEY_FILE=/data/.voxelpod-cf-api-key" in captured_envs[-1]
+        assert not any(e.startswith("CF_API_KEY=") for e in captured_envs[-1])
+        assert cf_secret_file.read_text(encoding="utf-8") == "my-cf-secret-key"
+        assert stat.S_IMODE(os.stat(cf_secret_file).st_mode) == 0o600
+
+        # 5. Recreating back to Java 21 deletes stale .voxelpod-cf-api-key
+        await provider.create_server(
+            ServerCreateSpec(
+                server_id="srv-cf",
+                host_port=25567,
+                rcon_password="r" * 32,
+                accept_eula=True,
+                image="itzg/minecraft-server:java21",
+                mc_type="AUTO_CURSEFORGE",
+                modpack=ModpackSpec(
+                    platform="curseforge",
+                    project_id="925200",
+                    slug="all-the-mods-10",
+                ),
+            )
+        )
+        assert not cf_secret_file.exists()
+    finally:
+        await provider.aclose()

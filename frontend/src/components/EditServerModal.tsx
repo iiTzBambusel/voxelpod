@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "../api/client";
+import { getModpackDetail } from "../api/modpacks";
 import { updateServer } from "../api/servers";
+import type { ModpackDetailResponse } from "../types/modpack";
 import type { Server, ServerType } from "../types/server";
 import { formatServerType, JAVA_IMAGE_OPTIONS } from "../utils/format";
 import { VersionCombobox } from "./VersionCombobox";
@@ -29,8 +31,13 @@ export function EditServerModal({
   const [memoryMb, setMemoryMb] = useState(server.memory_mb);
   const [hostPort, setHostPort] = useState(server.host_port);
   const [image, setImage] = useState(server.image);
+  const [modpackVersionId, setModpackVersionId] = useState(server.modpack_version_id ?? "");
+  const [modpackDetail, setModpackDetail] = useState<ModpackDetailResponse | null>(null);
+  const [loadingModpack, setLoadingModpack] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const isModpack = Boolean(server.modpack_platform && server.modpack_project_id);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -44,6 +51,8 @@ export function EditServerModal({
       setMemoryMb(server.memory_mb);
       setHostPort(server.host_port);
       setImage(server.image);
+      setModpackVersionId(server.modpack_version_id ?? "");
+      setModpackDetail(null);
       setError(null);
       dialog.showModal();
     } else if (!open && dialog.open) {
@@ -51,26 +60,72 @@ export function EditServerModal({
     }
   }, [open, server]);
 
-  const requiresRecreate =
-    mcType !== server.mc_type ||
-    mcVersion.trim() !== server.mc_version ||
-    memoryMb !== server.memory_mb ||
-    hostPort !== server.host_port ||
-    image.trim() !== server.image;
+  useEffect(() => {
+    if (!open || !server.modpack_platform || !server.modpack_project_id) {
+      return;
+    }
+    let cancelled = false;
+    setLoadingModpack(true);
+    void getModpackDetail(server.modpack_platform, server.modpack_project_id)
+      .then((detail) => {
+        if (!cancelled) {
+          setModpackDetail(detail);
+        }
+      })
+      .catch(() => {
+        // Non-fatal offline fallback: keep current modpack version selectable.
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingModpack(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, server.modpack_platform, server.modpack_project_id]);
+
+  const requiresRecreate = isModpack
+    ? modpackVersionId !== (server.modpack_version_id ?? "") ||
+      memoryMb !== server.memory_mb ||
+      hostPort !== server.host_port ||
+      image.trim() !== server.image
+    : mcType !== server.mc_type ||
+      mcVersion.trim() !== server.mc_version ||
+      memoryMb !== server.memory_mb ||
+      hostPort !== server.host_port ||
+      image.trim() !== server.image;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitting(true);
     setError(null);
     try {
-      const updated = await updateServer(server.id, {
-        name: name.trim(),
-        mc_type: mcType,
-        mc_version: mcVersion.trim(),
-        memory_mb: memoryMb,
-        host_port: hostPort,
-        image: image.trim(),
-      });
+      const selectedModpackVer = modpackDetail?.versions.find(
+        (v) => v.version_id === modpackVersionId,
+      );
+      const updated = await updateServer(
+        server.id,
+        isModpack
+          ? {
+              name: name.trim(),
+              modpack_version_id: modpackVersionId || null,
+              modpack_version_name: modpackVersionId
+                ? (selectedModpackVer?.version_name ?? server.modpack_version_name)
+                : null,
+              memory_mb: memoryMb,
+              host_port: hostPort,
+              image: image.trim(),
+            }
+          : {
+              name: name.trim(),
+              mc_type: mcType,
+              mc_version: mcVersion.trim(),
+              memory_mb: memoryMb,
+              host_port: hostPort,
+              image: image.trim(),
+            },
+      );
       onUpdated(updated);
       onClose();
     } catch (err) {
@@ -130,37 +185,84 @@ export function EditServerModal({
           />
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label htmlFor="edit-type" className="block text-sm font-medium text-slate-200">
-              Server Type
-            </label>
-            <select
-              id="edit-type"
-              value={mcType}
-              onChange={(e) => setMcType(e.target.value as ServerType)}
-              className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
-            >
-              {SERVER_TYPES.map((typeOption) => (
-                <option key={typeOption} value={typeOption}>
-                  {formatServerType(typeOption)}
+        {isModpack ? (
+          <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+            <div className="flex items-center justify-between text-xs text-slate-400">
+              <span>
+                Modpack: <strong className="text-slate-200">{server.modpack_name}</strong> (
+                {formatServerType(server.mc_type)})
+              </span>
+              {loadingModpack && <span>Loading versions...</span>}
+            </div>
+            <div>
+              <label
+                htmlFor="edit-modpack-version"
+                className="block text-sm font-medium text-slate-200"
+              >
+                Modpack Version
+              </label>
+              <select
+                id="edit-modpack-version"
+                value={modpackVersionId}
+                onChange={(e) => setModpackVersionId(e.target.value)}
+                className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+              >
+                <option value="">
+                  {modpackDetail?.latest_version
+                    ? `Latest (${modpackDetail.latest_version.version_name})`
+                    : "Latest"}
                 </option>
-              ))}
-            </select>
+                {server.modpack_version_id &&
+                  !modpackDetail?.versions.some(
+                    (v) => v.version_id === server.modpack_version_id,
+                  ) && (
+                    <option value={server.modpack_version_id}>
+                      {server.modpack_version_name ?? server.modpack_version_id} (current)
+                    </option>
+                  )}
+                {(modpackDetail?.versions ?? []).map((ver) => (
+                  <option key={ver.version_id} value={ver.version_id}>
+                    {ver.version_name}
+                    {ver.mc_versions[0] ? ` · MC ${ver.mc_versions[0]}` : ""}
+                    {ver.release_type !== "release" ? ` (${ver.release_type})` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="edit-type" className="block text-sm font-medium text-slate-200">
+                Server Type
+              </label>
+              <select
+                id="edit-type"
+                value={mcType}
+                onChange={(e) => setMcType(e.target.value as ServerType)}
+                className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+              >
+                {SERVER_TYPES.map((typeOption) => (
+                  <option key={typeOption} value={typeOption}>
+                    {formatServerType(typeOption)}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          <div>
-            <label htmlFor="edit-version" className="block text-sm font-medium text-slate-200">
-              Minecraft Version
-            </label>
-            <VersionCombobox
-              id="edit-version"
-              mcType={mcType}
-              value={mcVersion}
-              onChange={setMcVersion}
-            />
+            <div>
+              <label htmlFor="edit-version" className="block text-sm font-medium text-slate-200">
+                Minecraft Version
+              </label>
+              <VersionCombobox
+                id="edit-version"
+                mcType={mcType}
+                value={mcVersion}
+                onChange={setMcVersion}
+              />
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>

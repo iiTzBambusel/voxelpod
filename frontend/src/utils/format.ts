@@ -11,10 +11,23 @@ const SERVER_TYPE_LABELS: Record<string, string> = {
   FORGE: "Forge",
   NEOFORGE: "NeoForge",
   FABRIC: "Fabric",
+  MODRINTH: "Modrinth",
+  AUTO_CURSEFORGE: "CurseForge",
+  FTBA: "FTB",
 };
 
 export function formatServerType(mcType: string): string {
   return SERVER_TYPE_LABELS[mcType.toUpperCase()] ?? mcType;
+}
+
+export function formatDownloads(count: number): string {
+  if (count >= 1_000_000) {
+    return `${(count / 1_000_000).toFixed(1)}M`;
+  }
+  if (count >= 1_000) {
+    return `${(count / 1_000).toFixed(1)}K`;
+  }
+  return String(count);
 }
 
 export function formatConfiguredVersion(mcVersion: string): string {

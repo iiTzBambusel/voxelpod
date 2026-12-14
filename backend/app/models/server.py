@@ -20,6 +20,12 @@ class Server(Base):
     mc_type: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
     mc_version: Mapped[str] = mapped_column(String(32), nullable=False, default="LATEST")
     detected_mc_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    modpack_platform: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    modpack_project_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    modpack_slug: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    modpack_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    modpack_version_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    modpack_version_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
     image: Mapped[str] = mapped_column(
         String(128),
         nullable=False,

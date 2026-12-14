@@ -72,6 +72,8 @@ class ServerUpdateRequest(BaseModel):
     memory_mb: int | None = Field(default=None, ge=512, le=65536)
     host_port: int | None = Field(default=None, ge=1024, le=65535)
     image: str | None = Field(default=None, min_length=1, max_length=128)
+    modpack_version_id: str | None = Field(default=None, max_length=128)
+    modpack_version_name: str | None = Field(default=None, max_length=128)
 
     @field_validator("name")
     @classmethod
@@ -97,12 +99,26 @@ class ServerUpdateRequest(BaseModel):
             return None
         return _validate_image(value)
 
+    @field_validator("modpack_version_id", "modpack_version_name")
+    @classmethod
+    def _clean_modpack_field(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
     @model_validator(mode="after")
     def _require_any_field(self) -> ServerUpdateRequest:
-        if all(
-            getattr(self, field) is None
-            for field in ("name", "mc_type", "mc_version", "memory_mb", "host_port", "image")
-        ):
+        editable = {
+            "name",
+            "mc_type",
+            "mc_version",
+            "memory_mb",
+            "host_port",
+            "image",
+            "modpack_version_id",
+        }
+        if not (self.model_fields_set & editable):
             raise ValueError("At least one field must be provided for update.")
         return self
 
@@ -115,6 +131,12 @@ class ServerOut(BaseModel):
     mc_type: str
     mc_version: str
     detected_mc_version: str | None = None
+    modpack_platform: str | None = None
+    modpack_project_id: str | None = None
+    modpack_slug: str | None = None
+    modpack_name: str | None = None
+    modpack_version_id: str | None = None
+    modpack_version_name: str | None = None
     image: str
     memory_mb: int
     host_port: int

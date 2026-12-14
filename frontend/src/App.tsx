@@ -3,14 +3,27 @@ import { fetchMe, fetchSetupStatus, logout, logoutAll } from "./api/auth";
 import { fetchHealth } from "./api/health";
 import { DashboardPage } from "./pages/DashboardPage";
 import { LoginPage } from "./pages/LoginPage";
+import { ModpacksPage } from "./pages/ModpacksPage";
 import { ServerDetailPage } from "./pages/ServerDetailPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { SetupPage } from "./pages/SetupPage";
 import type { AuthResponse, User } from "./types/auth";
 import type { HealthResponse } from "./types/health";
 
 type ViewState = "loading" | "setup" | "login" | "authenticated";
+type AppRoute =
+  | { page: "dashboard" }
+  | { page: "modpacks" }
+  | { page: "settings" }
+  | { page: "server"; serverId: string };
 
-function parseRoute(pathname: string): { page: "dashboard" } | { page: "server"; serverId: string } {
+function parseRoute(pathname: string): AppRoute {
+  if (pathname === "/modpacks" || pathname === "/modpacks/") {
+    return { page: "modpacks" };
+  }
+  if (pathname === "/settings" || pathname === "/settings/") {
+    return { page: "settings" };
+  }
   const match = /^\/servers\/([a-z0-9][a-z0-9_-]{2,47})\/?$/.exec(pathname);
   if (match) {
     return { page: "server", serverId: match[1] };
@@ -165,6 +178,41 @@ export default function App() {
             >
               VoxelPod
             </button>
+            <nav aria-label="Primary navigation" className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => navigate("/")}
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  route.page === "dashboard" || route.page === "server"
+                    ? "bg-slate-800 text-white"
+                    : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
+                }`}
+              >
+                Servers
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate("/modpacks")}
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  route.page === "modpacks"
+                    ? "bg-slate-800 text-white"
+                    : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
+                }`}
+              >
+                Modpacks
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate("/settings")}
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  route.page === "settings"
+                    ? "bg-slate-800 text-white"
+                    : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
+                }`}
+              >
+                Settings
+              </button>
+            </nav>
             {health && (
               <button
                 type="button"
@@ -224,6 +272,13 @@ export default function App() {
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         {route.page === "dashboard" ? (
           <DashboardPage onOpenServer={(id) => navigate(`/servers/${id}`)} />
+        ) : route.page === "modpacks" ? (
+          <ModpacksPage
+            onOpenSettings={() => navigate("/settings")}
+            onDeployedServer={(srv) => navigate(`/servers/${srv.id}`)}
+          />
+        ) : route.page === "settings" ? (
+          <SettingsPage />
         ) : (
           <ServerDetailPage serverId={route.serverId} onBack={() => navigate("/")} />
         )}

@@ -134,8 +134,10 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
               <OperationBadge operation={server.active_operation} />
             </div>
             <p className="mt-0.5 font-mono text-xs text-slate-400">
-              {server.id} · Port :{server.host_port} · {formatServerType(server.mc_type)}{" "}
-              {resolveDisplayVersion(server.mc_version, server.detected_mc_version).primary}
+              {server.id} · Port :{server.host_port} · {formatServerType(server.mc_type)}
+              {server.modpack_platform
+                ? ` · ${server.modpack_name ?? server.modpack_project_id} (${server.modpack_version_name ?? "Latest"})`
+                : ` ${resolveDisplayVersion(server.mc_version, server.detected_mc_version).primary}`}
             </p>
           </div>
         </div>
@@ -209,27 +211,37 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
 
       <dl className="grid gap-3 sm:grid-cols-4">
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
-          <dt className="text-xs font-medium text-slate-400">Server Type</dt>
+          <dt className="text-xs font-medium text-slate-400">
+            {server.modpack_platform ? "Modpack" : "Server Type"}
+          </dt>
           <dd className="mt-1 text-sm font-medium text-white">
-            {formatServerType(server.mc_type)}
+            {server.modpack_platform
+              ? `${formatServerType(server.mc_type)} · ${server.modpack_name ?? server.modpack_project_id}`
+              : formatServerType(server.mc_type)}
           </dd>
         </div>
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
-          <dt className="text-xs font-medium text-slate-400">Minecraft Version</dt>
+          <dt className="text-xs font-medium text-slate-400">
+            {server.modpack_platform ? "Modpack Version" : "Minecraft Version"}
+          </dt>
           <dd className="mt-1 flex items-center gap-2 text-sm font-medium text-white">
-            {(() => {
-              const ver = resolveDisplayVersion(server.mc_version, server.detected_mc_version);
-              return (
-                <>
-                  <span>{ver.primary}</span>
-                  {ver.isLatestTag && (
-                    <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[11px] font-normal text-slate-400">
-                      Auto-Latest
-                    </span>
-                  )}
-                </>
-              );
-            })()}
+            {server.modpack_platform ? (
+              <span>{server.modpack_version_name ?? "Latest"}</span>
+            ) : (
+              (() => {
+                const ver = resolveDisplayVersion(server.mc_version, server.detected_mc_version);
+                return (
+                  <>
+                    <span>{ver.primary}</span>
+                    {ver.isLatestTag && (
+                      <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[11px] font-normal text-slate-400">
+                        Auto-Latest
+                      </span>
+                    )}
+                  </>
+                );
+              })()
+            )}
           </dd>
         </div>
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">

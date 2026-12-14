@@ -1,0 +1,145 @@
+"""Modpack Hub search, detail, and deployment API endpoints."""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.providers.base import ModpackPlatform
+from app.schemas.modpack import (
+    ModpackDeployRequest,
+    ModpackDetailResponse,
+    ModpackSearchResponse,
+    ModpackSort,
+)
+from app.schemas.server import ServerOut
+from app.security.crypto import SecretCipher
+from app.security.dependencies import AuthContext, require_auth, require_csrf
+from app.services.modpacks import (
+    ModpackApiKeyMissingError,
+    ModpackAuthError,
+    ModpackHubService,
+    ModpackNotFoundError,
+    ModpackUpstreamError,
+    ModpackValidationError,
+)
+from app.services.ports import PortConflictError
+from app.services.secrets import CURSEFORGE_API_KEY_SECRET, get_encrypted_secret
+from app.services.server_manager import (
+    ServerConflictError,
+    ServerManager,
+    ServerOperationError,
+)
+
+router = APIRouter(prefix="/api/modpacks", tags=["modpacks"])
+
+
+async def _get_cf_api_key(request: Request) -> str | None:
+    session_factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
+    cipher: SecretCipher = request.app.state.cipher
+    async with session_factory() as db:
+        return await get_encrypted_secret(db, cipher, CURSEFORGE_API_KEY_SECRET)
+
+
+@router.get("/search", response_model=ModpackSearchResponse)
+async def search_modpacks(
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_auth)],
+    platform: ModpackPlatform = "modrinth",
+    query: Annotated[str, Query(max_length=120)] = "",
+    mc_version: Annotated[str | None, Query(max_length=32)] = None,
+    loader: Annotated[str | None, Query(max_length=32)] = None,
+    sort: ModpackSort = "downloads",
+    page: Annotated[int, Query(ge=1, le=500)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=24)] = 12,
+) -> ModpackSearchResponse:
+    """Search modpacks across Modrinth, CurseForge, or FTB."""
+    hub: ModpackHubService = request.app.state.modpack_hub
+    cf_api_key: str | None = None
+    if platform == "curseforge":
+        cf_api_key = await _get_cf_api_key(request)
+        if not cf_api_key:
+            return ModpackSearchResponse(
+                platform="curseforge",
+                items=[],
+                total=0,
+                page=page,
+                page_size=page_size,
+                total_pages=1,
+                curseforge_configured=False,
+            )
+
+    try:
+        return await hub.search(
+            platform=platform,
+            query=query,
+            mc_version=mc_version,
+            loader=loader,
+            sort=sort,
+            page=page,
+            page_size=page_size,
+            cf_api_key=cf_api_key,
+        )
+    except ModpackAuthError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except ModpackValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        ) from exc
+    except ModpackUpstreamError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+
+@router.get("/{platform}/{project_id}", response_model=ModpackDetailResponse)
+async def get_modpack_detail(
+    request: Request,
+    platform: ModpackPlatform,
+    project_id: str,
+    _auth: Annotated[AuthContext, Depends(require_auth)],
+) -> ModpackDetailResponse:
+    """Fetch modpack metadata and available versions for deployment or updating."""
+    hub: ModpackHubService = request.app.state.modpack_hub
+    cf_api_key: str | None = None
+    if platform == "curseforge":
+        cf_api_key = await _get_cf_api_key(request)
+
+    try:
+        return await hub.get_detail(platform, project_id, cf_api_key=cf_api_key)
+    except ModpackApiKeyMissingError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except ModpackAuthError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except ModpackValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        ) from exc
+    except ModpackNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ModpackUpstreamError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+
+@router.post(
+    "/deploy",
+    response_model=ServerOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+)
+async def deploy_modpack(
+    request: Request,
+    payload: ModpackDeployRequest,
+    _auth: Annotated[AuthContext, Depends(require_auth)],
+) -> ServerOut:
+    """Create and provision an isolated Minecraft server container from a modpack."""
+    manager: ServerManager = request.app.state.server_manager
+    try:
+        server = await manager.create_modpack_server(payload)
+    except PortConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except ServerConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except ServerOperationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return ServerOut.model_validate(server)

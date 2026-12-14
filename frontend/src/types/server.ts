@@ -1,4 +1,6 @@
-export type ServerType = "VANILLA" | "PAPER" | "FORGE" | "NEOFORGE" | "FABRIC";
+export type StandardServerType = "VANILLA" | "PAPER" | "FORGE" | "NEOFORGE" | "FABRIC";
+export type ModpackServerType = "MODRINTH" | "AUTO_CURSEFORGE" | "FTBA";
+export type ServerType = StandardServerType | ModpackServerType;
 
 export type RuntimeState =
   | "not_created"
@@ -23,6 +25,12 @@ export interface Server {
   mc_type: ServerType | string;
   mc_version: string;
   detected_mc_version: string | null;
+  modpack_platform: "modrinth" | "curseforge" | "ftb" | null;
+  modpack_project_id: string | null;
+  modpack_slug: string | null;
+  modpack_name: string | null;
+  modpack_version_id: string | null;
+  modpack_version_name: string | null;
   image: string;
   memory_mb: number;
   host_port: number;
@@ -80,6 +88,8 @@ export interface ServerUpdatePayload {
   memory_mb?: number;
   host_port?: number;
   image?: string;
+  modpack_version_id?: string | null;
+  modpack_version_name?: string | null;
 }
 
 export interface CommandResponse {

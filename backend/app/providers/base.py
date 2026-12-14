@@ -24,6 +24,18 @@ MANAGED_ENV_KEYS: frozenset[str] = frozenset(
         "RCON_PASSWORD",
         "RCON_PASSWORD_FILE",
         "SERVER_PORT",
+        "MODPACK_PLATFORM",
+        "MOD_PLATFORM",
+        "MODRINTH_MODPACK",
+        "MODRINTH_VERSION",
+        "MODRINTH_MODPACK_VERSION_TYPE",
+        "CF_SLUG",
+        "CF_FILE_ID",
+        "CF_PAGE_URL",
+        "CF_API_KEY",
+        "CF_API_KEY_FILE",
+        "FTB_MODPACK_ID",
+        "FTB_MODPACK_VERSION_ID",
     }
 )
 
@@ -46,7 +58,16 @@ ActiveOperation = Literal[
     "deleting",
 ]
 
+ModpackPlatform = Literal["modrinth", "curseforge", "ftb"]
+
 SUPPORTED_MC_TYPES: tuple[str, ...] = ("VANILLA", "PAPER", "FORGE", "NEOFORGE", "FABRIC")
+MODPACK_MC_TYPES: tuple[str, ...] = ("MODRINTH", "AUTO_CURSEFORGE", "FTBA")
+ALL_MC_TYPES: tuple[str, ...] = (*SUPPORTED_MC_TYPES, *MODPACK_MC_TYPES)
+
+_MODRINTH_ID_RE = re.compile(r"^[A-Za-z0-9_-]{3,64}$")
+_MODRINTH_VERSION_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+_NUMERIC_ID_RE = re.compile(r"^[1-9][0-9]{0,11}$")
+_CF_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,127}$")
 
 
 class ProviderError(RuntimeError):
@@ -66,6 +87,44 @@ def validate_allowed_image(image: str) -> str:
     return image
 
 
+def image_requires_cf_api_key(image: str) -> bool:
+    """Return True if the itzg image lacks an embedded CurseForge API key (Java 8 tags)."""
+    validated = validate_allowed_image(image)
+    _, tag = validated.split(":", maxsplit=1)
+    return tag.lower().startswith("java8")
+
+
+@dataclass(frozen=True, slots=True)
+class ModpackSpec:
+    """Validated modpack coordinates for Modrinth, CurseForge, or FTB."""
+
+    platform: ModpackPlatform
+    project_id: str
+    slug: str | None = None
+    version_id: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.platform == "modrinth":
+            if not _MODRINTH_ID_RE.fullmatch(self.project_id):
+                raise ValueError("Invalid Modrinth project_id.")
+            if self.version_id is not None and not _MODRINTH_VERSION_RE.fullmatch(self.version_id):
+                raise ValueError("Invalid Modrinth version_id.")
+        elif self.platform == "curseforge":
+            if not _NUMERIC_ID_RE.fullmatch(self.project_id):
+                raise ValueError("Invalid CurseForge project_id.")
+            if not self.slug or not _CF_SLUG_RE.fullmatch(self.slug):
+                raise ValueError("Invalid CurseForge slug.")
+            if self.version_id is not None and not _NUMERIC_ID_RE.fullmatch(self.version_id):
+                raise ValueError("Invalid CurseForge file version_id.")
+        elif self.platform == "ftb":
+            if not _NUMERIC_ID_RE.fullmatch(self.project_id):
+                raise ValueError("Invalid FTB modpack project_id.")
+            if self.version_id is not None and not _NUMERIC_ID_RE.fullmatch(self.version_id):
+                raise ValueError("Invalid FTB modpack version_id.")
+        else:  # pragma: no cover - guarded by Literal typing
+            raise ValueError(f"Unsupported modpack platform: {self.platform}")
+
+
 @dataclass(frozen=True, slots=True)
 class ServerCreateSpec:
     """Validated specification for creating a Minecraft server container."""
@@ -78,6 +137,8 @@ class ServerCreateSpec:
     mc_type: str = "VANILLA"
     mc_version: str = "LATEST"
     memory_mb: int = 1024
+    modpack: ModpackSpec | None = None
+    cf_api_key: str | None = None
     extra_env: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:

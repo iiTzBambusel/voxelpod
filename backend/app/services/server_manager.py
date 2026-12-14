@@ -18,16 +18,25 @@ from app.models.server import Server
 from app.providers.base import (
     ActiveOperation,
     ContainerNotFoundError,
+    ModpackPlatform,
+    ModpackSpec,
     ProviderError,
     ServerCreateSpec,
     ServerProvider,
+    image_requires_cf_api_key,
 )
+from app.schemas.modpack import ModpackDeployRequest
 from app.schemas.server import ServerCreateRequest, ServerType, ServerUpdateRequest
 from app.security.crypto import SecretCipher
 from app.security.paths import PathSecurityError, safe_remove_tree
 from app.services.ports import allocate_port
 from app.services.rcon import RconError, send_rcon_command
-from app.services.secrets import delete_encrypted_secret, get_encrypted_secret, set_encrypted_secret
+from app.services.secrets import (
+    CURSEFORGE_API_KEY_SECRET,
+    delete_encrypted_secret,
+    get_encrypted_secret,
+    set_encrypted_secret,
+)
 from app.services.versions import VersionCatalogService
 
 logger = logging.getLogger("voxelpod.servers")
@@ -313,6 +322,134 @@ class ServerManager:
         self._track_task(self._provision_container(server_id, auto_start=payload.auto_start))
         return server
 
+    async def _build_create_spec(
+        self,
+        db: AsyncSession,
+        server: Server,
+        rcon_password: str,
+    ) -> ServerCreateSpec:
+        modpack: ModpackSpec | None = None
+        cf_api_key: str | None = None
+        if server.modpack_platform is not None:
+            modpack = ModpackSpec(
+                platform=cast(ModpackPlatform, server.modpack_platform),
+                project_id=server.modpack_project_id or "",
+                slug=server.modpack_slug,
+                version_id=server.modpack_version_id,
+            )
+            if modpack.platform == "curseforge" and image_requires_cf_api_key(server.image):
+                cf_api_key = await get_encrypted_secret(
+                    db,
+                    self._cipher,
+                    CURSEFORGE_API_KEY_SECRET,
+                )
+                if not cf_api_key:
+                    raise ServerOperationError(
+                        "A CurseForge API key must be configured in Settings "
+                        "to run Java 8 CurseForge modpacks."
+                    )
+
+        return ServerCreateSpec(
+            server_id=server.id,
+            host_port=server.host_port,
+            rcon_password=rcon_password,
+            accept_eula=True,
+            image=server.image,
+            mc_type=server.mc_type,
+            mc_version=server.mc_version,
+            memory_mb=server.memory_mb,
+            modpack=modpack,
+            cf_api_key=cf_api_key,
+        )
+
+    async def create_modpack_server(self, payload: ModpackDeployRequest) -> Server:
+        """Persist a new modpack-backed server and provision its sibling container."""
+        try:
+            modpack_spec = ModpackSpec(
+                platform=payload.platform,
+                project_id=payload.project_id,
+                slug=payload.slug,
+                version_id=payload.version_id,
+            )
+        except ValueError as exc:
+            raise ServerOperationError(str(exc)) from exc
+
+        mc_type_map: dict[ModpackPlatform, str] = {
+            "modrinth": "MODRINTH",
+            "curseforge": "AUTO_CURSEFORGE",
+            "ftb": "FTBA",
+        }
+        mc_type = mc_type_map[payload.platform]
+        server_id = f"srv_{secrets.token_hex(6)}"
+        rcon_password = secrets.token_urlsafe(24)
+        now = datetime.now(UTC)
+
+        for attempt in range(2):
+            async with self._session_factory() as db:
+                if modpack_spec.platform == "curseforge" and image_requires_cf_api_key(
+                    payload.image
+                ):
+                    cf_key = await get_encrypted_secret(
+                        db,
+                        self._cipher,
+                        CURSEFORGE_API_KEY_SECRET,
+                    )
+                    if not cf_key:
+                        raise ServerOperationError(
+                            "A CurseForge API key must be configured in Settings "
+                            "to run Java 8 CurseForge modpacks."
+                        )
+
+                host_port = await allocate_port(
+                    db,
+                    self._provider,
+                    self._settings,
+                    payload.host_port,
+                )
+                server = Server(
+                    id=server_id,
+                    name=payload.server_name,
+                    mc_type=mc_type,
+                    mc_version=payload.mc_version or "LATEST",
+                    detected_mc_version=payload.mc_version,
+                    modpack_platform=modpack_spec.platform,
+                    modpack_project_id=modpack_spec.project_id,
+                    modpack_slug=modpack_spec.slug,
+                    modpack_name=payload.modpack_name,
+                    modpack_version_id=modpack_spec.version_id,
+                    modpack_version_name=payload.version_name,
+                    image=payload.image,
+                    memory_mb=payload.memory_mb,
+                    host_port=host_port,
+                    container_id=None,
+                    runtime_state="not_created",
+                    runtime_health=None,
+                    last_exit_code=None,
+                    last_error=None,
+                    active_operation="creating",
+                    operation_started_at=now,
+                    eula_accepted_at=now,
+                )
+                db.add(server)
+                await set_encrypted_secret(
+                    db,
+                    self._cipher,
+                    rcon_secret_key(server_id),
+                    rcon_password,
+                )
+                try:
+                    await db.commit()
+                    await db.refresh(server)
+                    break
+                except IntegrityError as exc:
+                    await db.rollback()
+                    if payload.host_port is None and attempt == 0:
+                        continue
+                    raise ServerConflictError("Host port is already allocated.") from exc
+
+        self._track_task(self._provision_container(server_id, auto_start=payload.auto_start))
+        return server
+
     async def _provision_container(self, server_id: str, *, auto_start: bool) -> None:
         async with self._session_factory() as db:
             server = await db.get(Server, server_id)
@@ -331,16 +468,16 @@ class ServerManager:
                 await db.commit()
                 return
 
-            spec = ServerCreateSpec(
-                server_id=server.id,
-                host_port=server.host_port,
-                rcon_password=rcon_password,
-                accept_eula=True,
-                image=server.image,
-                mc_type=server.mc_type,
-                mc_version=server.mc_version,
-                memory_mb=server.memory_mb,
-            )
+            try:
+                spec = await self._build_create_spec(db, server, rcon_password)
+            except ServerOperationError as exc:
+                server.runtime_state = "error"
+                server.last_error = str(exc)
+                server.active_operation = "none"
+                server.operation_started_at = None
+                await db.commit()
+                await self.broadcaster.publish(server_id, _server_status_event(server))
+                return
 
         try:
             await self._provider.ensure_image(spec.image)
@@ -384,23 +521,62 @@ class ServerManager:
 
             recreate_needed = False
             type_or_version_changed = False
-            if payload.mc_type is not None and payload.mc_type != server.mc_type:
-                server.mc_type = payload.mc_type
-                type_or_version_changed = True
-                recreate_needed = True
-            if payload.mc_version is not None and payload.mc_version != server.mc_version:
-                server.mc_version = payload.mc_version
-                type_or_version_changed = True
-                recreate_needed = True
-            if type_or_version_changed:
-                server.detected_mc_version = await self._resolve_initial_version(
-                    server.mc_type,
-                    server.mc_version,
-                )
+            if server.modpack_platform is not None:
+                if payload.mc_type is not None and payload.mc_type != server.mc_type:
+                    raise ServerConflictError("Cannot change server type on a modpack server.")
+                if "modpack_version_id" in payload.model_fields_set:
+                    new_ver_id = payload.modpack_version_id
+                    if new_ver_id != server.modpack_version_id:
+                        try:
+                            ModpackSpec(
+                                platform=cast(ModpackPlatform, server.modpack_platform),
+                                project_id=server.modpack_project_id or "",
+                                slug=server.modpack_slug,
+                                version_id=new_ver_id,
+                            )
+                        except ValueError as exc:
+                            raise ServerOperationError(str(exc)) from exc
+                        server.modpack_version_id = new_ver_id
+                        server.modpack_version_name = (
+                            payload.modpack_version_name if new_ver_id is not None else None
+                        )
+                        recreate_needed = True
+                    elif (
+                        "modpack_version_name" in payload.model_fields_set
+                        and payload.modpack_version_name != server.modpack_version_name
+                    ):
+                        server.modpack_version_name = payload.modpack_version_name
+            else:
+                if payload.mc_type is not None and payload.mc_type != server.mc_type:
+                    server.mc_type = payload.mc_type
+                    type_or_version_changed = True
+                    recreate_needed = True
+                if payload.mc_version is not None and payload.mc_version != server.mc_version:
+                    server.mc_version = payload.mc_version
+                    type_or_version_changed = True
+                    recreate_needed = True
+                if type_or_version_changed:
+                    server.detected_mc_version = await self._resolve_initial_version(
+                        server.mc_type,
+                        server.mc_version,
+                    )
             if payload.memory_mb is not None and payload.memory_mb != server.memory_mb:
                 server.memory_mb = payload.memory_mb
                 recreate_needed = True
             if payload.image is not None and payload.image != server.image:
+                if server.modpack_platform == "curseforge" and image_requires_cf_api_key(
+                    payload.image
+                ):
+                    cf_key = await get_encrypted_secret(
+                        db,
+                        self._cipher,
+                        CURSEFORGE_API_KEY_SECRET,
+                    )
+                    if not cf_key:
+                        raise ServerOperationError(
+                            "A CurseForge API key must be configured in Settings "
+                            "to run Java 8 CurseForge modpacks."
+                        )
                 server.image = payload.image
                 recreate_needed = True
             if payload.host_port is not None and payload.host_port != server.host_port:
@@ -464,16 +640,16 @@ class ServerManager:
                 await db.commit()
                 return
 
-            spec = ServerCreateSpec(
-                server_id=server.id,
-                host_port=server.host_port,
-                rcon_password=rcon_password,
-                accept_eula=True,
-                image=server.image,
-                mc_type=server.mc_type,
-                mc_version=server.mc_version,
-                memory_mb=server.memory_mb,
-            )
+            try:
+                spec = await self._build_create_spec(db, server, rcon_password)
+            except ServerOperationError as exc:
+                server.runtime_state = "error"
+                server.last_error = str(exc)
+                server.active_operation = "none"
+                server.operation_started_at = None
+                await db.commit()
+                await self.broadcaster.publish(server_id, _server_status_event(server))
+                return
 
         try:
             if old_container_id:
@@ -535,16 +711,7 @@ class ServerManager:
                 )
                 if not rcon_password:
                     raise ServerOperationError("Missing encrypted RCON secret.")
-                spec = ServerCreateSpec(
-                    server_id=server.id,
-                    host_port=server.host_port,
-                    rcon_password=rcon_password,
-                    accept_eula=True,
-                    image=server.image,
-                    mc_type=server.mc_type,
-                    mc_version=server.mc_version,
-                    memory_mb=server.memory_mb,
-                )
+                spec = await self._build_create_spec(db, server, rcon_password)
                 await self._provider.ensure_image(spec.image)
                 container_id = await self._provider.create_server(spec)
                 server.container_id = container_id
