@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from app.config import Settings
 from app.db.session import create_db_engine, create_session_factory, run_migrations
+from app.models.backup import Backup
 from app.models.server import Server
 from app.providers.base import ServerCreateSpec
 from app.providers.fake import FakeServerProvider
@@ -172,5 +173,104 @@ async def test_reconciliation_skips_cleanly_when_proxy_unreachable(
     try:
         summary = await reconcile_servers(session_factory, provider, cipher, tmp_settings)
         assert summary == {"reconciled": 0, "recovered": 0, "orphaned": 0}
+    finally:
+        await engine.dispose()
+
+
+async def test_reconciliation_restarts_interrupted_cold_backup_and_restores_secrets(
+    tmp_settings: Settings,
+) -> None:
+    ensure_data_directories(tmp_settings.data_dir)
+    run_migrations(tmp_settings.sync_database_url)
+    engine = create_db_engine(tmp_settings.database_url)
+    session_factory = create_session_factory(engine)
+    cipher = SecretCipher(load_master_key(tmp_settings))
+    provider = FakeServerProvider()
+
+    cid_cold = await provider.create_server(
+        ServerCreateSpec(
+            server_id="srv_cold01",
+            host_port=25570,
+            rcon_password="cold-rcon-secret-32-characters-12",
+            accept_eula=True,
+        )
+    )
+    # Cold backup stopped the container before VoxelPod crashed.
+    servers_root = tmp_settings.data_dir / "servers"
+    restore_live = servers_root / "srv_rstsec"
+    restore_old = servers_root / "srv_rstsec.old"
+    restore_live.mkdir(parents=True)
+    restore_old.mkdir(parents=True)
+    (restore_live / "server.properties").write_text("rcon.password=\n", encoding="utf-8")
+
+    now = datetime.now(UTC)
+    async with session_factory() as db:
+        await set_encrypted_secret(
+            db,
+            cipher,
+            "server:srv_rstsec:rcon_password",
+            "restored-rcon-secret-value",
+        )
+        db.add_all(
+            [
+                Server(
+                    id="srv_cold01",
+                    name="ColdSrv",
+                    mc_type="VANILLA",
+                    mc_version="LATEST",
+                    image="itzg/minecraft-server:latest",
+                    memory_mb=1024,
+                    host_port=25570,
+                    container_id=cid_cold,
+                    runtime_state="stopped",
+                    active_operation="backing_up",
+                    operation_started_at=now,
+                    eula_accepted_at=now,
+                ),
+                Server(
+                    id="srv_rstsec",
+                    name="RstSecSrv",
+                    mc_type="VANILLA",
+                    mc_version="LATEST",
+                    image="itzg/minecraft-server:latest",
+                    memory_mb=1024,
+                    host_port=25571,
+                    container_id=None,
+                    runtime_state="stopped",
+                    active_operation="restoring",
+                    operation_started_at=now,
+                    eula_accepted_at=now,
+                ),
+            ]
+        )
+        await db.flush()
+        db.add(
+            Backup(
+                id="bkp_cold01",
+                server_id="srv_cold01",
+                filename="cold.tar.zst",
+                trigger="manual",
+                mode="cold",
+                status="running",
+                restart_after=True,
+            )
+        )
+        await db.commit()
+
+    try:
+        summary = await reconcile_servers(session_factory, provider, cipher, tmp_settings)
+        assert summary["recovered"] == 2
+        assert (await provider.get_status(cid_cold)).state == "running"
+        assert not restore_old.exists()
+        assert (restore_live / ".voxelpod-rcon-secret").read_text(
+            encoding="utf-8"
+        ) == "restored-rcon-secret-value"
+        assert "rcon.password=restored-rcon-secret-value" in (
+            restore_live / "server.properties"
+        ).read_text(encoding="utf-8")
+
+        async with session_factory() as db:
+            bkp = await db.get(Backup, "bkp_cold01")
+            assert bkp is not None and bkp.status == "failed"
     finally:
         await engine.dispose()

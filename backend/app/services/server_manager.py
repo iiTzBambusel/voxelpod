@@ -126,6 +126,11 @@ class ServerManager:
         self._rcon_sender = rcon_sender
         self._version_catalog = version_catalog
         self._tasks: set[asyncio.Task[None]] = set()
+        self._on_server_deleted: Callable[[str], Awaitable[None]] | None = None
+
+    def set_on_server_deleted(self, hook: Callable[[str], Awaitable[None]]) -> None:
+        """Register a callback invoked before a server record is deleted."""
+        self._on_server_deleted = hook
 
     async def _resolve_initial_version(self, mc_type: str, mc_version: str) -> str | None:
         upper = mc_version.strip().upper()
@@ -834,6 +839,9 @@ class ServerManager:
                     server_id,
                     exc,
                 )
+
+        if self._on_server_deleted is not None:
+            await self._on_server_deleted(server_id)
 
         async with self._session_factory() as db:
             await delete_encrypted_secret(db, rcon_secret_key(server_id))

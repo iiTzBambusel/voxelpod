@@ -69,6 +69,17 @@ class Settings(BaseSettings):
     enable_docker_events: bool = True
     default_mc_image: str = "itzg/minecraft-server:latest"
 
+    # Stage 3: Backups, rollback & server schedules
+    backup_max_concurrency: int = Field(default=2, ge=1, le=8)
+    backup_zstd_level: int = Field(default=3, ge=1, le=19)
+    backup_min_free_bytes: int = Field(default=512 * 1024 * 1024, ge=0)
+    backup_pre_rollback_retention: int = Field(default=5, ge=1, le=50)
+    backup_rcon_flush_delay_seconds: float = Field(default=1.0, ge=0.0, le=10.0)
+    backup_countdown_tick_seconds: float = Field(default=1.0, ge=0.0, le=5.0)
+    backup_rcon_ready_timeout_seconds: float = Field(default=180.0, ge=1.0, le=600.0)
+    backup_rcon_ready_poll_seconds: float = Field(default=2.0, ge=0.01, le=30.0)
+    enable_backup_scheduler: bool = True
+
     @field_validator("host_data_dir")
     @classmethod
     def _validate_host_data_dir(cls, value: str) -> str:

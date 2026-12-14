@@ -36,6 +36,7 @@ export function EditServerModal({
   const [loadingModpack, setLoadingModpack] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const isModpack = Boolean(server.modpack_platform && server.modpack_project_id);
 
@@ -54,6 +55,7 @@ export function EditServerModal({
       setModpackVersionId(server.modpack_version_id ?? "");
       setModpackDetail(null);
       setError(null);
+      setFieldErrors({});
       dialog.showModal();
     } else if (!open && dialog.open) {
       dialog.close();
@@ -98,6 +100,21 @@ export function EditServerModal({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const errors: Record<string, string> = {};
+    if (!name.trim()) {
+      errors.name = "Please enter a server name.";
+    }
+    if (!Number.isFinite(memoryMb) || memoryMb < 512 || memoryMb > 65536) {
+      errors.memoryMb = "Memory must be between 512 MB and 65536 MB.";
+    }
+    if (!Number.isFinite(hostPort) || hostPort < 1024 || hostPort > 65535) {
+      errors.hostPort = "Port must be between 1024 and 65535.";
+    }
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      return;
+    }
+
     setSubmitting(true);
     setError(null);
     try {
@@ -144,7 +161,7 @@ export function EditServerModal({
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={onClose}
-      className="m-auto w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 text-slate-100 shadow-2xl"
+      className="m-auto max-h-[90vh] w-full max-w-[95vw] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900 p-4 text-slate-100 shadow-2xl sm:w-[90vw] sm:max-w-5xl sm:p-6"
     >
       <div className="flex items-center justify-between gap-4 border-b border-slate-800 pb-4">
         <h1 id={titleId} className="text-lg font-semibold text-white">
@@ -168,7 +185,7 @@ export function EditServerModal({
         </div>
       )}
 
-      <form onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4">
+      <form noValidate onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4">
         <div>
           <label htmlFor="edit-name" className="block text-sm font-medium text-slate-200">
             Server Name
@@ -176,13 +193,21 @@ export function EditServerModal({
           <input
             id="edit-name"
             type="text"
-            required
             maxLength={100}
             autoFocus
             value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+            onChange={(e) => {
+              setName(e.target.value);
+              setFieldErrors((prev) => ({ ...prev, name: "" }));
+            }}
+            aria-invalid={Boolean(fieldErrors.name)}
+            className={`mt-1.5 block w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none ${
+              fieldErrors.name
+                ? "border-rose-500 focus:border-rose-500"
+                : "border-slate-700 focus:border-emerald-500"
+            }`}
           />
+          {fieldErrors.name && <p className="mt-1 text-xs text-rose-400">{fieldErrors.name}</p>}
         </div>
 
         {isModpack ? (
@@ -276,9 +301,19 @@ export function EditServerModal({
               max={65536}
               step={256}
               value={memoryMb}
-              onChange={(e) => setMemoryMb(Number.parseInt(e.target.value, 10) || 512)}
-              className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+              onChange={(e) => {
+                setMemoryMb(Number.parseInt(e.target.value, 10) || 0);
+                setFieldErrors((prev) => ({ ...prev, memoryMb: "" }));
+              }}
+              className={`mt-1.5 block w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none ${
+                fieldErrors.memoryMb
+                  ? "border-rose-500 focus:border-rose-500"
+                  : "border-slate-700 focus:border-emerald-500"
+              }`}
             />
+            {fieldErrors.memoryMb && (
+              <p className="mt-1 text-xs text-rose-400">{fieldErrors.memoryMb}</p>
+            )}
           </div>
 
           <div>
@@ -291,9 +326,19 @@ export function EditServerModal({
               min={1024}
               max={65535}
               value={hostPort}
-              onChange={(e) => setHostPort(Number.parseInt(e.target.value, 10) || 25565)}
-              className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+              onChange={(e) => {
+                setHostPort(Number.parseInt(e.target.value, 10) || 0);
+                setFieldErrors((prev) => ({ ...prev, hostPort: "" }));
+              }}
+              className={`mt-1.5 block w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none ${
+                fieldErrors.hostPort
+                  ? "border-rose-500 focus:border-rose-500"
+                  : "border-slate-700 focus:border-emerald-500"
+              }`}
             />
+            {fieldErrors.hostPort && (
+              <p className="mt-1 text-xs text-rose-400">{fieldErrors.hostPort}</p>
+            )}
           </div>
         </div>
 

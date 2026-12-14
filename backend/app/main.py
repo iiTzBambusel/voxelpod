@@ -13,8 +13,10 @@ from fastapi.responses import FileResponse
 
 from app import __version__
 from app.api.auth import router as auth_router
+from app.api.backups import router as backups_router
 from app.api.health import router as health_router
 from app.api.modpacks import router as modpacks_router
+from app.api.schedules import router as schedules_router
 from app.api.servers import router as servers_router
 from app.api.settings import router as settings_router
 from app.api.setup import router as setup_router
@@ -25,9 +27,11 @@ from app.providers.docker_itzg import DockerItzgProvider
 from app.security.crypto import SecretCipher, load_master_key
 from app.security.paths import PathSecurityError, ensure_data_directories, resolve_within_root
 from app.security.rate_limit import AuthRateLimiter
+from app.services.backups import BackupManager
 from app.services.modpacks import ModpackHubService
 from app.services.rcon import send_rcon_command
 from app.services.reconciler import reconcile_servers, run_event_watcher
+from app.services.schedules import ScheduleManager
 from app.services.server_manager import RconSender, ServerManager
 from app.services.setup import SetupManager
 from app.services.versions import VersionCatalogService
@@ -90,6 +94,22 @@ def create_app(
             rcon_sender=rcon_sender,
             version_catalog=active_catalog,
         )
+        backup_manager = BackupManager(
+            session_factory=session_factory,
+            provider=active_provider,
+            cipher=cipher,
+            settings=resolved_settings,
+            broadcaster=server_manager.broadcaster,
+            rcon_sender=rcon_sender,
+        )
+        schedule_manager = ScheduleManager(
+            session_factory=session_factory,
+            server_manager=server_manager,
+            backup_manager=backup_manager,
+            settings=resolved_settings,
+        )
+        backup_manager.set_on_config_deleted(schedule_manager.remove_schedule_jobs)
+        server_manager.set_on_server_deleted(schedule_manager.remove_server_jobs)
 
         application.state.settings = resolved_settings
         application.state.db_engine = engine
@@ -99,6 +119,8 @@ def create_app(
         application.state.setup_manager = setup_manager
         application.state.rate_limiter = active_limiter
         application.state.server_manager = server_manager
+        application.state.backup_manager = backup_manager
+        application.state.schedule_manager = schedule_manager
         application.state.version_catalog = active_catalog
         application.state.modpack_hub = active_modpack_hub
 
@@ -110,6 +132,7 @@ def create_app(
             rcon_sender=rcon_sender,
             on_state_change=server_manager.broadcaster.publish,
         )
+        await schedule_manager.start()
 
         event_watcher_task: asyncio.Task[None] | None = None
         if resolved_settings.enable_docker_events:
@@ -130,6 +153,8 @@ def create_app(
                 event_watcher_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await event_watcher_task
+            await schedule_manager.shutdown()
+            await backup_manager.shutdown()
             await server_manager.shutdown()
             if owns_modpack_hub:
                 await active_modpack_hub.aclose()
@@ -166,6 +191,8 @@ def create_app(
     app.include_router(setup_router)
     app.include_router(auth_router)
     app.include_router(servers_router)
+    app.include_router(backups_router)
+    app.include_router(schedules_router)
     app.include_router(modpacks_router)
     app.include_router(settings_router)
 

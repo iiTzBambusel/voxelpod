@@ -67,6 +67,33 @@ def validate_server_id(server_id: str) -> str:
     return server_id
 
 
+def validate_backup_id(backup_id: str) -> str:
+    """Validate an immutable backup identifier."""
+    if not _SERVER_ID_RE.fullmatch(backup_id):
+        raise PathSecurityError(
+            "Invalid backup_id: must be 3-48 lowercase alphanumeric, '_' or '-' characters."
+        )
+    return backup_id
+
+
+def validate_backup_config_id(config_id: str) -> str:
+    """Validate an immutable backup configuration identifier."""
+    if not _SERVER_ID_RE.fullmatch(config_id):
+        raise PathSecurityError(
+            "Invalid config_id: must be 3-48 lowercase alphanumeric, '_' or '-' characters."
+        )
+    return config_id
+
+
+def validate_schedule_id(schedule_id: str) -> str:
+    """Validate an immutable server schedule identifier."""
+    if not _SERVER_ID_RE.fullmatch(schedule_id):
+        raise PathSecurityError(
+            "Invalid schedule_id: must be 3-48 lowercase alphanumeric, '_' or '-' characters."
+        )
+    return schedule_id
+
+
 def resolve_within_root(
     root: Path,
     *parts: str | Path,

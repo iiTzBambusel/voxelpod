@@ -3,7 +3,6 @@ import { fetchMe, fetchSetupStatus, logout, logoutAll } from "./api/auth";
 import { fetchHealth } from "./api/health";
 import { DashboardPage } from "./pages/DashboardPage";
 import { LoginPage } from "./pages/LoginPage";
-import { ModpacksPage } from "./pages/ModpacksPage";
 import { ServerDetailPage } from "./pages/ServerDetailPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SetupPage } from "./pages/SetupPage";
@@ -13,14 +12,10 @@ import type { HealthResponse } from "./types/health";
 type ViewState = "loading" | "setup" | "login" | "authenticated";
 type AppRoute =
   | { page: "dashboard" }
-  | { page: "modpacks" }
   | { page: "settings" }
   | { page: "server"; serverId: string };
 
 function parseRoute(pathname: string): AppRoute {
-  if (pathname === "/modpacks" || pathname === "/modpacks/") {
-    return { page: "modpacks" };
-  }
   if (pathname === "/settings" || pathname === "/settings/") {
     return { page: "settings" };
   }
@@ -169,8 +164,8 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <header className="border-b border-slate-800 bg-slate-900/70">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
-          <div className="flex items-center gap-4">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
             <button
               type="button"
               onClick={() => navigate("/")}
@@ -189,17 +184,6 @@ export default function App() {
                 }`}
               >
                 Servers
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate("/modpacks")}
-                className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                  route.page === "modpacks"
-                    ? "bg-slate-800 text-white"
-                    : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
-                }`}
-              >
-                Modpacks
               </button>
               <button
                 type="button"
@@ -271,11 +255,9 @@ export default function App() {
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         {route.page === "dashboard" ? (
-          <DashboardPage onOpenServer={(id) => navigate(`/servers/${id}`)} />
-        ) : route.page === "modpacks" ? (
-          <ModpacksPage
+          <DashboardPage
+            onOpenServer={(id) => navigate(`/servers/${id}`)}
             onOpenSettings={() => navigate("/settings")}
-            onDeployedServer={(srv) => navigate(`/servers/${srv.id}`)}
           />
         ) : route.page === "settings" ? (
           <SettingsPage />

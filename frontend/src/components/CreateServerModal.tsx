@@ -3,12 +3,14 @@ import { ApiError } from "../api/client";
 import { createServer } from "../api/servers";
 import type { Server, ServerMetaResponse, ServerType } from "../types/server";
 import { formatServerType, JAVA_IMAGE_OPTIONS } from "../utils/format";
+import { ModpackCreateFlow } from "./ModpackCreateFlow";
 import { VersionCombobox } from "./VersionCombobox";
 
 interface CreateServerModalProps {
   open: boolean;
   meta: ServerMetaResponse | null;
   onClose: () => void;
+  onOpenSettings: () => void;
   onCreated: (server: Server) => void;
 }
 
@@ -19,11 +21,13 @@ export function CreateServerModal({
   open,
   meta,
   onClose,
+  onOpenSettings,
   onCreated,
 }: CreateServerModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
+  const [modeTab, setModeTab] = useState<"base" | "modpacks">("base");
   const [name, setName] = useState("");
   const [mcType, setMcType] = useState<ServerType>("VANILLA");
   const [mcVersion, setMcVersion] = useState("LATEST");
@@ -35,6 +39,7 @@ export function CreateServerModal({
   const [acceptEula, setAcceptEula] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -42,6 +47,7 @@ export function CreateServerModal({
       return;
     }
     if (open && !dialog.open) {
+      setModeTab("base");
       setName("");
       setMcType("VANILLA");
       setMcVersion("LATEST");
@@ -52,6 +58,7 @@ export function CreateServerModal({
       setAutoStart(true);
       setAcceptEula(false);
       setError(null);
+      setFieldErrors({});
       dialog.showModal();
     } else if (!open && dialog.open) {
       dialog.close();
@@ -60,18 +67,30 @@ export function CreateServerModal({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!acceptEula) {
-      setError("You must accept the Minecraft EULA before creating a server.");
-      return;
+
+    const errors: Record<string, string> = {};
+    if (!name.trim()) {
+      errors.name = "Please enter a server name.";
+    }
+    if (!Number.isFinite(memoryMb) || memoryMb < 512 || memoryMb > 65536) {
+      errors.memoryMb = "Memory must be between 512 MB and 65536 MB.";
     }
 
     let parsedPort: number | null = null;
     if (portMode === "manual") {
       parsedPort = Number.parseInt(manualPort, 10);
       if (!Number.isFinite(parsedPort) || parsedPort < 1024 || parsedPort > 65535) {
-        setError("Manual port must be between 1024 and 65535.");
-        return;
+        errors.manualPort = "Manual port must be between 1024 and 65535.";
       }
+    }
+
+    if (!acceptEula) {
+      errors.acceptEula = "You must accept the Minecraft EULA to continue.";
+    }
+
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      return;
     }
 
     setSubmitting(true);
@@ -107,227 +126,325 @@ export function CreateServerModal({
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={onClose}
-      className="m-auto w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 text-slate-100 shadow-2xl"
+      className="m-auto max-h-[90vh] w-full max-w-[95vw] overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 text-slate-100 shadow-2xl open:flex open:flex-col sm:w-[90vw] sm:max-w-5xl"
     >
-      <div className="flex items-center justify-between gap-4 border-b border-slate-800 pb-4">
-        <h1 id={titleId} className="text-lg font-semibold text-white">
-          Create Minecraft Server
-        </h1>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-lg px-2.5 py-1 text-sm text-slate-400 hover:bg-slate-800 hover:text-white"
-        >
-          Close
-        </button>
-      </div>
-
-      {error && (
-        <div
-          role="alert"
-          className="mt-4 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-200"
-        >
-          {error}
-        </div>
-      )}
-
-      <form onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4">
-        <div>
-          <label htmlFor="create-name" className="block text-sm font-medium text-slate-200">
-            Server Name
-          </label>
-          <input
-            id="create-name"
-            type="text"
-            required
-            maxLength={100}
-            autoFocus
-            placeholder="e.g. Survival SMP"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-          />
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label htmlFor="create-type" className="block text-sm font-medium text-slate-200">
-              Server Type
-            </label>
-            <select
-              id="create-type"
-              value={mcType}
-              onChange={(e) => setMcType(e.target.value as ServerType)}
-              className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-            >
-              {supportedTypes.map((typeOption) => (
-                <option key={typeOption} value={typeOption}>
-                  {formatServerType(typeOption)}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="create-version" className="block text-sm font-medium text-slate-200">
-              Minecraft Version
-            </label>
-            <VersionCombobox
-              id="create-version"
-              mcType={mcType}
-              value={mcVersion}
-              onChange={setMcVersion}
-            />
-          </div>
-        </div>
-
-        <div>
-          <span className="block text-sm font-medium text-slate-200">Memory (RAM)</span>
-          <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            {RAM_PRESETS.map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => setMemoryMb(preset)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                  memoryMb === preset
-                    ? "bg-emerald-600 text-white"
-                    : "border border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800"
-                }`}
-              >
-                {preset >= 1024 ? `${preset / 1024} GB` : `${preset} MB`}
-              </button>
-            ))}
-            <input
-              aria-label="Custom memory in MB"
-              type="number"
-              min={512}
-              max={65536}
-              step={256}
-              value={memoryMb}
-              onChange={(e) => setMemoryMb(Number.parseInt(e.target.value, 10) || 512)}
-              className="w-28 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
-            />
-            <span className="text-xs text-slate-400">MB</span>
-          </div>
-        </div>
-
-        <div>
-          <span className="block text-sm font-medium text-slate-200">Game Port</span>
-          <div className="mt-1.5 flex flex-wrap items-center gap-4 text-sm">
-            <label className="inline-flex items-center gap-2 text-slate-300">
-              <input
-                type="radio"
-                name="portMode"
-                checked={portMode === "auto"}
-                onChange={() => setPortMode("auto")}
-                className="accent-emerald-500"
-              />
-              Auto ({meta?.next_available_port ?? "next free"})
-            </label>
-            <label className="inline-flex items-center gap-2 text-slate-300">
-              <input
-                type="radio"
-                name="portMode"
-                checked={portMode === "manual"}
-                onChange={() => setPortMode("manual")}
-                className="accent-emerald-500"
-              />
-              Manual
-            </label>
-            {portMode === "manual" && (
-              <input
-                aria-label="Manual host port"
-                type="number"
-                min={1024}
-                max={65535}
-                value={manualPort}
-                onChange={(e) => setManualPort(e.target.value)}
-                className="w-28 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-sm text-white focus:border-emerald-500 focus:outline-none"
-              />
-            )}
-          </div>
-          {meta && (
-            <p className="mt-1 text-xs text-slate-400">
-              Auto range: {meta.port_range} · Bind: {meta.mc_bind_address}
-            </p>
-          )}
-        </div>
-
-        <details className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
-          <summary className="cursor-pointer text-xs font-medium text-slate-300">
-            Advanced: Java Runtime
-          </summary>
-          <div className="mt-2.5">
-            <label htmlFor="create-image" className="block text-xs text-slate-400">
-              Java version (uses official itzg/minecraft-server runtime)
-            </label>
-            <select
-              id="create-image"
-              value={image}
-              onChange={(e) => setImage(e.target.value)}
-              className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
-            >
-              {JAVA_IMAGE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </details>
-
-        <label className="flex items-center gap-2.5 text-sm text-slate-300">
-          <input
-            type="checkbox"
-            checked={autoStart}
-            onChange={(e) => setAutoStart(e.target.checked)}
-            className="h-4 w-4 rounded accent-emerald-500"
-          />
-          Start server immediately after creation
-        </label>
-
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5">
-          <label className="flex items-start gap-2.5 text-sm text-amber-100">
-            <input
-              type="checkbox"
-              required
-              checked={acceptEula}
-              onChange={(e) => setAcceptEula(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded accent-emerald-500"
-            />
-            <span>
-              I agree to the{" "}
-              <a
-                href="https://aka.ms/MinecraftEULA"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-semibold text-amber-300 underline hover:text-amber-200"
-              >
-                Minecraft End User License Agreement (EULA)
-              </a>
-              .
-            </span>
-          </label>
-        </div>
-
-        <div className="flex justify-end gap-2.5 border-t border-slate-800 pt-4">
+      <div className="shrink-0 px-4 pt-4 sm:px-6 sm:pt-6">
+        <div className="flex items-center justify-between gap-4 border-b border-slate-800 pb-4">
+          <h1 id={titleId} className="text-lg font-semibold text-white">
+            Create Minecraft Server
+          </h1>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
+            className="rounded-lg px-2.5 py-1 text-sm text-slate-400 hover:bg-slate-800 hover:text-white"
           >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={submitting}
-            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-          >
-            {submitting ? "Creating..." : "Create Server"}
+            Close
           </button>
         </div>
-      </form>
+
+        <div
+          role="tablist"
+          aria-label="Server creation mode"
+          className="mt-4 inline-flex w-full rounded-xl border border-slate-800 bg-slate-950/70 p-1 sm:w-auto"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={modeTab === "base"}
+            onClick={() => setModeTab("base")}
+            className={`flex-1 rounded-lg px-4 py-1.5 text-sm font-medium transition sm:flex-initial ${
+              modeTab === "base"
+                ? "bg-emerald-600 text-white shadow"
+                : "text-slate-300 hover:text-white"
+            }`}
+          >
+            Base Server
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={modeTab === "modpacks"}
+            onClick={() => setModeTab("modpacks")}
+            className={`flex-1 rounded-lg px-4 py-1.5 text-sm font-medium transition sm:flex-initial ${
+              modeTab === "modpacks"
+                ? "bg-emerald-600 text-white shadow"
+                : "text-slate-300 hover:text-white"
+            }`}
+          >
+            Modpacks
+          </button>
+        </div>
+      </div>
+
+      {modeTab === "modpacks" ? (
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-4 sm:px-6 sm:pb-6">
+          <ModpackCreateFlow
+            meta={meta}
+            onClose={onClose}
+            onOpenSettings={onOpenSettings}
+            onCreated={onCreated}
+          />
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 sm:px-6 sm:pb-6">
+          {error && (
+            <div
+              role="alert"
+              className="mt-4 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-200"
+            >
+              {error}
+            </div>
+          )}
+
+          <form noValidate onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4">
+            <div>
+              <label htmlFor="create-name" className="block text-sm font-medium text-slate-200">
+                Server Name
+              </label>
+              <input
+                id="create-name"
+                type="text"
+                maxLength={100}
+                autoFocus
+                placeholder="e.g. Survival SMP"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setFieldErrors((prev) => ({ ...prev, name: "" }));
+                }}
+                aria-invalid={Boolean(fieldErrors.name)}
+                className={`mt-1.5 block w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-1 ${
+                  fieldErrors.name
+                    ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500"
+                    : "border-slate-700 focus:border-emerald-500 focus:ring-emerald-500"
+                }`}
+              />
+              {fieldErrors.name && (
+                <p className="mt-1 text-xs text-rose-400">{fieldErrors.name}</p>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="create-type" className="block text-sm font-medium text-slate-200">
+                  Server Type
+                </label>
+                <select
+                  id="create-type"
+                  value={mcType}
+                  onChange={(e) => setMcType(e.target.value as ServerType)}
+                  className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                >
+                  {supportedTypes.map((typeOption) => (
+                    <option key={typeOption} value={typeOption}>
+                      {formatServerType(typeOption)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="create-version"
+                  className="block text-sm font-medium text-slate-200"
+                >
+                  Minecraft Version
+                </label>
+                <VersionCombobox
+                  id="create-version"
+                  mcType={mcType}
+                  value={mcVersion}
+                  onChange={setMcVersion}
+                />
+              </div>
+            </div>
+
+            <div>
+              <span className="block text-sm font-medium text-slate-200">Memory (RAM)</span>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                {RAM_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      setMemoryMb(preset);
+                      setFieldErrors((prev) => ({ ...prev, memoryMb: "" }));
+                    }}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                      memoryMb === preset
+                        ? "bg-emerald-600 text-white"
+                        : "border border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800"
+                    }`}
+                  >
+                    {preset >= 1024 ? `${preset / 1024} GB` : `${preset} MB`}
+                  </button>
+                ))}
+                <input
+                  aria-label="Custom memory in MB"
+                  type="number"
+                  min={512}
+                  max={65536}
+                  step={256}
+                  value={memoryMb}
+                  onChange={(e) => {
+                    setMemoryMb(Number.parseInt(e.target.value, 10) || 0);
+                    setFieldErrors((prev) => ({ ...prev, memoryMb: "" }));
+                  }}
+                  className={`w-28 rounded-lg border bg-slate-950 px-2.5 py-1.5 text-xs text-white focus:outline-none ${
+                    fieldErrors.memoryMb
+                      ? "border-rose-500 focus:border-rose-500"
+                      : "border-slate-700 focus:border-emerald-500"
+                  }`}
+                />
+                <span className="text-xs text-slate-400">MB</span>
+              </div>
+              {fieldErrors.memoryMb && (
+                <p className="mt-1 text-xs text-rose-400">{fieldErrors.memoryMb}</p>
+              )}
+            </div>
+
+            <div>
+              <span className="block text-sm font-medium text-slate-200">Game Port</span>
+              <div className="mt-1.5 flex flex-wrap items-center gap-4 text-sm">
+                <label className="inline-flex items-center gap-2 text-slate-300">
+                  <input
+                    type="radio"
+                    name="portMode"
+                    checked={portMode === "auto"}
+                    onChange={() => {
+                      setPortMode("auto");
+                      setFieldErrors((prev) => ({ ...prev, manualPort: "" }));
+                    }}
+                    className="accent-emerald-500"
+                  />
+                  Auto ({meta?.next_available_port ?? "next free"})
+                </label>
+                <label className="inline-flex items-center gap-2 text-slate-300">
+                  <input
+                    type="radio"
+                    name="portMode"
+                    checked={portMode === "manual"}
+                    onChange={() => setPortMode("manual")}
+                    className="accent-emerald-500"
+                  />
+                  Manual
+                </label>
+                {portMode === "manual" && (
+                  <input
+                    aria-label="Manual host port"
+                    type="number"
+                    value={manualPort}
+                    onChange={(e) => {
+                      setManualPort(e.target.value);
+                      setFieldErrors((prev) => ({ ...prev, manualPort: "" }));
+                    }}
+                    className={`w-28 rounded-lg border bg-slate-950 px-2.5 py-1.5 text-sm text-white focus:outline-none ${
+                      fieldErrors.manualPort
+                        ? "border-rose-500 focus:border-rose-500"
+                        : "border-slate-700 focus:border-emerald-500"
+                    }`}
+                  />
+                )}
+              </div>
+              {fieldErrors.manualPort && (
+                <p className="mt-1 text-xs text-rose-400">{fieldErrors.manualPort}</p>
+              )}
+              {meta && (
+                <p className="mt-1 text-xs text-slate-400">
+                  Auto range: {meta.port_range} · Bind: {meta.mc_bind_address}
+                </p>
+              )}
+            </div>
+
+            <details className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+              <summary className="cursor-pointer text-xs font-medium text-slate-300">
+                Advanced: Java Runtime
+              </summary>
+              <div className="mt-2.5">
+                <label htmlFor="create-image" className="block text-xs text-slate-400">
+                  Java version (uses official itzg/minecraft-server runtime)
+                </label>
+                <select
+                  id="create-image"
+                  value={image}
+                  onChange={(e) => setImage(e.target.value)}
+                  className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
+                >
+                  {JAVA_IMAGE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </details>
+
+            <label className="flex items-center gap-2.5 text-sm text-slate-300">
+              <input
+                type="checkbox"
+                checked={autoStart}
+                onChange={(e) => setAutoStart(e.target.checked)}
+                className="h-4 w-4 rounded accent-emerald-500"
+              />
+              Start server immediately after creation
+            </label>
+
+            <div>
+              <div
+                className={`rounded-xl border p-3.5 ${
+                  fieldErrors.acceptEula
+                    ? "border-rose-500 bg-rose-500/10"
+                    : "border-amber-500/30 bg-amber-500/10"
+                }`}
+              >
+                <label className="flex items-start gap-2.5 text-sm text-amber-100">
+                  <input
+                    type="checkbox"
+                    checked={acceptEula}
+                    onChange={(e) => {
+                      setAcceptEula(e.target.checked);
+                      setFieldErrors((prev) => ({ ...prev, acceptEula: "" }));
+                    }}
+                    className="mt-0.5 h-4 w-4 rounded accent-emerald-500"
+                  />
+                  <span>
+                    I agree to the{" "}
+                    <a
+                      href="https://aka.ms/MinecraftEULA"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-amber-300 underline hover:text-amber-200"
+                    >
+                      Minecraft End User License Agreement (EULA)
+                    </a>
+                    .
+                  </span>
+                </label>
+              </div>
+              {fieldErrors.acceptEula && (
+                <p className="mt-1 text-xs text-rose-400">{fieldErrors.acceptEula}</p>
+              )}
+            </div>
+
+            <div className="flex flex-col-reverse gap-2 border-t border-slate-800 pt-4 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+              >
+                {submitting ? "Creating..." : "Create Server"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </dialog>
   );
 }

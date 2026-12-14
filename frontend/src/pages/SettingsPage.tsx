@@ -15,6 +15,7 @@ export function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldError, setFieldError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   async function loadStatus() {
@@ -36,9 +37,11 @@ export function SettingsPage() {
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!apiKey.trim()) {
+    if (!apiKey.trim() || apiKey.trim().length < 8) {
+      setFieldError("Please enter a valid CurseForge API key (minimum 8 characters).");
       return;
     }
+    setFieldError(null);
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -93,7 +96,7 @@ export function SettingsPage() {
         </div>
       )}
 
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6">
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-800 pb-4">
           <div>
             <h2 className="text-base font-semibold text-white">CurseForge API Key</h2>
@@ -121,7 +124,7 @@ export function SettingsPage() {
           </p>
         )}
 
-        <form onSubmit={(e) => void handleSave(e)} className="mt-4 space-y-4">
+        <form noValidate onSubmit={(e) => void handleSave(e)} className="mt-4 space-y-4">
           <div>
             <label htmlFor="cf-api-key" className="block text-sm font-medium text-slate-200">
               {status?.configured ? "Replace CurseForge API Key" : "Enter CurseForge API Key"}
@@ -130,14 +133,21 @@ export function SettingsPage() {
               id="cf-api-key"
               type="password"
               autoComplete="off"
-              minLength={8}
               maxLength={512}
-              required
               value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
+              onChange={(e) => {
+                setApiKey(e.target.value);
+                setFieldError(null);
+              }}
               placeholder="Paste your CurseForge Eternal API key..."
-              className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+              aria-invalid={Boolean(fieldError)}
+              className={`mt-1.5 block w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none ${
+                fieldError
+                  ? "border-rose-500 focus:border-rose-500"
+                  : "border-slate-700 focus:border-emerald-500"
+              }`}
             />
+            {fieldError && <p className="mt-1 text-xs text-rose-400">{fieldError}</p>}
             <p className="mt-1.5 text-xs text-slate-400">
               You can create a free key in the{" "}
               <a

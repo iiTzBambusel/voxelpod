@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError } from "../api/client";
 import { getServer, restartServer, startServer, stopServer } from "../api/servers";
+import { BackupsPanel } from "../components/BackupsPanel";
 import { ConsolePanel } from "../components/ConsolePanel";
 import { DeleteServerModal } from "../components/DeleteServerModal";
 import { EditServerModal } from "../components/EditServerModal";
+import { SchedulesPanel } from "../components/SchedulesPanel";
 import { OperationBadge, RuntimeStateBadge } from "../components/ServerBadges";
 import type { Server } from "../types/server";
 import { formatServerType, resolveDisplayVersion } from "../utils/format";
@@ -21,6 +23,7 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
 
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<"console" | "backups" | "schedules">("console");
 
   const loadServer = useCallback(
     async (silent = false) => {
@@ -209,7 +212,7 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
         </div>
       )}
 
-      <dl className="grid gap-3 sm:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
           <dt className="text-xs font-medium text-slate-400">
             {server.modpack_platform ? "Modpack" : "Server Type"}
@@ -254,29 +257,78 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
         </div>
       </dl>
 
-      <ConsolePanel
-        serverId={server.id}
-        runtimeState={server.runtime_state}
-        activeOperation={server.active_operation}
-        onStatusPush={(payload) => {
-          setServer((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  container_id: payload.container_id,
-                  runtime_state: payload.runtime_state,
-                  runtime_health: payload.runtime_health,
-                  last_exit_code: payload.last_exit_code,
-                  last_error: payload.last_error,
-                  active_operation: payload.active_operation,
-                  detected_mc_version:
-                    payload.detected_mc_version ?? prev.detected_mc_version,
-                }
-              : prev,
-          );
-        }}
-        onServerDeleted={onBack}
-      />
+      <div
+        role="tablist"
+        aria-label="Server sections"
+        className="flex items-center gap-1 overflow-x-auto border-b border-slate-800 pb-2"
+      >
+        {(
+          [
+            { id: "console", label: "Console" },
+            { id: "backups", label: "Backups" },
+            { id: "schedules", label: "Schedules" },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors ${
+              activeTab === tab.id
+                ? "bg-indigo-600 text-white"
+                : "text-slate-300 hover:bg-slate-800 hover:text-white"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === "console" && (
+        <div role="tabpanel">
+          <ConsolePanel
+            serverId={server.id}
+            runtimeState={server.runtime_state}
+            activeOperation={server.active_operation}
+            onStatusPush={(payload) => {
+              setServer((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      container_id: payload.container_id,
+                      runtime_state: payload.runtime_state,
+                      runtime_health: payload.runtime_health,
+                      last_exit_code: payload.last_exit_code,
+                      last_error: payload.last_error,
+                      active_operation: payload.active_operation,
+                      detected_mc_version:
+                        payload.detected_mc_version ?? prev.detected_mc_version,
+                    }
+                  : prev,
+              );
+            }}
+            onServerDeleted={onBack}
+          />
+        </div>
+      )}
+
+      {activeTab === "backups" && (
+        <div role="tabpanel">
+          <BackupsPanel
+            serverId={server.id}
+            activeOperation={server.active_operation}
+            onOperationStarted={() => void loadServer(true)}
+          />
+        </div>
+      )}
+
+      {activeTab === "schedules" && (
+        <div role="tabpanel">
+          <SchedulesPanel serverId={server.id} />
+        </div>
+      )}
 
       <EditServerModal
         open={editOpen}

@@ -1,0 +1,168 @@
+import { useEffect, useId, useRef, useState } from "react";
+import { restoreBackup } from "../api/backups";
+import { ApiError } from "../api/client";
+import type { Backup } from "../types/backup";
+
+interface RestoreBackupModalProps {
+  open: boolean;
+  serverId: string;
+  backup: Backup | null;
+  onClose: () => void;
+  onRestored: () => void;
+}
+
+export function RestoreBackupModal({
+  open,
+  serverId,
+  backup,
+  onClose,
+  onRestored,
+}: RestoreBackupModalProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const preBackupId = useId();
+  const restartId = useId();
+
+  const [createPreBackup, setCreatePreBackup] = useState(true);
+  const [restartAfter, setRestartAfter] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) {
+      return;
+    }
+    if (open && !dialog.open) {
+      setCreatePreBackup(true);
+      setRestartAfter(true);
+      setError(null);
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  async function handleRestore() {
+    if (!backup) {
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    try {
+      await restoreBackup(serverId, backup.id, {
+        create_pre_rollback_backup: createPreBackup,
+        restart_after_restore: restartAfter,
+      });
+      onRestored();
+      onClose();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError("Failed to start backup restore.");
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      onClose={onClose}
+      className="m-auto max-h-[90vh] w-full max-w-[95vw] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900 p-4 text-slate-100 shadow-2xl sm:w-[90vw] sm:max-w-2xl sm:p-6"
+    >
+      <h1 id={titleId} className="text-lg font-semibold text-white">
+        Restore Backup
+      </h1>
+      <p className="mt-2 text-sm text-slate-300">
+        VoxelPod will stop the server if running, verify the archive checksum, unpack into an
+        isolated staging folder, preserve your RCON/API secrets, and atomically swap the world
+        directory.
+      </p>
+
+      {backup && (
+        <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-xs text-slate-300">
+          <div className="font-mono text-slate-200">{backup.filename}</div>
+          <div className="mt-1 text-slate-400">
+            Created {new Date(backup.created_at).toLocaleString()}
+            {backup.note ? ` · ${backup.note}` : ""}
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <div
+          role="alert"
+          className="mt-4 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-200"
+        >
+          {error}
+        </div>
+      )}
+
+      <div className="mt-4 space-y-3">
+        <label
+          htmlFor={preBackupId}
+          className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-sm text-slate-200"
+        >
+          <input
+            id={preBackupId}
+            type="checkbox"
+            checked={createPreBackup}
+            onChange={(e) => setCreatePreBackup(e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 rounded accent-indigo-500"
+          />
+          <span>
+            <strong className="font-medium text-white">
+              Create pre-rollback safety backup first
+            </strong>
+            <span className="mt-0.5 block text-xs text-slate-400">
+              Recommended. Saves your current world state before swapping files so you can undo
+              this rollback.
+            </span>
+          </span>
+        </label>
+
+        <label
+          htmlFor={restartId}
+          className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-sm text-slate-200"
+        >
+          <input
+            id={restartId}
+            type="checkbox"
+            checked={restartAfter}
+            onChange={(e) => setRestartAfter(e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 rounded accent-indigo-500"
+          />
+          <span>
+            <strong className="font-medium text-white">Restart server after restore</strong>
+            <span className="mt-0.5 block text-xs text-slate-400">
+              Automatically starts the server again if it was running before the restore.
+            </span>
+          </span>
+        </label>
+      </div>
+
+      <div className="mt-6 flex justify-end gap-2.5">
+        <button
+          type="button"
+          autoFocus
+          onClick={onClose}
+          className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={submitting || !backup}
+          onClick={() => void handleRestore()}
+          className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
+        >
+          {submitting ? "Starting Restore..." : "Restore Backup"}
+        </button>
+      </div>
+    </dialog>
+  );
+}
