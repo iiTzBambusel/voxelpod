@@ -1,3 +1,5 @@
+import type { InitialGameSettings } from "./server";
+
 export type ModpackPlatform = "modrinth" | "curseforge" | "ftb";
 export type ModpackSort = "downloads" | "updated" | "relevance";
 
@@ -70,8 +72,10 @@ export interface ModpackDeployPayload {
   mc_version?: string | null;
   server_name: string;
   memory_mb: number;
+  use_aikar_flags?: boolean;
   host_port: number | null;
   image: string;
   accept_eula: true;
   auto_start: boolean;
+  game_settings?: InitialGameSettings;
 }

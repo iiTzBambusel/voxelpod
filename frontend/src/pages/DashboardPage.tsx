@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError } from "../api/client";
 import {
+  fetchHostResources,
   fetchServerMeta,
   listServers,
   restartServer,
@@ -8,8 +9,11 @@ import {
   stopServer,
 } from "../api/servers";
 import { CreateServerModal } from "../components/CreateServerModal";
+import { HostResourcesBar } from "../components/HostResourcesBar";
 import { OperationBadge, RuntimeStateBadge } from "../components/ServerBadges";
+import { StartOvercommitModal } from "../components/StartOvercommitModal";
 import type {
+  HostResourcesResponse,
   ListServersParams,
   Server,
   ServerListResponse,
@@ -34,9 +38,16 @@ const STATUS_FILTERS: Array<{ key: string; label: string }> = [
 export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPageProps) {
   const [data, setData] = useState<ServerListResponse | null>(null);
   const [meta, setMeta] = useState<ServerMetaResponse | null>(null);
+  const [hostResources, setHostResources] = useState<HostResourcesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
+  const [overcommitPrompt, setOvercommitPrompt] = useState<{
+    server: Server;
+    projectedMb: number;
+    hostTotalMb: number;
+    projectedPercent: number;
+  } | null>(null);
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -89,27 +100,58 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
     }
   }, []);
 
+  const loadHostResources = useCallback(async () => {
+    try {
+      const res = await fetchHostResources();
+      setHostResources(res);
+    } catch {
+      // Non-fatal; host resources bar hides cleanly if unavailable.
+    }
+  }, []);
+
   useEffect(() => {
     void loadServers(false);
   }, [loadServers]);
 
   useEffect(() => {
     void loadMeta();
-  }, [loadMeta]);
+    void loadHostResources();
+  }, [loadMeta, loadHostResources]);
 
   useEffect(() => {
     const interval = window.setInterval(() => {
       if (!document.hidden) {
         void loadServers(true);
+        void loadHostResources();
       }
     }, 5000);
     return () => window.clearInterval(interval);
-  }, [loadServers]);
+  }, [loadServers, loadHostResources]);
 
   async function handleQuickAction(
     server: Server,
     action: "start" | "stop" | "restart",
+    skipOvercommitCheck = false,
   ) {
+    if (
+      action === "start" &&
+      !skipOvercommitCheck &&
+      hostResources?.memory_total_mb &&
+      hostResources.memory_total_mb > 0
+    ) {
+      const projectedMb = hostResources.allocated_running_memory_mb + server.memory_mb;
+      const projectedPct =
+        Math.round((projectedMb / hostResources.memory_total_mb) * 1000) / 10;
+      if (projectedPct >= hostResources.confirm_threshold_percent) {
+        setOvercommitPrompt({
+          server,
+          projectedMb,
+          hostTotalMb: hostResources.memory_total_mb,
+          projectedPercent: projectedPct,
+        });
+        return;
+      }
+    }
     setActionBusyId(server.id);
     setError(null);
     try {
@@ -120,7 +162,8 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
       } else {
         await restartServer(server.id);
       }
-      await loadServers(true);
+      setOvercommitPrompt(null);
+      await Promise.all([loadServers(true), loadHostResources()]);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
@@ -136,6 +179,9 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
 
   return (
     <div className="space-y-5">
+      {/* Host System Resources */}
+      <HostResourcesBar resources={hostResources} />
+
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold text-white">Minecraft Servers</h1>
@@ -560,6 +606,22 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
         onCreated={() => {
           void loadServers(true);
           void loadMeta();
+          void loadHostResources();
+        }}
+      />
+
+      <StartOvercommitModal
+        open={overcommitPrompt !== null}
+        serverName={overcommitPrompt?.server.name ?? ""}
+        projectedMb={overcommitPrompt?.projectedMb ?? 0}
+        hostTotalMb={overcommitPrompt?.hostTotalMb ?? 0}
+        projectedPercent={overcommitPrompt?.projectedPercent ?? 0}
+        busy={overcommitPrompt ? actionBusyId === overcommitPrompt.server.id : false}
+        onCancel={() => setOvercommitPrompt(null)}
+        onConfirm={() => {
+          if (overcommitPrompt) {
+            void handleQuickAction(overcommitPrompt.server, "start", true);
+          }
         }}
       />
     </div>

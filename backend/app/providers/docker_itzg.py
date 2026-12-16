@@ -6,6 +6,7 @@ import codecs
 import json
 import struct
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -14,12 +15,14 @@ import httpx
 from app.providers.base import (
     ContainerEvent,
     ContainerNotFoundError,
+    ContainerStats,
     ContainerStatus,
     ManagedContainer,
     ProviderError,
     RconEndpoint,
     RuntimeState,
     ServerCreateSpec,
+    calculate_container_headroom_mb,
     image_requires_cf_api_key,
     validate_allowed_image,
 )
@@ -28,7 +31,6 @@ from app.security.paths import resolve_within_root, validate_host_data_dir, writ
 RCON_SECRET_FILENAME = ".voxelpod-rcon-secret"  # noqa: S105 - filename, not a password
 CF_API_KEY_SECRET_FILENAME = ".voxelpod-cf-api-key"  # noqa: S105 - filename, not a key
 RCON_PORT = 25575
-JVM_HEADROOM_MB = 512
 _MAX_DOCKER_LOG_FRAME_BYTES = 16 * 1024 * 1024
 
 
@@ -151,6 +153,66 @@ def parse_docker_event(raw_line: str) -> ContainerEvent | None:
         server_id=server_id,
         health_status=health_status,
         exit_code=exit_code,
+    )
+
+
+def parse_docker_stats(
+    payload: dict[str, Any],
+    *,
+    recorded_at: datetime | None = None,
+) -> ContainerStats:
+    """Compute normalized CPU and memory stats from a Docker /stats?stream=false payload."""
+    cpu_stats = payload.get("cpu_stats") or {}
+    precpu_stats = payload.get("precpu_stats") or {}
+    cpu_usage = cpu_stats.get("cpu_usage") or {}
+    precpu_usage = precpu_stats.get("cpu_usage") or {}
+
+    total_usage = int(cpu_usage.get("total_usage") or 0)
+    pre_total_usage = int(precpu_usage.get("total_usage") or 0)
+    system_usage = int(cpu_stats.get("system_cpu_usage") or 0)
+    pre_system_usage = int(precpu_stats.get("system_cpu_usage") or 0)
+
+    percpu = cpu_usage.get("percpu_usage")
+    online_cpus_raw = cpu_stats.get("online_cpus")
+    if isinstance(online_cpus_raw, int) and online_cpus_raw > 0:
+        online_cpus = online_cpus_raw
+    elif isinstance(percpu, list) and len(percpu) > 0:
+        online_cpus = len(percpu)
+    else:
+        online_cpus = 1
+
+    cpu_delta = total_usage - pre_total_usage
+    system_delta = system_usage - pre_system_usage
+    if system_delta > 0 and cpu_delta > 0:
+        cpu_percent = round(max(0.0, min(100.0, (cpu_delta / system_delta) * 100.0)), 1)
+    else:
+        cpu_percent = 0.0
+
+    mem_stats = payload.get("memory_stats") or {}
+    raw_usage = int(mem_stats.get("usage") or 0)
+    nested_stats = mem_stats.get("stats") or {}
+    if isinstance(nested_stats, dict):
+        if "inactive_file" in nested_stats:
+            cache_bytes = int(nested_stats.get("inactive_file") or 0)
+        else:
+            cache_bytes = int(nested_stats.get("cache") or 0)
+    else:
+        cache_bytes = 0
+    memory_usage_bytes = max(0, raw_usage - cache_bytes)
+    memory_limit_bytes = max(0, int(mem_stats.get("limit") or 0))
+    memory_percent = (
+        round((memory_usage_bytes / memory_limit_bytes) * 100.0, 1)
+        if memory_limit_bytes > 0
+        else 0.0
+    )
+
+    return ContainerStats(
+        cpu_percent=cpu_percent,
+        memory_usage_bytes=memory_usage_bytes,
+        memory_limit_bytes=memory_limit_bytes,
+        memory_percent=memory_percent,
+        online_cpus=online_cpus,
+        recorded_at=recorded_at or datetime.now(UTC),
     )
 
 
@@ -288,7 +350,10 @@ class DockerItzgProvider:
             "ENABLE_RCON": "true",
             "RCON_PORT": str(RCON_PORT),
             "RCON_PASSWORD_FILE": f"/data/{RCON_SECRET_FILENAME}",
+            "OVERRIDE_SERVER_PROPERTIES": "false",
         }
+        if spec.use_aikar_flags:
+            env_map["USE_AIKAR_FLAGS"] = "true"
         if spec.modpack is None:
             env_map["TYPE"] = spec.mc_type
             env_map["VERSION"] = spec.mc_version
@@ -329,7 +394,9 @@ class DockerItzgProvider:
                 "Privileged": False,
                 "SecurityOpt": ["no-new-privileges:true"],
                 "CapDrop": ["ALL"],
-                "Memory": (spec.memory_mb + JVM_HEADROOM_MB) * 1024 * 1024,
+                "Memory": (spec.memory_mb + calculate_container_headroom_mb(spec.memory_mb))
+                * 1024
+                * 1024,
                 "PortBindings": {
                     "25565/tcp": [
                         {
@@ -488,6 +555,33 @@ class DockerItzgProvider:
             health=health_str,
             exit_code=exit_code,
         )
+
+    async def get_stats(self, container_id: str) -> ContainerStats:
+        """Fetch live CPU and memory usage stats for a managed container."""
+        await self.inspect_managed(container_id)
+        try:
+            response = await self._client.get(
+                f"{self._api_prefix}/containers/{container_id}/stats",
+                params={"stream": "false"},
+                timeout=httpx.Timeout(10.0, connect=5.0),
+            )
+        except httpx.HTTPError as exc:
+            raise ProviderError(
+                f"HTTP error while fetching stats for '{container_id}': {exc}"
+            ) from exc
+
+        if response.status_code == 404:
+            raise ContainerNotFoundError(f"Container '{container_id}' not found.")
+        if response.status_code >= 400:
+            raise ProviderError(
+                f"Failed to fetch stats for '{container_id}' "
+                f"(HTTP {response.status_code}): {response.text}"
+            )
+
+        data = response.json()
+        if not isinstance(data, dict):
+            raise ProviderError("Unexpected container stats payload.")
+        return parse_docker_stats(data)
 
     async def get_rcon_endpoint(self, container_id: str) -> RconEndpoint:
         """Resolve the internal RCON host and port according to VOXELPOD_RCON_ADDRESS_MODE."""

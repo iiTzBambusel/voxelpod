@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, Integer, String, Text, false, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -32,6 +32,12 @@ class Server(Base):
         default="itzg/minecraft-server:latest",
     )
     memory_mb: Mapped[int] = mapped_column(Integer, nullable=False, default=2048)
+    use_aikar_flags: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+    )
     host_port: Mapped[int] = mapped_column(Integer, unique=True, index=True, nullable=False)
     container_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     runtime_state: Mapped[str] = mapped_column(

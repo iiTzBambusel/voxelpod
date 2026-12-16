@@ -5,11 +5,20 @@ from __future__ import annotations
 import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Literal, Protocol
 
 from app.security.paths import validate_server_id
 
 _IMAGE_WHITELIST_RE = re.compile(r"^itzg/minecraft-server:[A-Za-z0-9_.-]{1,64}$")
+MIN_JVM_HEADROOM_MB = 512
+MAX_JVM_HEADROOM_MB = 2048
+
+
+def calculate_container_headroom_mb(memory_mb: int) -> int:
+    """Return scaled container memory headroom (25% of heap, clamped to 512..2048 MB)."""
+    return min(MAX_JVM_HEADROOM_MB, max(MIN_JVM_HEADROOM_MB, memory_mb // 4))
+
 
 MANAGED_ENV_KEYS: frozenset[str] = frozenset(
     {
@@ -36,6 +45,8 @@ MANAGED_ENV_KEYS: frozenset[str] = frozenset(
         "CF_API_KEY_FILE",
         "FTB_MODPACK_ID",
         "FTB_MODPACK_VERSION_ID",
+        "USE_AIKAR_FLAGS",
+        "OVERRIDE_SERVER_PROPERTIES",
     }
 )
 
@@ -137,6 +148,7 @@ class ServerCreateSpec:
     mc_type: str = "VANILLA"
     mc_version: str = "LATEST"
     memory_mb: int = 1024
+    use_aikar_flags: bool = False
     modpack: ModpackSpec | None = None
     cf_api_key: str | None = None
     extra_env: dict[str, str] = field(default_factory=dict)
@@ -165,6 +177,18 @@ class ContainerStatus:
     state: RuntimeState
     health: str | None = None
     exit_code: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ContainerStats:
+    """Normalized live CPU and memory statistics for a managed container."""
+
+    cpu_percent: float
+    memory_usage_bytes: int
+    memory_limit_bytes: int
+    memory_percent: float
+    online_cpus: int
+    recorded_at: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,6 +258,10 @@ class ServerProvider(Protocol):
 
     async def get_status(self, container_id: str) -> ContainerStatus:
         """Inspect and return normalized runtime state for a managed container."""
+        ...
+
+    async def get_stats(self, container_id: str) -> ContainerStats:
+        """Fetch live CPU and memory usage stats for a managed container."""
         ...
 
     async def get_rcon_endpoint(self, container_id: str) -> RconEndpoint:

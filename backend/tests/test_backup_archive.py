@@ -51,6 +51,8 @@ def test_archive_roundtrip_excludes_secrets_and_sanitizes_server_properties(
         "# Minecraft server properties\n"
         "motd=VoxelPod\n"
         "rcon.password=top-secret-rcon\n"
+        "management-server-secret=top-secret-mgmt\n"
+        "management-server-tls-keystore-password=top-secret-keystore\n"
         "server-port=25565\n",
         encoding="utf-8",
     )
@@ -85,7 +87,11 @@ def test_archive_roundtrip_excludes_secrets_and_sanitizes_server_properties(
 
     extracted_props = (staging / "server.properties").read_text(encoding="utf-8")
     assert "top-secret-rcon" not in extracted_props
+    assert "top-secret-mgmt" not in extracted_props
+    assert "top-secret-keystore" not in extracted_props
     assert "rcon.password=\n" in extracted_props
+    assert "management-server-secret=\n" in extracted_props
+    assert "management-server-tls-keystore-password=\n" in extracted_props
     assert "motd=VoxelPod" in extracted_props
 
     inject_server_properties_rcon_password(staging, "rotated-rcon-secret")

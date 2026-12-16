@@ -31,6 +31,7 @@ from app.services.backups import BackupManager
 from app.services.modpacks import ModpackHubService
 from app.services.rcon import send_rcon_command
 from app.services.reconciler import reconcile_servers, run_event_watcher
+from app.services.resources import HostResourceMonitor
 from app.services.schedules import ScheduleManager
 from app.services.server_manager import RconSender, ServerManager
 from app.services.setup import SetupManager
@@ -44,6 +45,7 @@ def create_app(
     rcon_sender: RconSender = send_rcon_command,
     version_catalog: VersionCatalogService | None = None,
     modpack_hub: ModpackHubService | None = None,
+    host_resources: HostResourceMonitor | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application instance."""
     resolved_settings = settings or Settings()
@@ -85,6 +87,7 @@ def create_app(
 
         owns_modpack_hub = modpack_hub is None
         active_modpack_hub = modpack_hub or ModpackHubService()
+        active_host_resources = host_resources or HostResourceMonitor()
 
         server_manager = ServerManager(
             session_factory=session_factory,
@@ -123,6 +126,7 @@ def create_app(
         application.state.schedule_manager = schedule_manager
         application.state.version_catalog = active_catalog
         application.state.modpack_hub = active_modpack_hub
+        application.state.host_resources = active_host_resources
 
         await reconcile_servers(
             session_factory,
@@ -183,6 +187,10 @@ def create_app(
             request.url.path.startswith("/api/auth/")
             or request.url.path.startswith("/api/setup")
             or request.url.path.startswith("/api/settings/")
+            or (
+                request.url.path.startswith("/api/servers/")
+                and request.url.path.endswith("/config")
+            )
         ):
             response.headers["Cache-Control"] = "no-store"
         return response

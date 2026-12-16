@@ -3,13 +3,15 @@ import { ApiError } from "../api/client";
 import { getModpackDetail } from "../api/modpacks";
 import { updateServer } from "../api/servers";
 import type { ModpackDetailResponse } from "../types/modpack";
-import type { Server, ServerType } from "../types/server";
+import type { HostMemorySummary, Server, ServerType } from "../types/server";
 import { formatServerType, JAVA_IMAGE_OPTIONS } from "../utils/format";
+import { RamOvercommitNotice } from "./RamOvercommitNotice";
 import { VersionCombobox } from "./VersionCombobox";
 
 interface EditServerModalProps {
   open: boolean;
   server: Server;
+  hostMemory?: HostMemorySummary | null;
   onClose: () => void;
   onUpdated: (server: Server) => void;
 }
@@ -19,6 +21,7 @@ const SERVER_TYPES: ServerType[] = ["VANILLA", "PAPER", "FORGE", "NEOFORGE", "FA
 export function EditServerModal({
   open,
   server,
+  hostMemory,
   onClose,
   onUpdated,
 }: EditServerModalProps) {
@@ -29,6 +32,7 @@ export function EditServerModal({
   const [mcType, setMcType] = useState<ServerType>(server.mc_type as ServerType);
   const [mcVersion, setMcVersion] = useState(server.mc_version);
   const [memoryMb, setMemoryMb] = useState(server.memory_mb);
+  const [useAikarFlags, setUseAikarFlags] = useState(server.use_aikar_flags);
   const [hostPort, setHostPort] = useState(server.host_port);
   const [image, setImage] = useState(server.image);
   const [modpackVersionId, setModpackVersionId] = useState(server.modpack_version_id ?? "");
@@ -50,6 +54,7 @@ export function EditServerModal({
       setMcType(server.mc_type as ServerType);
       setMcVersion(server.mc_version);
       setMemoryMb(server.memory_mb);
+      setUseAikarFlags(server.use_aikar_flags);
       setHostPort(server.host_port);
       setImage(server.image);
       setModpackVersionId(server.modpack_version_id ?? "");
@@ -90,11 +95,13 @@ export function EditServerModal({
   const requiresRecreate = isModpack
     ? modpackVersionId !== (server.modpack_version_id ?? "") ||
       memoryMb !== server.memory_mb ||
+      useAikarFlags !== server.use_aikar_flags ||
       hostPort !== server.host_port ||
       image.trim() !== server.image
     : mcType !== server.mc_type ||
       mcVersion.trim() !== server.mc_version ||
       memoryMb !== server.memory_mb ||
+      useAikarFlags !== server.use_aikar_flags ||
       hostPort !== server.host_port ||
       image.trim() !== server.image;
 
@@ -131,6 +138,7 @@ export function EditServerModal({
                 ? (selectedModpackVer?.version_name ?? server.modpack_version_name)
                 : null,
               memory_mb: memoryMb,
+              use_aikar_flags: useAikarFlags,
               host_port: hostPort,
               image: image.trim(),
             }
@@ -139,6 +147,7 @@ export function EditServerModal({
               mc_type: mcType,
               mc_version: mcVersion.trim(),
               memory_mb: memoryMb,
+              use_aikar_flags: useAikarFlags,
               host_port: hostPort,
               image: image.trim(),
             },
@@ -341,6 +350,32 @@ export function EditServerModal({
             )}
           </div>
         </div>
+
+        <label className="flex items-start gap-2.5 text-xs text-slate-300">
+          <input
+            type="checkbox"
+            checked={useAikarFlags}
+            onChange={(e) => setUseAikarFlags(e.target.checked)}
+            className="mt-0.5 h-4 w-4 rounded accent-emerald-500"
+          />
+          <span>
+            <span className="font-medium text-slate-200">
+              Enable Aikar&apos;s JVM Flags (G1GC optimization)
+            </span>
+            <span className="block text-slate-400">
+              Recommended for servers with 4 GB RAM or more.
+            </span>
+          </span>
+        </label>
+
+        <RamOvercommitNotice
+          hostMemory={hostMemory}
+          additionalMemoryMb={
+            server.runtime_state === "running" || server.runtime_state === "starting"
+              ? memoryMb - server.memory_mb
+              : 0
+          }
+        />
 
         <details className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
           <summary className="cursor-pointer text-xs font-medium text-slate-300">

@@ -18,6 +18,7 @@ from typing import Any, BinaryIO
 import zstandard as zstd
 
 from app.security.paths import PathSecurityError, resolve_within_root, safe_remove_tree
+from app.services.server_properties import is_secret_property_key
 
 HARD_EXCLUDED_FILENAMES: frozenset[str] = frozenset(
     {
@@ -31,6 +32,7 @@ MAX_EXCLUDE_PATTERNS = 50
 MAX_EXCLUDE_LENGTH = 200
 _COPY_CHUNK_SIZE = 65536
 _RCON_PASSWORD_LINE_RE = re.compile(r"^([ \t]*rcon\.password[ \t]*[=:])([^\r\n]*)(\r?\n?)$")
+_SECRET_PROPERTY_LINE_RE = re.compile(r"^([ \t]*([A-Za-z0-9._-]+)[ \t]*[=:])([^\r\n]*)(\r?\n?)$")
 
 
 class ArchiveError(RuntimeError):
@@ -129,14 +131,14 @@ def _matches_user_exclude(rel_posix: str, filename: str, patterns: list[str]) ->
 
 
 def sanitize_server_properties_bytes(raw: bytes) -> bytes:
-    """Blank out rcon.password in server.properties bytes without touching other lines."""
+    """Blank out rcon.password and other secret/password keys in server.properties bytes."""
     text = raw.decode("utf-8", errors="surrogateescape")
     lines = text.splitlines(keepends=True)
     updated: list[str] = []
     for line in lines:
-        match = _RCON_PASSWORD_LINE_RE.match(line)
-        if match:
-            updated.append(f"{match.group(1)}{match.group(3)}")
+        match = _SECRET_PROPERTY_LINE_RE.match(line)
+        if match and is_secret_property_key(match.group(2)):
+            updated.append(f"{match.group(1)}{match.group(4)}")
         else:
             updated.append(line)
     return "".join(updated).encode("utf-8", errors="surrogateescape")

@@ -11,6 +11,8 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from app.providers.base import ProviderError, validate_allowed_image
 
 ServerType = Literal["VANILLA", "PAPER", "FORGE", "NEOFORGE", "FABRIC"]
+GamemodeType = Literal["survival", "creative", "adventure", "spectator"]
+DifficultyType = Literal["peaceful", "easy", "normal", "hard"]
 SortField = Literal["created_at", "name", "host_port", "runtime_state", "memory_mb"]
 SortOrder = Literal["asc", "desc"]
 
@@ -32,6 +34,35 @@ def _validate_image(value: str) -> str:
         raise ValueError(str(exc)) from exc
 
 
+def _clean_single_line_text(value: str, field_name: str) -> str:
+    if any(ch in value for ch in ("\r", "\n", "\x00")):
+        raise ValueError(f"{field_name} must not contain line breaks or control characters.")
+    return value.strip()
+
+
+class InitialGameSettings(BaseModel):
+    """Optional Step-2 initial server.properties settings for newly created servers."""
+
+    max_players: int = Field(default=20, ge=1, le=10000)
+    gamemode: GamemodeType = "survival"
+    difficulty: DifficultyType = "easy"
+    pvp: bool = True
+    motd: str = Field(default="A Minecraft Server", max_length=256)
+    level_seed: str = Field(default="", max_length=128)
+    view_distance: int = Field(default=10, ge=3, le=32)
+
+    @field_validator("motd")
+    @classmethod
+    def _clean_motd(cls, value: str) -> str:
+        cleaned = _clean_single_line_text(value, "motd")
+        return cleaned or "A Minecraft Server"
+
+    @field_validator("level_seed")
+    @classmethod
+    def _clean_seed(cls, value: str) -> str:
+        return _clean_single_line_text(value, "level_seed")
+
+
 class ServerCreateRequest(BaseModel):
     """Request payload for creating a new Minecraft server."""
 
@@ -39,10 +70,12 @@ class ServerCreateRequest(BaseModel):
     mc_type: ServerType = "VANILLA"
     mc_version: str = Field(default="LATEST", min_length=1, max_length=32)
     memory_mb: int = Field(default=2048, ge=512, le=65536)
+    use_aikar_flags: bool = False
     host_port: int | None = Field(default=None, ge=1024, le=65535)
     image: str = Field(default="itzg/minecraft-server:latest", min_length=1, max_length=128)
     accept_eula: Literal[True]
     auto_start: bool = False
+    game_settings: InitialGameSettings | None = None
 
     @field_validator("name")
     @classmethod
@@ -70,6 +103,7 @@ class ServerUpdateRequest(BaseModel):
     mc_type: ServerType | None = None
     mc_version: str | None = Field(default=None, min_length=1, max_length=32)
     memory_mb: int | None = Field(default=None, ge=512, le=65536)
+    use_aikar_flags: bool | None = None
     host_port: int | None = Field(default=None, ge=1024, le=65535)
     image: str | None = Field(default=None, min_length=1, max_length=128)
     modpack_version_id: str | None = Field(default=None, max_length=128)
@@ -114,6 +148,7 @@ class ServerUpdateRequest(BaseModel):
             "mc_type",
             "mc_version",
             "memory_mb",
+            "use_aikar_flags",
             "host_port",
             "image",
             "modpack_version_id",
@@ -139,6 +174,7 @@ class ServerOut(BaseModel):
     modpack_version_name: str | None = None
     image: str
     memory_mb: int
+    use_aikar_flags: bool = False
     host_port: int
     container_id: str | None
     runtime_state: str
@@ -165,6 +201,69 @@ class ServerListResponse(BaseModel):
     counts_by_state: dict[str, int]
 
 
+class HostMemorySummary(BaseModel):
+    """Host RAM capacity and server allocation summary for overcommit warnings."""
+
+    host_total_memory_mb: int | None
+    allocated_running_memory_mb: int
+    allocated_total_memory_mb: int
+    warning_threshold_percent: int
+    confirm_threshold_percent: int
+    running_allocated_percent: float | None
+    overcommit_warning: bool
+
+
+class HostResourcesResponse(BaseModel):
+    """Live host-wide CPU and RAM utilization plus Minecraft memory allocation."""
+
+    available: bool
+    cpu_percent: float
+    cpu_cores: int
+    memory_total_mb: int | None
+    memory_used_mb: int | None
+    memory_available_mb: int | None
+    memory_percent: float
+    allocated_running_memory_mb: int
+    allocated_total_memory_mb: int
+    warning_threshold_percent: int
+    confirm_threshold_percent: int
+    running_allocated_percent: float | None
+    overcommit_warning: bool
+    recorded_at: datetime
+
+
+class ServerStatsResponse(BaseModel):
+    """Per-server live CPU and memory usage from Docker container stats."""
+
+    available: bool
+    runtime_state: str
+    cpu_percent: float = 0.0
+    memory_usage_bytes: int = 0
+    memory_limit_bytes: int = 0
+    memory_percent: float = 0.0
+    configured_memory_mb: int
+    online_cpus: int = 1
+    recorded_at: datetime | None = None
+
+
+class ServerConfigResponse(BaseModel):
+    """Sanitized server.properties representation without secret keys."""
+
+    exists: bool
+    properties: dict[str, str]
+    locked_keys: list[str]
+    locked_values: dict[str, str]
+    hidden_keys: list[str]
+    restart_required: bool = False
+
+
+class ServerConfigUpdateRequest(BaseModel):
+    """Validated update payload for server.properties."""
+
+    properties: dict[str, str]
+    remove_keys: list[str] = Field(default_factory=list)
+
+
 class ServerMetaResponse(BaseModel):
     """Server creation defaults and port allocation metadata."""
 
@@ -173,6 +272,7 @@ class ServerMetaResponse(BaseModel):
     supported_types: list[str]
     default_image: str
     mc_bind_address: str
+    host_memory: HostMemorySummary
 
 
 class VersionCatalogResponse(BaseModel):

@@ -80,6 +80,10 @@ class Settings(BaseSettings):
     backup_rcon_ready_poll_seconds: float = Field(default=2.0, ge=0.01, le=30.0)
     enable_backup_scheduler: bool = True
 
+    # Stage 4a: Resource stats & RAM overcommit thresholds
+    ram_warning_threshold_percent: int = Field(default=80, ge=50, le=100)
+    ram_confirm_threshold_percent: int = Field(default=95, ge=50, le=100)
+
     @field_validator("host_data_dir")
     @classmethod
     def _validate_host_data_dir(cls, value: str) -> str:
@@ -136,6 +140,10 @@ class Settings(BaseSettings):
     def _validate_session_lifetimes(self) -> Settings:
         if self.session_absolute_days < self.session_sliding_days:
             raise ValueError("session_absolute_days must be >= session_sliding_days.")
+        if self.ram_confirm_threshold_percent < self.ram_warning_threshold_percent:
+            raise ValueError(
+                "ram_confirm_threshold_percent must be >= ram_warning_threshold_percent."
+            )
         return self
 
     @field_validator("port_range")
