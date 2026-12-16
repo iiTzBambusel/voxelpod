@@ -27,10 +27,14 @@ from app.providers.base import SUPPORTED_MC_TYPES, ProviderError, ServerProvider
 from app.schemas.server import (
     CommandRequest,
     CommandResponse,
+    HostResourcesResponse,
+    ServerConfigResponse,
+    ServerConfigUpdateRequest,
     ServerCreateRequest,
     ServerListResponse,
     ServerMetaResponse,
     ServerOut,
+    ServerStatsResponse,
     ServerType,
     ServerUpdateRequest,
     SortField,
@@ -46,12 +50,14 @@ from app.security.dependencies import (
 from app.security.paths import PathSecurityError, validate_server_id
 from app.services.auth import validate_and_touch_session
 from app.services.ports import PortConflictError, find_next_available_port, get_occupied_ports
+from app.services.resources import HostResourceMonitor, compute_host_memory_summary
 from app.services.server_manager import (
     ServerConflictError,
     ServerManager,
     ServerNotFoundError,
     ServerOperationError,
 )
+from app.services.server_properties import ConfigValidationError, ManagedPropertyError
 from app.services.versions import VersionCatalogService, extract_mc_version_from_log
 
 router = APIRouter(prefix="/api/servers", tags=["servers"])
@@ -80,9 +86,21 @@ async def get_server_meta(
     settings: Settings = request.app.state.settings
     provider: ServerProvider = request.app.state.provider
     session_factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
+    manager = _get_manager(request)
+    host_resources: HostResourceMonitor = request.app.state.host_resources
 
     async with session_factory() as db:
         occupied = await get_occupied_ports(db, provider)
+
+    running_mb, total_mb = await manager.get_allocated_memory_totals()
+    host_total_mb = host_resources.get_host_memory_mb()
+    host_memory = compute_host_memory_summary(
+        host_total_memory_mb=host_total_mb,
+        allocated_running_memory_mb=running_mb,
+        allocated_total_memory_mb=total_mb,
+        warning_threshold_percent=settings.ram_warning_threshold_percent,
+        confirm_threshold_percent=settings.ram_confirm_threshold_percent,
+    )
 
     start, end = settings.port_range_bounds
     next_port = find_next_available_port(occupied, start, end)
@@ -92,6 +110,44 @@ async def get_server_meta(
         supported_types=list(SUPPORTED_MC_TYPES),
         default_image=settings.default_mc_image,
         mc_bind_address=settings.mc_bind_address,
+        host_memory=host_memory,
+    )
+
+
+@router.get("/resources", response_model=HostResourcesResponse)
+async def get_host_resources(
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_auth)],
+) -> HostResourcesResponse:
+    """Return live host-wide CPU/RAM utilization and Minecraft memory allocation."""
+    settings: Settings = request.app.state.settings
+    manager = _get_manager(request)
+    host_resources: HostResourceMonitor = request.app.state.host_resources
+
+    snapshot = await host_resources.sample()
+    running_mb, total_mb = await manager.get_allocated_memory_totals()
+    summary = compute_host_memory_summary(
+        host_total_memory_mb=snapshot.memory_total_mb,
+        allocated_running_memory_mb=running_mb,
+        allocated_total_memory_mb=total_mb,
+        warning_threshold_percent=settings.ram_warning_threshold_percent,
+        confirm_threshold_percent=settings.ram_confirm_threshold_percent,
+    )
+    return HostResourcesResponse(
+        available=snapshot.available,
+        cpu_percent=snapshot.cpu_percent,
+        cpu_cores=snapshot.cpu_cores,
+        memory_total_mb=snapshot.memory_total_mb,
+        memory_used_mb=snapshot.memory_used_mb,
+        memory_available_mb=snapshot.memory_available_mb,
+        memory_percent=snapshot.memory_percent,
+        allocated_running_memory_mb=summary.allocated_running_memory_mb,
+        allocated_total_memory_mb=summary.allocated_total_memory_mb,
+        warning_threshold_percent=summary.warning_threshold_percent,
+        confirm_threshold_percent=summary.confirm_threshold_percent,
+        running_allocated_percent=summary.running_allocated_percent,
+        overcommit_warning=summary.overcommit_warning,
+        recorded_at=snapshot.recorded_at,
     )
 
 
@@ -293,6 +349,63 @@ async def send_command(
     except ServerOperationError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     return CommandResponse(command=payload.command, output=output, executed_at=executed_at)
+
+
+@router.get("/{server_id}/stats", response_model=ServerStatsResponse)
+async def get_server_stats(
+    server_id: str,
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_auth)],
+) -> ServerStatsResponse:
+    """Return live CPU and RAM usage stats for a managed server container."""
+    clean_id = _validate_id_or_404(server_id)
+    manager = _get_manager(request)
+    try:
+        return await manager.get_server_stats(clean_id)
+    except ServerNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.get("/{server_id}/config", response_model=ServerConfigResponse)
+async def get_server_config(
+    server_id: str,
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_auth)],
+) -> ServerConfigResponse:
+    """Return sanitized server.properties for a server."""
+    clean_id = _validate_id_or_404(server_id)
+    manager = _get_manager(request)
+    try:
+        return await manager.get_server_config(clean_id)
+    except ServerNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except (ConfigValidationError, PathSecurityError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.put("/{server_id}/config", response_model=ServerConfigResponse)
+async def update_server_config(
+    server_id: str,
+    payload: ServerConfigUpdateRequest,
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_csrf)],
+) -> ServerConfigResponse:
+    """Validate and update server.properties while protecting VoxelPod-managed keys."""
+    clean_id = _validate_id_or_404(server_id)
+    manager = _get_manager(request)
+    try:
+        return await manager.update_server_config(clean_id, payload)
+    except ServerNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ServerConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except (ManagedPropertyError, ConfigValidationError, PathSecurityError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except ServerOperationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(exc),
+        ) from exc
 
 
 @router.websocket("/{server_id}/console/ws")

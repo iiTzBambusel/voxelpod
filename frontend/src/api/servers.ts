@@ -1,11 +1,15 @@
 import { apiRequest } from "./client";
 import type {
   CommandResponse,
+  HostResourcesResponse,
   ListServersParams,
   Server,
+  ServerConfigResponse,
+  ServerConfigUpdatePayload,
   ServerCreatePayload,
   ServerListResponse,
   ServerMetaResponse,
+  ServerStatsResponse,
   ServerType,
   ServerUpdatePayload,
   VersionCatalogResponse,
@@ -13,6 +17,28 @@ import type {
 
 export function fetchServerMeta(): Promise<ServerMetaResponse> {
   return apiRequest<ServerMetaResponse>("/api/servers/meta");
+}
+
+export function fetchHostResources(): Promise<HostResourcesResponse> {
+  return apiRequest<HostResourcesResponse>("/api/servers/resources");
+}
+
+export function fetchServerStats(serverId: string): Promise<ServerStatsResponse> {
+  return apiRequest<ServerStatsResponse>(`/api/servers/${encodeURIComponent(serverId)}/stats`);
+}
+
+export function fetchServerConfig(serverId: string): Promise<ServerConfigResponse> {
+  return apiRequest<ServerConfigResponse>(`/api/servers/${encodeURIComponent(serverId)}/config`);
+}
+
+export function updateServerConfig(
+  serverId: string,
+  payload: ServerConfigUpdatePayload,
+): Promise<ServerConfigResponse> {
+  return apiRequest<ServerConfigResponse>(`/api/servers/${encodeURIComponent(serverId)}/config`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
 }
 
 export function fetchServerVersions(mcType: ServerType): Promise<VersionCatalogResponse> {

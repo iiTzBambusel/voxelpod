@@ -1,9 +1,15 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "../api/client";
 import { createServer } from "../api/servers";
-import type { Server, ServerMetaResponse, ServerType } from "../types/server";
+import type { InitialGameSettings, Server, ServerMetaResponse, ServerType } from "../types/server";
 import { formatServerType, JAVA_IMAGE_OPTIONS } from "../utils/format";
+import {
+  DEFAULT_GAME_SETTINGS,
+  validateGameSettings,
+} from "../utils/gameSettings";
+import { GameSettingsFields } from "./GameSettingsFields";
 import { ModpackCreateFlow } from "./ModpackCreateFlow";
+import { RamOvercommitNotice } from "./RamOvercommitNotice";
 import { VersionCombobox } from "./VersionCombobox";
 
 interface CreateServerModalProps {
@@ -28,15 +34,20 @@ export function CreateServerModal({
   const titleId = useId();
 
   const [modeTab, setModeTab] = useState<"base" | "modpacks">("base");
+  const [step, setStep] = useState<1 | 2>(1);
   const [name, setName] = useState("");
   const [mcType, setMcType] = useState<ServerType>("VANILLA");
   const [mcVersion, setMcVersion] = useState("LATEST");
   const [memoryMb, setMemoryMb] = useState(2048);
+  const [useAikarFlags, setUseAikarFlags] = useState(false);
   const [portMode, setPortMode] = useState<"auto" | "manual">("auto");
   const [manualPort, setManualPort] = useState("25565");
   const [image, setImage] = useState("itzg/minecraft-server:latest");
   const [autoStart, setAutoStart] = useState(true);
   const [acceptEula, setAcceptEula] = useState(false);
+  const [gameSettings, setGameSettings] = useState<InitialGameSettings>({
+    ...DEFAULT_GAME_SETTINGS,
+  });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -48,15 +59,18 @@ export function CreateServerModal({
     }
     if (open && !dialog.open) {
       setModeTab("base");
+      setStep(1);
       setName("");
       setMcType("VANILLA");
       setMcVersion("LATEST");
       setMemoryMb(2048);
+      setUseAikarFlags(false);
       setPortMode("auto");
       setManualPort(String(meta?.next_available_port ?? 25565));
       setImage(meta?.default_image ?? "itzg/minecraft-server:latest");
       setAutoStart(true);
       setAcceptEula(false);
+      setGameSettings({ ...DEFAULT_GAME_SETTINGS });
       setError(null);
       setFieldErrors({});
       dialog.showModal();
@@ -65,9 +79,7 @@ export function CreateServerModal({
     }
   }, [open, meta]);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
+  function validateStep1(): { errors: Record<string, string>; parsedPort: number | null } {
     const errors: Record<string, string> = {};
     if (!name.trim()) {
       errors.name = "Please enter a server name.";
@@ -87,6 +99,24 @@ export function CreateServerModal({
     if (!acceptEula) {
       errors.acceptEula = "You must accept the Minecraft EULA to continue.";
     }
+    return { errors, parsedPort };
+  }
+
+  function handleNextStep() {
+    const { errors } = validateStep1();
+    setFieldErrors(errors);
+    if (Object.keys(errors).length === 0) {
+      setStep(2);
+    }
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const { errors, parsedPort } = validateStep1();
+    if (step === 2) {
+      Object.assign(errors, validateGameSettings(gameSettings));
+    }
 
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) {
@@ -101,10 +131,12 @@ export function CreateServerModal({
         mc_type: mcType,
         mc_version: mcVersion.trim() || "LATEST",
         memory_mb: memoryMb,
+        use_aikar_flags: useAikarFlags,
         host_port: parsedPort,
         image: image.trim() || "itzg/minecraft-server:latest",
         accept_eula: true,
         auto_start: autoStart,
+        game_settings: step === 2 ? gameSettings : undefined,
       });
       onCreated(server);
       onClose();
@@ -197,6 +229,16 @@ export function CreateServerModal({
           )}
 
           <form noValidate onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4">
+            {step === 2 ? (
+              <GameSettingsFields
+                value={gameSettings}
+                onChange={setGameSettings}
+                fieldErrors={fieldErrors}
+                onClearError={(field) => setFieldErrors((prev) => ({ ...prev, [field]: "" }))}
+                idPrefix="create-gs"
+              />
+            ) : (
+              <>
             <div>
               <label htmlFor="create-name" className="block text-sm font-medium text-slate-200">
                 Server Name
@@ -301,7 +343,26 @@ export function CreateServerModal({
               {fieldErrors.memoryMb && (
                 <p className="mt-1 text-xs text-rose-400">{fieldErrors.memoryMb}</p>
               )}
+
+              <label className="mt-2.5 flex items-start gap-2.5 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={useAikarFlags}
+                  onChange={(e) => setUseAikarFlags(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded accent-emerald-500"
+                />
+                <span>
+                  <span className="font-medium text-slate-200">
+                    Enable Aikar&apos;s JVM Flags (G1GC optimization)
+                  </span>
+                  <span className="block text-slate-400">
+                    Recommended for servers with 4 GB RAM or more.
+                  </span>
+                </span>
+              </label>
             </div>
+
+            <RamOvercommitNotice hostMemory={meta?.host_memory} additionalMemoryMb={memoryMb} />
 
             <div>
               <span className="block text-sm font-medium text-slate-200">Game Port</span>
@@ -425,22 +486,54 @@ export function CreateServerModal({
                 <p className="mt-1 text-xs text-rose-400">{fieldErrors.acceptEula}</p>
               )}
             </div>
+              </>
+            )}
 
-            <div className="flex flex-col-reverse gap-2 border-t border-slate-800 pt-4 sm:flex-row sm:justify-end">
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={submitting}
-                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-              >
-                {submitting ? "Creating..." : "Create Server"}
-              </button>
+            <div className="flex flex-col-reverse gap-2 border-t border-slate-800 pt-4 sm:flex-row sm:justify-between">
+              {step === 2 ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setStep(1)}
+                    className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
+                  >
+                    &larr; Back
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                  >
+                    {submitting ? "Creating..." : "Create Server"}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
+                  >
+                    Cancel
+                  </button>
+                  <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                    <button
+                      type="button"
+                      onClick={handleNextStep}
+                      className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
+                    >
+                      Next: Game Settings &rarr;
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                    >
+                      {submitting ? "Creating..." : "Create Server"}
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           </form>
         </div>

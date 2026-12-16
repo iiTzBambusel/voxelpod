@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 from app.providers.base import ModpackPlatform, ProviderError, validate_allowed_image
+from app.schemas.server import InitialGameSettings
 
 ModpackSort = Literal["downloads", "updated", "relevance"]
 
@@ -110,10 +111,12 @@ class ModpackDeployRequest(BaseModel):
     mc_version: str | None = Field(default=None, max_length=32)
     server_name: str = Field(min_length=1, max_length=100)
     memory_mb: int = Field(default=4096, ge=512, le=65536)
+    use_aikar_flags: bool = False
     host_port: int | None = Field(default=None, ge=1024, le=65535)
     image: str = Field(default="itzg/minecraft-server:latest", min_length=1, max_length=128)
     accept_eula: Literal[True]
     auto_start: bool = True
+    game_settings: InitialGameSettings | None = None
 
     @field_validator("project_id", "modpack_name", "server_name")
     @classmethod

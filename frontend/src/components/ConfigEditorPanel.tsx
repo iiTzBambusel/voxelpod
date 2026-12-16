@@ -1,0 +1,586 @@
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { ApiError } from "../api/client";
+import { fetchServerConfig, restartServer, updateServerConfig } from "../api/servers";
+import type { RuntimeState, ServerConfigResponse } from "../types/server";
+
+interface ConfigEditorPanelProps {
+  serverId: string;
+  runtimeState: RuntimeState;
+  onServerRestarted?: () => void;
+}
+
+interface CuratedFieldDef {
+  key: string;
+  label: string;
+  type: "text" | "number" | "boolean" | "select";
+  defaultValue: string;
+  min?: number;
+  max?: number;
+  options?: Array<{ value: string; label: string }>;
+  section: "Gameplay" | "World & Performance" | "Access & Security";
+}
+
+const CURATED_FIELDS: CuratedFieldDef[] = [
+  {
+    key: "gamemode",
+    label: "Gamemode",
+    type: "select",
+    defaultValue: "survival",
+    options: [
+      { value: "survival", label: "Survival" },
+      { value: "creative", label: "Creative" },
+      { value: "adventure", label: "Adventure" },
+      { value: "spectator", label: "Spectator" },
+    ],
+    section: "Gameplay",
+  },
+  {
+    key: "difficulty",
+    label: "Difficulty",
+    type: "select",
+    defaultValue: "easy",
+    options: [
+      { value: "peaceful", label: "Peaceful" },
+      { value: "easy", label: "Easy" },
+      { value: "normal", label: "Normal" },
+      { value: "hard", label: "Hard" },
+    ],
+    section: "Gameplay",
+  },
+  {
+    key: "max-players",
+    label: "Max Players",
+    type: "number",
+    defaultValue: "20",
+    min: 1,
+    max: 10000,
+    section: "Gameplay",
+  },
+  { key: "pvp", label: "Enable PvP", type: "boolean", defaultValue: "true", section: "Gameplay" },
+  {
+    key: "hardcore",
+    label: "Hardcore Mode",
+    type: "boolean",
+    defaultValue: "false",
+    section: "Gameplay",
+  },
+  {
+    key: "force-gamemode",
+    label: "Force Gamemode on Join",
+    type: "boolean",
+    defaultValue: "false",
+    section: "Gameplay",
+  },
+  {
+    key: "motd",
+    label: "MOTD",
+    type: "text",
+    defaultValue: "A Minecraft Server",
+    section: "Gameplay",
+  },
+  {
+    key: "level-name",
+    label: "World Name",
+    type: "text",
+    defaultValue: "world",
+    section: "World & Performance",
+  },
+  {
+    key: "level-seed",
+    label: "World Seed",
+    type: "text",
+    defaultValue: "",
+    section: "World & Performance",
+  },
+  {
+    key: "view-distance",
+    label: "View Distance",
+    type: "number",
+    defaultValue: "10",
+    min: 3,
+    max: 32,
+    section: "World & Performance",
+  },
+  {
+    key: "simulation-distance",
+    label: "Simulation Distance",
+    type: "number",
+    defaultValue: "10",
+    min: 3,
+    max: 32,
+    section: "World & Performance",
+  },
+  {
+    key: "spawn-protection",
+    label: "Spawn Protection Radius",
+    type: "number",
+    defaultValue: "16",
+    min: 0,
+    max: 1000,
+    section: "World & Performance",
+  },
+  {
+    key: "allow-nether",
+    label: "Allow Nether",
+    type: "boolean",
+    defaultValue: "true",
+    section: "World & Performance",
+  },
+  {
+    key: "spawn-monsters",
+    label: "Spawn Monsters",
+    type: "boolean",
+    defaultValue: "true",
+    section: "World & Performance",
+  },
+  {
+    key: "spawn-animals",
+    label: "Spawn Animals",
+    type: "boolean",
+    defaultValue: "true",
+    section: "World & Performance",
+  },
+  {
+    key: "spawn-npcs",
+    label: "Spawn Villagers / NPCs",
+    type: "boolean",
+    defaultValue: "true",
+    section: "World & Performance",
+  },
+  {
+    key: "online-mode",
+    label: "Online Mode (Mojang Auth)",
+    type: "boolean",
+    defaultValue: "true",
+    section: "Access & Security",
+  },
+  {
+    key: "white-list",
+    label: "Enable Whitelist",
+    type: "boolean",
+    defaultValue: "false",
+    section: "Access & Security",
+  },
+  {
+    key: "enforce-whitelist",
+    label: "Enforce Whitelist",
+    type: "boolean",
+    defaultValue: "false",
+    section: "Access & Security",
+  },
+  {
+    key: "allow-flight",
+    label: "Allow Flight",
+    type: "boolean",
+    defaultValue: "false",
+    section: "Access & Security",
+  },
+  {
+    key: "enable-command-block",
+    label: "Enable Command Blocks",
+    type: "boolean",
+    defaultValue: "false",
+    section: "Access & Security",
+  },
+];
+
+const CURATED_KEYS = new Set(CURATED_FIELDS.map((f) => f.key));
+const SECTIONS: Array<CuratedFieldDef["section"]> = [
+  "Gameplay",
+  "World & Performance",
+  "Access & Security",
+];
+const KEY_RE = /^[A-Za-z0-9._-]{1,128}$/;
+
+export function ConfigEditorPanel({
+  serverId,
+  runtimeState,
+  onServerRestarted,
+}: ConfigEditorPanelProps) {
+  const [config, setConfig] = useState<ServerConfigResponse | null>(null);
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [restartRequired, setRestartRequired] = useState(false);
+
+  const [otherFilter, setOtherFilter] = useState("");
+  const [newKey, setNewKey] = useState("");
+  const [newVal, setNewVal] = useState("");
+  const [newPropError, setNewPropError] = useState<string | null>(null);
+
+  const loadConfig = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetchServerConfig(serverId);
+      setConfig(res);
+      setDraft({ ...res.properties });
+      setFieldErrors({});
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to load server.properties.");
+    } finally {
+      setLoading(false);
+    }
+  }, [serverId]);
+
+  useEffect(() => {
+    void loadConfig();
+  }, [loadConfig]);
+
+  const hasChanges = useMemo(() => {
+    if (!config) {
+      return false;
+    }
+    const origKeys = Object.keys(config.properties);
+    const draftKeys = Object.keys(draft);
+    if (origKeys.length !== draftKeys.length) {
+      return true;
+    }
+    return draftKeys.some((k) => config.properties[k] !== draft[k]);
+  }, [config, draft]);
+
+  const otherKeys = useMemo(() => {
+    const filter = otherFilter.trim().toLowerCase();
+    return Object.keys(draft)
+      .filter((k) => !CURATED_KEYS.has(k.toLowerCase()))
+      .filter((k) => !filter || k.toLowerCase().includes(filter))
+      .sort();
+  }, [draft, otherFilter]);
+
+  function setValue(key: string, value: string) {
+    setDraft((prev) => ({ ...prev, [key]: value }));
+    setFieldErrors((prev) => ({ ...prev, [key]: "" }));
+    setSaveSuccess(false);
+  }
+
+  function handleAddCustomProperty() {
+    const cleanKey = newKey.trim();
+    if (!KEY_RE.test(cleanKey)) {
+      setNewPropError("Key must match A-Z, a-z, 0-9, '.', '_' or '-'.");
+      return;
+    }
+    const lowered = cleanKey.toLowerCase();
+    const managed = new Set([...(config?.locked_keys ?? []), ...(config?.hidden_keys ?? [])]);
+    const isSecretKey =
+      managed.has(lowered) ||
+      lowered === "management-server-secret" ||
+      lowered === "management-server-tls-keystore-password" ||
+      lowered.endsWith(".password") ||
+      lowered.endsWith("-password") ||
+      lowered.endsWith(".secret") ||
+      lowered.endsWith("-secret");
+    if (isSecretKey) {
+      setNewPropError(`'${cleanKey}' is a protected or secret property and cannot be edited.`);
+      return;
+    }
+    if (/[\r\n\0]/.test(newVal) || newVal.length > 512) {
+      setNewPropError("Value must be a single line up to 512 characters.");
+      return;
+    }
+    setNewPropError(null);
+    setValue(cleanKey, newVal);
+    setNewKey("");
+    setNewVal("");
+  }
+
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const errors: Record<string, string> = {};
+    for (const field of CURATED_FIELDS) {
+      const raw = draft[field.key] ?? field.defaultValue;
+      if (field.type === "number") {
+        const parsed = Number.parseInt(raw, 10);
+        if (
+          !Number.isFinite(parsed) ||
+          (field.min !== undefined && parsed < field.min) ||
+          (field.max !== undefined && parsed > field.max)
+        ) {
+          errors[field.key] = `Must be between ${field.min} and ${field.max}.`;
+        }
+      } else if (/[\r\n\0]/.test(raw) || raw.length > 512) {
+        errors[field.key] = "Must be a single line up to 512 characters.";
+      }
+    }
+
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    setSaveSuccess(false);
+    try {
+      const payloadProps: Record<string, string> = { ...draft };
+      for (const field of CURATED_FIELDS) {
+        if (payloadProps[field.key] === undefined) {
+          payloadProps[field.key] = field.defaultValue;
+        }
+      }
+      const updated = await updateServerConfig(serverId, { properties: payloadProps });
+      setConfig(updated);
+      setDraft({ ...updated.properties });
+      setSaveSuccess(true);
+      setRestartRequired(updated.restart_required);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to save server.properties.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleRestartAfterSave() {
+    setRestarting(true);
+    setError(null);
+    try {
+      await restartServer(serverId);
+      setRestartRequired(false);
+      onServerRestarted?.();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to restart server.");
+    } finally {
+      setRestarting(false);
+    }
+  }
+
+  if (loading && !config) {
+    return (
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 text-center text-sm text-slate-400">
+        Loading server.properties...
+      </div>
+    );
+  }
+
+  return (
+    <form noValidate onSubmit={(e) => void handleSave(e)} className="space-y-5">
+      {error && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-sm text-rose-200"
+        >
+          {error}
+        </div>
+      )}
+
+      {!config?.exists && (
+        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-xs text-slate-300">
+          <span className="font-semibold text-white">server.properties</span> has not been created
+          yet. You can pre-configure settings below and save to generate it now, or start the
+          server once so Minecraft generates all defaults.
+        </div>
+      )}
+
+      {restartRequired && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-200"
+        >
+          <span>
+            Saved <code className="text-amber-100">server.properties</code>. Restart the server to
+            apply changes.
+          </span>
+          {(runtimeState === "running" || runtimeState === "starting") && (
+            <button
+              type="button"
+              disabled={restarting}
+              onClick={() => void handleRestartAfterSave()}
+              className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
+            >
+              {restarting ? "Restarting..." : "Restart Server"}
+            </button>
+          )}
+        </div>
+      )}
+
+      {saveSuccess && !restartRequired && (
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200">
+          Saved <code className="text-emerald-100">server.properties</code>.
+        </div>
+      )}
+
+      {SECTIONS.map((section) => (
+        <div
+          key={section}
+          className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5"
+        >
+          <h2 className="text-sm font-semibold text-white">{section}</h2>
+          <div className="mt-3.5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {CURATED_FIELDS.filter((f) => f.section === section).map((field) => {
+              const current = draft[field.key] ?? field.defaultValue;
+              if (field.type === "boolean") {
+                return (
+                  <label
+                    key={field.key}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2.5 text-sm text-slate-200"
+                  >
+                    <span>{field.label}</span>
+                    <input
+                      type="checkbox"
+                      checked={current.toLowerCase() === "true"}
+                      onChange={(e) => setValue(field.key, e.target.checked ? "true" : "false")}
+                      className="h-4 w-4 rounded accent-emerald-500"
+                    />
+                  </label>
+                );
+              }
+              return (
+                <div key={field.key}>
+                  <label
+                    htmlFor={`cfg-${field.key}`}
+                    className="block text-xs font-medium text-slate-300"
+                  >
+                    {field.label}
+                  </label>
+                  {field.type === "select" ? (
+                    <select
+                      id={`cfg-${field.key}`}
+                      value={current}
+                      onChange={(e) => setValue(field.key, e.target.value)}
+                      className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+                    >
+                      {field.options?.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      id={`cfg-${field.key}`}
+                      type={field.type}
+                      min={field.min}
+                      max={field.max}
+                      value={current}
+                      onChange={(e) => setValue(field.key, e.target.value)}
+                      className={`mt-1 block w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none ${
+                        fieldErrors[field.key]
+                          ? "border-rose-500 focus:border-rose-500"
+                          : "border-slate-700 focus:border-emerald-500"
+                      }`}
+                    />
+                  )}
+                  {fieldErrors[field.key] && (
+                    <p className="mt-1 text-xs text-rose-400">{fieldErrors[field.key]}</p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+
+      <details className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+        <summary className="cursor-pointer text-sm font-semibold text-white">
+          All Other Properties ({otherKeys.length})
+        </summary>
+        <div className="mt-4 space-y-3">
+          <input
+            type="search"
+            aria-label="Filter other properties"
+            placeholder="Filter keys..."
+            value={otherFilter}
+            onChange={(e) => setOtherFilter(e.target.value)}
+            className="block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none sm:max-w-xs"
+          />
+
+          {otherKeys.length === 0 ? (
+            <p className="text-xs text-slate-400">No additional properties found.</p>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {otherKeys.map((key) => (
+                <div key={key}>
+                  <label
+                    htmlFor={`cfg-other-${key}`}
+                    className="block font-mono text-xs text-slate-300"
+                  >
+                    {key}
+                  </label>
+                  <input
+                    id={`cfg-other-${key}`}
+                    type="text"
+                    value={draft[key] ?? ""}
+                    onChange={(e) => setValue(key, e.target.value)}
+                    className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-white focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="border-t border-slate-800 pt-3">
+            <p className="text-xs font-medium text-slate-300">Add Property</p>
+            <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+              <input
+                type="text"
+                aria-label="New property key"
+                placeholder="property-key"
+                value={newKey}
+                onChange={(e) => setNewKey(e.target.value)}
+                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none sm:w-56"
+              />
+              <input
+                type="text"
+                aria-label="New property value"
+                placeholder="value"
+                value={newVal}
+                onChange={(e) => setNewVal(e.target.value)}
+                className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={handleAddCustomProperty}
+                className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+              >
+                + Add
+              </button>
+            </div>
+            {newPropError && <p className="mt-1 text-xs text-rose-400">{newPropError}</p>}
+          </div>
+        </div>
+      </details>
+
+      <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-4 text-xs text-slate-400">
+        <p className="font-semibold text-slate-200">Managed by VoxelPod (Read-Only)</p>
+        <p className="mt-1">
+          <code className="text-slate-300">rcon.password</code> and other server secret/password keys
+          (such as <code className="text-slate-300">management-server-secret</code> and{" "}
+          <code className="text-slate-300">management-server-tls-keystore-password</code>) are
+          automatically hidden from the browser and preserved safely on disk. Internal container
+          bindings (<code className="text-slate-300">enable-rcon</code>,{" "}
+          <code className="text-slate-300">rcon.port</code>,{" "}
+          <code className="text-slate-300">server-port</code>,{" "}
+          <code className="text-slate-300">server-ip</code>) are locked to keep RCON and port
+          mapping safe.
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-end gap-2.5">
+        <button
+          type="button"
+          disabled={!hasChanges || saving}
+          onClick={() => {
+            if (config) {
+              setDraft({ ...config.properties });
+              setFieldErrors({});
+              setSaveSuccess(false);
+            }
+          }}
+          className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+        >
+          Reset
+        </button>
+        <button
+          type="submit"
+          disabled={saving}
+          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+        >
+          {saving ? "Saving..." : "Save Changes"}
+        </button>
+      </div>
+    </form>
+  );
+}

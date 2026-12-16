@@ -8,8 +8,14 @@ import type {
   ModpackSummary,
   ModpackVersion,
 } from "../types/modpack";
-import type { Server, ServerMetaResponse } from "../types/server";
+import type { InitialGameSettings, Server, ServerMetaResponse } from "../types/server";
 import { formatDownloads, JAVA_IMAGE_OPTIONS } from "../utils/format";
+import {
+  DEFAULT_GAME_SETTINGS,
+  validateGameSettings,
+} from "../utils/gameSettings";
+import { GameSettingsFields } from "./GameSettingsFields";
+import { RamOvercommitNotice } from "./RamOvercommitNotice";
 
 interface ModpackCreateFlowProps {
   meta: ServerMetaResponse | null;
@@ -55,6 +61,7 @@ export function ModpackCreateFlow({
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   const [selectedPack, setSelectedPack] = useState<ModpackSummary | null>(null);
+  const [deployStep, setDeployStep] = useState<1 | 2>(1);
   const [detail, setDetail] = useState<ModpackDetailResponse | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
@@ -62,11 +69,15 @@ export function ModpackCreateFlow({
   const [selectedVersionId, setSelectedVersionId] = useState("");
   const [serverName, setServerName] = useState("");
   const [memoryMb, setMemoryMb] = useState(4096);
+  const [useAikarFlags, setUseAikarFlags] = useState(false);
   const [portMode, setPortMode] = useState<"auto" | "manual">("auto");
   const [manualPort, setManualPort] = useState(String(meta?.next_available_port ?? 25565));
   const [image, setImage] = useState("itzg/minecraft-server:latest");
   const [acceptEula, setAcceptEula] = useState(false);
   const [autoStart, setAutoStart] = useState(true);
+  const [gameSettings, setGameSettings] = useState<InitialGameSettings>({
+    ...DEFAULT_GAME_SETTINGS,
+  });
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -191,16 +202,19 @@ export function ModpackCreateFlow({
     }
     let cancelled = false;
     setLoadingDetail(true);
+    setDeployStep(1);
     setDetail(null);
     setVersionQuery("");
     setSelectedVersionId("");
     setServerName(selectedPack.name.slice(0, 100));
     setMemoryMb(4096);
+    setUseAikarFlags(false);
     setPortMode("auto");
     setManualPort(String(meta?.next_available_port ?? 25565));
     setImage("itzg/minecraft-server:latest");
     setAcceptEula(false);
     setAutoStart(true);
+    setGameSettings({ ...DEFAULT_GAME_SETTINGS });
     setSubmitError(null);
     setFieldErrors({});
 
@@ -275,12 +289,7 @@ export function ModpackCreateFlow({
     }
   }
 
-  async function handleDeploySubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!selectedPack) {
-      return;
-    }
-
+  function validateDeployStep1(): { errors: Record<string, string>; parsedPort: number | null } {
     const errors: Record<string, string> = {};
     if (!serverName.trim()) {
       errors.serverName = "Please enter a server name.";
@@ -297,6 +306,27 @@ export function ModpackCreateFlow({
     }
     if (!acceptEula) {
       errors.acceptEula = "You must accept the Minecraft EULA to continue.";
+    }
+    return { errors, parsedPort };
+  }
+
+  function handleNextDeployStep() {
+    const { errors } = validateDeployStep1();
+    setFieldErrors(errors);
+    if (Object.keys(errors).length === 0) {
+      setDeployStep(2);
+    }
+  }
+
+  async function handleDeploySubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedPack) {
+      return;
+    }
+
+    const { errors, parsedPort } = validateDeployStep1();
+    if (deployStep === 2) {
+      Object.assign(errors, validateGameSettings(gameSettings));
     }
 
     setFieldErrors(errors);
@@ -317,10 +347,12 @@ export function ModpackCreateFlow({
         mc_version: selectedVersion?.mc_versions[0] ?? selectedPack.mc_versions[0] ?? null,
         server_name: serverName.trim(),
         memory_mb: memoryMb,
+        use_aikar_flags: useAikarFlags,
         host_port: parsedPort,
         image,
         accept_eula: true,
         auto_start: autoStart,
+        game_settings: deployStep === 2 ? gameSettings : undefined,
       });
       onCreated(created);
       onClose();
@@ -367,6 +399,16 @@ export function ModpackCreateFlow({
           </div>
         )}
 
+        {deployStep === 2 ? (
+          <GameSettingsFields
+            value={gameSettings}
+            onChange={setGameSettings}
+            fieldErrors={fieldErrors}
+            onClearError={(field) => setFieldErrors((prev) => ({ ...prev, [field]: "" }))}
+            idPrefix="mp-gs"
+          />
+        ) : (
+          <>
         <div>
           <label htmlFor="mp-server-name" className="block text-sm font-medium text-slate-200">
             Server Name
@@ -471,7 +513,26 @@ export function ModpackCreateFlow({
           {fieldErrors.memoryMb && (
             <p className="mt-1 text-xs text-rose-400">{fieldErrors.memoryMb}</p>
           )}
+
+          <label className="mt-2.5 flex items-start gap-2.5 text-xs text-slate-300">
+            <input
+              type="checkbox"
+              checked={useAikarFlags}
+              onChange={(e) => setUseAikarFlags(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded accent-emerald-500"
+            />
+            <span>
+              <span className="font-medium text-slate-200">
+                Enable Aikar&apos;s JVM Flags (G1GC optimization)
+              </span>
+              <span className="block text-slate-400">
+                Recommended for servers with 4 GB RAM or more.
+              </span>
+            </span>
+          </label>
         </div>
+
+        <RamOvercommitNotice hostMemory={meta?.host_memory} additionalMemoryMb={memoryMb} />
 
         <div>
           <span className="block text-sm font-medium text-slate-200">Game Port</span>
@@ -597,22 +658,54 @@ export function ModpackCreateFlow({
             <p className="mt-1 text-xs text-rose-400">{fieldErrors.acceptEula}</p>
           )}
         </div>
+          </>
+        )}
 
-        <div className="flex flex-col-reverse gap-2 border-t border-slate-800 pt-4 sm:flex-row sm:justify-end">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={submitting}
-            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-          >
-            {submitting ? "Deploying..." : "Deploy Modpack"}
-          </button>
+        <div className="flex flex-col-reverse gap-2 border-t border-slate-800 pt-4 sm:flex-row sm:justify-between">
+          {deployStep === 2 ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setDeployStep(1)}
+                className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
+              >
+                &larr; Back
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+              >
+                {submitting ? "Deploying..." : "Deploy Modpack"}
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
+              >
+                Cancel
+              </button>
+              <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                <button
+                  type="button"
+                  onClick={handleNextDeployStep}
+                  className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
+                >
+                  Next: Game Settings &rarr;
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                >
+                  {submitting ? "Deploying..." : "Deploy Modpack"}
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </form>
     );

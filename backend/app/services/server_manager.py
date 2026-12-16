@@ -26,16 +26,31 @@ from app.providers.base import (
     image_requires_cf_api_key,
 )
 from app.schemas.modpack import ModpackDeployRequest
-from app.schemas.server import ServerCreateRequest, ServerType, ServerUpdateRequest
+from app.schemas.server import (
+    ServerConfigResponse,
+    ServerConfigUpdateRequest,
+    ServerCreateRequest,
+    ServerStatsResponse,
+    ServerType,
+    ServerUpdateRequest,
+)
 from app.security.crypto import SecretCipher
 from app.security.paths import PathSecurityError, safe_remove_tree
 from app.services.ports import allocate_port
 from app.services.rcon import RconError, send_rcon_command
+from app.services.resources import ServerStatsCache
 from app.services.secrets import (
     CURSEFORGE_API_KEY_SECRET,
     delete_encrypted_secret,
     get_encrypted_secret,
     set_encrypted_secret,
+)
+from app.services.server_properties import (
+    HIDDEN_MANAGED_KEYS,
+    LOCKED_MANAGED_KEYS,
+    read_server_properties,
+    write_initial_game_settings,
+    write_server_properties,
 )
 from app.services.versions import VersionCatalogService
 
@@ -125,6 +140,7 @@ class ServerManager:
         self.broadcaster = broadcaster or StatusBroadcaster()
         self._rcon_sender = rcon_sender
         self._version_catalog = version_catalog
+        self._stats_cache = ServerStatsCache(ttl_seconds=2.0)
         self._tasks: set[asyncio.Task[None]] = set()
         self._on_server_deleted: Callable[[str], Awaitable[None]] | None = None
 
@@ -297,6 +313,7 @@ class ServerManager:
                     detected_mc_version=initial_detected,
                     image=payload.image,
                     memory_mb=payload.memory_mb,
+                    use_aikar_flags=payload.use_aikar_flags,
                     host_port=host_port,
                     container_id=None,
                     runtime_state="not_created",
@@ -323,6 +340,15 @@ class ServerManager:
                     if payload.host_port is None and attempt == 0:
                         continue
                     raise ServerConflictError("Host port is already allocated.") from exc
+
+        if payload.game_settings is not None:
+            await asyncio.to_thread(
+                write_initial_game_settings,
+                self._settings.data_dir,
+                server_id,
+                payload.game_settings,
+                rcon_password=rcon_password,
+            )
 
         self._track_task(self._provision_container(server_id, auto_start=payload.auto_start))
         return server
@@ -363,6 +389,7 @@ class ServerManager:
             mc_type=server.mc_type,
             mc_version=server.mc_version,
             memory_mb=server.memory_mb,
+            use_aikar_flags=server.use_aikar_flags,
             modpack=modpack,
             cf_api_key=cf_api_key,
         )
@@ -425,6 +452,7 @@ class ServerManager:
                     modpack_version_name=payload.version_name,
                     image=payload.image,
                     memory_mb=payload.memory_mb,
+                    use_aikar_flags=payload.use_aikar_flags,
                     host_port=host_port,
                     container_id=None,
                     runtime_state="not_created",
@@ -451,6 +479,15 @@ class ServerManager:
                     if payload.host_port is None and attempt == 0:
                         continue
                     raise ServerConflictError("Host port is already allocated.") from exc
+
+        if payload.game_settings is not None:
+            await asyncio.to_thread(
+                write_initial_game_settings,
+                self._settings.data_dir,
+                server_id,
+                payload.game_settings,
+                rcon_password=rcon_password,
+            )
 
         self._track_task(self._provision_container(server_id, auto_start=payload.auto_start))
         return server
@@ -567,6 +604,12 @@ class ServerManager:
                     )
             if payload.memory_mb is not None and payload.memory_mb != server.memory_mb:
                 server.memory_mb = payload.memory_mb
+                recreate_needed = True
+            if (
+                payload.use_aikar_flags is not None
+                and payload.use_aikar_flags != server.use_aikar_flags
+            ):
+                server.use_aikar_flags = payload.use_aikar_flags
                 recreate_needed = True
             if payload.image is not None and payload.image != server.image:
                 if server.modpack_platform == "curseforge" and image_requires_cf_api_key(
@@ -895,3 +938,109 @@ class ServerManager:
             raise ServerOperationError(str(exc)) from exc
 
         return output, datetime.now(UTC)
+
+    async def get_allocated_memory_totals(self) -> tuple[int, int]:
+        """Return (running_allocated_mb, total_allocated_mb) across all managed servers."""
+        async with self._session_factory() as db:
+            rows = (await db.execute(select(Server.runtime_state, Server.memory_mb))).all()
+        running_mb = 0
+        total_mb = 0
+        for state, mem_mb in rows:
+            val = int(mem_mb or 0)
+            total_mb += val
+            if state in ("running", "starting"):
+                running_mb += val
+        return running_mb, total_mb
+
+    async def get_server_stats(self, server_id: str) -> ServerStatsResponse:
+        """Return live CPU/memory stats for a running server, or available=False if stopped."""
+        async with self._session_factory() as db:
+            server = await self._require_server(db, server_id)
+            runtime_state = server.runtime_state
+            container_id = server.container_id
+            configured_memory_mb = server.memory_mb
+
+        if runtime_state not in ("running", "starting") or not container_id:
+            return ServerStatsResponse(
+                available=False,
+                runtime_state=runtime_state,
+                configured_memory_mb=configured_memory_mb,
+            )
+
+        try:
+            stats = await self._stats_cache.get_stats(server_id, container_id, self._provider)
+        except (ContainerNotFoundError, ProviderError):
+            return ServerStatsResponse(
+                available=False,
+                runtime_state=runtime_state,
+                configured_memory_mb=configured_memory_mb,
+            )
+
+        return ServerStatsResponse(
+            available=True,
+            runtime_state=runtime_state,
+            cpu_percent=stats.cpu_percent,
+            memory_usage_bytes=stats.memory_usage_bytes,
+            memory_limit_bytes=stats.memory_limit_bytes,
+            memory_percent=stats.memory_percent,
+            configured_memory_mb=configured_memory_mb,
+            online_cpus=stats.online_cpus,
+            recorded_at=stats.recorded_at,
+        )
+
+    async def get_server_config(self, server_id: str) -> ServerConfigResponse:
+        """Return sanitized server.properties for a server without secret keys."""
+        async with self._session_factory() as db:
+            await self._require_server(db, server_id)
+
+        data = await asyncio.to_thread(
+            read_server_properties,
+            self._settings.data_dir,
+            server_id,
+        )
+        return ServerConfigResponse(
+            exists=data.exists,
+            properties=data.properties,
+            locked_keys=sorted(LOCKED_MANAGED_KEYS),
+            locked_values=data.locked_values,
+            hidden_keys=sorted(HIDDEN_MANAGED_KEYS),
+            restart_required=False,
+        )
+
+    async def update_server_config(
+        self,
+        server_id: str,
+        payload: ServerConfigUpdateRequest,
+    ) -> ServerConfigResponse:
+        """Validate and atomically update server.properties while protecting managed keys."""
+        async with self._session_factory() as db:
+            server = await self._require_server(db, server_id)
+            if server.active_operation != "none":
+                raise ServerConflictError(
+                    f"Server '{server_id}' is busy with operation '{server.active_operation}'."
+                )
+            rcon_password = await get_encrypted_secret(
+                db,
+                self._cipher,
+                rcon_secret_key(server_id),
+            )
+            if not rcon_password:
+                raise ServerOperationError("Missing encrypted RCON secret.")
+            restart_required = server.runtime_state in ("running", "starting")
+
+        data = await asyncio.to_thread(
+            write_server_properties,
+            self._settings.data_dir,
+            server_id,
+            payload.properties,
+            rcon_password=rcon_password,
+            remove_keys=set(payload.remove_keys),
+        )
+        return ServerConfigResponse(
+            exists=data.exists,
+            properties=data.properties,
+            locked_keys=sorted(LOCKED_MANAGED_KEYS),
+            locked_values=data.locked_values,
+            hidden_keys=sorted(HIDDEN_MANAGED_KEYS),
+            restart_required=restart_required,
+        )

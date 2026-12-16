@@ -1,6 +1,8 @@
 export type StandardServerType = "VANILLA" | "PAPER" | "FORGE" | "NEOFORGE" | "FABRIC";
 export type ModpackServerType = "MODRINTH" | "AUTO_CURSEFORGE" | "FTBA";
 export type ServerType = StandardServerType | ModpackServerType;
+export type GamemodeType = "survival" | "creative" | "adventure" | "spectator";
+export type DifficultyType = "peaceful" | "easy" | "normal" | "hard";
 
 export type RuntimeState =
   | "not_created"
@@ -33,6 +35,7 @@ export interface Server {
   modpack_version_name: string | null;
   image: string;
   memory_mb: number;
+  use_aikar_flags: boolean;
   host_port: number;
   container_id: string | null;
   runtime_state: RuntimeState;
@@ -55,12 +58,76 @@ export interface ServerListResponse {
   counts_by_state: Record<string, number>;
 }
 
+export interface HostMemorySummary {
+  host_total_memory_mb: number | null;
+  allocated_running_memory_mb: number;
+  allocated_total_memory_mb: number;
+  warning_threshold_percent: number;
+  confirm_threshold_percent: number;
+  running_allocated_percent: number | null;
+  overcommit_warning: boolean;
+}
+
+export interface HostResourcesResponse {
+  available: boolean;
+  cpu_percent: number;
+  cpu_cores: number;
+  memory_total_mb: number | null;
+  memory_used_mb: number | null;
+  memory_available_mb: number | null;
+  memory_percent: number;
+  allocated_running_memory_mb: number;
+  allocated_total_memory_mb: number;
+  warning_threshold_percent: number;
+  confirm_threshold_percent: number;
+  running_allocated_percent: number | null;
+  overcommit_warning: boolean;
+  recorded_at: string;
+}
+
+export interface ServerStatsResponse {
+  available: boolean;
+  runtime_state: RuntimeState;
+  cpu_percent: number;
+  memory_usage_bytes: number;
+  memory_limit_bytes: number;
+  memory_percent: number;
+  configured_memory_mb: number;
+  online_cpus: number;
+  recorded_at: string | null;
+}
+
+export interface ServerConfigResponse {
+  exists: boolean;
+  properties: Record<string, string>;
+  locked_keys: string[];
+  locked_values: Record<string, string>;
+  hidden_keys: string[];
+  restart_required: boolean;
+}
+
+export interface ServerConfigUpdatePayload {
+  properties: Record<string, string>;
+  remove_keys?: string[];
+}
+
+export interface InitialGameSettings {
+  max_players: number;
+  gamemode: GamemodeType;
+  difficulty: DifficultyType;
+  pvp: boolean;
+  motd: string;
+  level_seed: string;
+  view_distance: number;
+}
+
 export interface ServerMetaResponse {
   port_range: string;
   next_available_port: number | null;
   supported_types: ServerType[];
   default_image: string;
   mc_bind_address: string;
+  host_memory?: HostMemorySummary;
 }
 
 export interface VersionCatalogResponse {
@@ -75,10 +142,12 @@ export interface ServerCreatePayload {
   mc_type: ServerType;
   mc_version: string;
   memory_mb: number;
+  use_aikar_flags?: boolean;
   host_port: number | null;
   image: string;
   accept_eula: true;
   auto_start: boolean;
+  game_settings?: InitialGameSettings;
 }
 
 export interface ServerUpdatePayload {
@@ -86,6 +155,7 @@ export interface ServerUpdatePayload {
   mc_type?: ServerType;
   mc_version?: string;
   memory_mb?: number;
+  use_aikar_flags?: boolean;
   host_port?: number;
   image?: string;
   modpack_version_id?: string | null;

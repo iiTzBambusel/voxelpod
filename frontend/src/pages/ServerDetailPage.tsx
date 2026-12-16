@@ -1,13 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError } from "../api/client";
-import { getServer, restartServer, startServer, stopServer } from "../api/servers";
+import {
+  fetchServerMeta,
+  getServer,
+  restartServer,
+  startServer,
+  stopServer,
+} from "../api/servers";
 import { BackupsPanel } from "../components/BackupsPanel";
+import { ConfigEditorPanel } from "../components/ConfigEditorPanel";
 import { ConsolePanel } from "../components/ConsolePanel";
 import { DeleteServerModal } from "../components/DeleteServerModal";
 import { EditServerModal } from "../components/EditServerModal";
+import { ResourceStatsBar } from "../components/ResourceStatsBar";
 import { SchedulesPanel } from "../components/SchedulesPanel";
 import { OperationBadge, RuntimeStateBadge } from "../components/ServerBadges";
-import type { Server } from "../types/server";
+import { StartOvercommitModal } from "../components/StartOvercommitModal";
+import type { HostMemorySummary, Server } from "../types/server";
 import { formatServerType, resolveDisplayVersion } from "../utils/format";
 
 interface ServerDetailPageProps {
@@ -23,7 +32,15 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
 
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<"console" | "backups" | "schedules">("console");
+  const [hostMemory, setHostMemory] = useState<HostMemorySummary | null>(null);
+  const [overcommitPrompt, setOvercommitPrompt] = useState<{
+    projectedMb: number;
+    hostTotalMb: number;
+    projectedPercent: number;
+  } | null>(null);
+  const [activeTab, setActiveTab] = useState<"console" | "config" | "backups" | "schedules">(
+    "console",
+  );
 
   const loadServer = useCallback(
     async (silent = false) => {
@@ -31,8 +48,14 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
         setLoading(true);
       }
       try {
-        const res = await getServer(serverId);
+        const [res, metaRes] = await Promise.all([
+          getServer(serverId),
+          fetchServerMeta().catch(() => null),
+        ]);
         setServer(res);
+        if (metaRes?.host_memory) {
+          setHostMemory(metaRes.host_memory);
+        }
         setError(null);
       } catch (err) {
         if (err instanceof ApiError) {
@@ -63,9 +86,27 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
     return () => window.clearInterval(timer);
   }, [server, loadServer]);
 
-  async function handleAction(action: "start" | "stop" | "restart") {
+  async function handleAction(action: "start" | "stop" | "restart", skipOvercommitCheck = false) {
     if (!server) {
       return;
+    }
+    if (
+      action === "start" &&
+      !skipOvercommitCheck &&
+      hostMemory?.host_total_memory_mb &&
+      hostMemory.host_total_memory_mb > 0
+    ) {
+      const projectedMb = hostMemory.allocated_running_memory_mb + server.memory_mb;
+      const projectedPct =
+        Math.round((projectedMb / hostMemory.host_total_memory_mb) * 1000) / 10;
+      if (projectedPct >= hostMemory.confirm_threshold_percent) {
+        setOvercommitPrompt({
+          projectedMb,
+          hostTotalMb: hostMemory.host_total_memory_mb,
+          projectedPercent: projectedPct,
+        });
+        return;
+      }
     }
     setBusy(true);
     setError(null);
@@ -77,6 +118,7 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
             ? await stopServer(server.id)
             : await restartServer(server.id);
       setServer(updated);
+      setOvercommitPrompt(null);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
@@ -249,13 +291,27 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
         </div>
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
           <dt className="text-xs font-medium text-slate-400">Memory Limit</dt>
-          <dd className="mt-1 text-sm font-medium text-white">{server.memory_mb} MB</dd>
+          <dd className="mt-1 flex flex-wrap items-center gap-2 text-sm font-medium text-white">
+            <span>{server.memory_mb} MB</span>
+            {server.use_aikar_flags && (
+              <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300">
+                Aikar&apos;s Flags
+              </span>
+            )}
+          </dd>
         </div>
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
           <dt className="text-xs font-medium text-slate-400">Host Port</dt>
           <dd className="mt-1 font-mono text-sm font-medium text-white">:{server.host_port}</dd>
         </div>
       </dl>
+
+      <ResourceStatsBar
+        serverId={server.id}
+        runtimeState={server.runtime_state}
+        configuredMemoryMb={server.memory_mb}
+        useAikarFlags={server.use_aikar_flags}
+      />
 
       <div
         role="tablist"
@@ -265,6 +321,7 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
         {(
           [
             { id: "console", label: "Console" },
+            { id: "config", label: "Config" },
             { id: "backups", label: "Backups" },
             { id: "schedules", label: "Schedules" },
           ] as const
@@ -314,6 +371,16 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
         </div>
       )}
 
+      {activeTab === "config" && (
+        <div role="tabpanel">
+          <ConfigEditorPanel
+            serverId={server.id}
+            runtimeState={server.runtime_state}
+            onServerRestarted={() => void loadServer(true)}
+          />
+        </div>
+      )}
+
       {activeTab === "backups" && (
         <div role="tabpanel">
           <BackupsPanel
@@ -333,6 +400,7 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
       <EditServerModal
         open={editOpen}
         server={server}
+        hostMemory={hostMemory}
         onClose={() => setEditOpen(false)}
         onUpdated={(updated) => setServer(updated)}
       />
@@ -342,6 +410,17 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
         server={server}
         onClose={() => setDeleteOpen(false)}
         onDeleted={onBack}
+      />
+
+      <StartOvercommitModal
+        open={overcommitPrompt !== null}
+        serverName={server.name}
+        projectedMb={overcommitPrompt?.projectedMb ?? 0}
+        hostTotalMb={overcommitPrompt?.hostTotalMb ?? 0}
+        projectedPercent={overcommitPrompt?.projectedPercent ?? 0}
+        busy={busy}
+        onCancel={() => setOvercommitPrompt(null)}
+        onConfirm={() => void handleAction("start", true)}
       />
     </div>
   );

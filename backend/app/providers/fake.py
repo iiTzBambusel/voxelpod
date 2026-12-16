@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 
 from app.providers.base import (
     ContainerEvent,
     ContainerNotFoundError,
+    ContainerStats,
     ContainerStatus,
     ManagedContainer,
     ProviderError,
     RconEndpoint,
     RuntimeState,
     ServerCreateSpec,
+    calculate_container_headroom_mb,
     validate_allowed_image,
 )
 
@@ -27,6 +30,7 @@ class FakeServerProvider:
         self.local_images: set[str] = set()
         self.external_ports: set[int] = set()
         self._containers: dict[str, tuple[ServerCreateSpec, RuntimeState]] = {}
+        self._stats: dict[str, ContainerStats] = {}
         self._logs: dict[str, list[str]] = {}
         self._log_subscribers: dict[str, set[asyncio.Queue[str | None]]] = {}
         self._event_subscribers: set[asyncio.Queue[ContainerEvent]] = set()
@@ -103,6 +107,24 @@ class FakeServerProvider:
             exit_code=exit_code,
         )
 
+    async def get_stats(self, container_id: str) -> ContainerStats:
+        spec, _ = self._require(container_id)
+        configured = self._stats.get(container_id)
+        if configured is not None:
+            return configured
+        limit_bytes = (
+            (spec.memory_mb + calculate_container_headroom_mb(spec.memory_mb)) * 1024 * 1024
+        )
+        usage_bytes = min(limit_bytes, 512 * 1024 * 1024)
+        return ContainerStats(
+            cpu_percent=12.5,
+            memory_usage_bytes=usage_bytes,
+            memory_limit_bytes=limit_bytes,
+            memory_percent=round((usage_bytes / limit_bytes) * 100.0, 1),
+            online_cpus=4,
+            recorded_at=datetime.now(UTC),
+        )
+
     async def get_rcon_endpoint(self, container_id: str) -> RconEndpoint:
         spec, _ = self._require(container_id)
         return RconEndpoint(host=f"voxelpod-mc-{spec.server_id}", port=25575)
@@ -176,6 +198,10 @@ class FakeServerProvider:
     def set_state(self, container_id: str, state: RuntimeState) -> None:
         spec, _ = self._require(container_id)
         self._containers[container_id] = (spec, state)
+
+    def set_stats(self, container_id: str, stats: ContainerStats) -> None:
+        self._require(container_id)
+        self._stats[container_id] = stats
 
     def append_log(self, container_id: str, line: str) -> None:
         self._logs.setdefault(container_id, []).append(line)
