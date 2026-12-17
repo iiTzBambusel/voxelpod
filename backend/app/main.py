@@ -12,6 +12,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 
 from app import __version__
+from app.api.audit import router as audit_router
 from app.api.auth import router as auth_router
 from app.api.backups import router as backups_router
 from app.api.health import router as health_router
@@ -28,6 +29,7 @@ from app.providers.docker_itzg import DockerItzgProvider
 from app.security.crypto import SecretCipher, load_master_key
 from app.security.paths import PathSecurityError, ensure_data_directories, resolve_within_root
 from app.security.rate_limit import AuthRateLimiter
+from app.services.audit import AuditService
 from app.services.backups import BackupManager
 from app.services.modpacks import ModpackHubService
 from app.services.mojang import MojangProfileService
@@ -69,6 +71,11 @@ def create_app(
         await setup_manager.initialize(session_factory)
 
         active_limiter = rate_limiter or AuthRateLimiter()
+        audit_service = AuditService(
+            session_factory=session_factory,
+            settings=resolved_settings,
+        )
+        await audit_service.prune_old_entries()
 
         active_provider: ServerProvider
         owns_provider = provider is None
@@ -116,6 +123,7 @@ def create_app(
             server_manager=server_manager,
             backup_manager=backup_manager,
             settings=resolved_settings,
+            audit_service=audit_service,
         )
         backup_manager.set_on_config_deleted(schedule_manager.remove_schedule_jobs)
         server_manager.set_on_server_deleted(schedule_manager.remove_server_jobs)
@@ -134,6 +142,7 @@ def create_app(
         application.state.cipher = cipher
         application.state.setup_manager = setup_manager
         application.state.rate_limiter = active_limiter
+        application.state.audit_service = audit_service
         application.state.server_manager = server_manager
         application.state.backup_manager = backup_manager
         application.state.schedule_manager = schedule_manager
@@ -204,6 +213,7 @@ def create_app(
             request.url.path.startswith("/api/auth/")
             or request.url.path.startswith("/api/setup")
             or request.url.path.startswith("/api/settings/")
+            or request.url.path.startswith("/api/audit")
             or (
                 request.url.path.startswith("/api/servers/")
                 and (
@@ -225,6 +235,7 @@ def create_app(
     app.include_router(schedules_router)
     app.include_router(modpacks_router)
     app.include_router(settings_router)
+    app.include_router(audit_router)
 
     static_dir = resolved_settings.static_dir
     if static_dir is not None and static_dir.is_dir():

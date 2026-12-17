@@ -20,6 +20,7 @@ from app.security.crypto import (
     load_master_key_from_file,
 )
 from app.security.paths import ensure_data_directories
+from app.services.audit import AuditService, record_audit_event_sync
 from app.services.auth import reset_user_password
 from app.services.secrets import rotate_database_secrets
 
@@ -112,6 +113,15 @@ def _cmd_rotate_key(args: argparse.Namespace) -> int:
         SecretCipher(old_key),
         SecretCipher(new_key),
     )
+    record_audit_event_sync(
+        settings.sync_database_url,
+        category="security",
+        action="cli.rotate_key",
+        outcome="success",
+        actor_type="cli",
+        summary=f"Rotated master encryption key for {rotated} secret(s)",
+        details={"rotated_secrets": rotated},
+    )
     sys.stdout.write(
         f"Rotated {rotated} encrypted secret(s). Update VOXELPOD_MASTER_KEY_FILE / "
         "VOXELPOD_MASTER_KEY and restart VoxelPod.\n"
@@ -127,6 +137,19 @@ async def _reset_password_async(settings: Settings, username: str, new_password:
         session_factory = create_session_factory(engine)
         async with session_factory() as db:
             updated = await reset_user_password(db, username=username, new_password=new_password)
+            if updated:
+                audit_service = AuditService(session_factory=session_factory, settings=settings)
+                await audit_service.record(
+                    category="auth",
+                    action="cli.reset_password",
+                    outcome="success",
+                    actor_type="cli",
+                    actor_name="voxelpod-cli",
+                    target_type="user",
+                    target_label=username,
+                    summary=f"Reset password and revoked sessions for '{username}' via CLI",
+                    db=db,
+                )
             await db.commit()
             return updated
     finally:

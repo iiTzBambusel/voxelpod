@@ -3,6 +3,7 @@ import { fetchMe, fetchSetupStatus, logout, logoutAll } from "./api/auth";
 import { fetchHealth } from "./api/health";
 import { BrandLogo } from "./components/BrandLogo";
 import { ThemeSwitcher } from "./components/ThemeSwitcher";
+import { AuditLogPage } from "./pages/AuditLogPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { LoginPage } from "./pages/LoginPage";
 import { ServerDetailPage } from "./pages/ServerDetailPage";
@@ -14,10 +15,16 @@ import type { HealthResponse } from "./types/health";
 type ViewState = "loading" | "setup" | "login" | "authenticated";
 type AppRoute =
   | { page: "dashboard" }
+  | { page: "audit"; serverId?: string }
   | { page: "settings" }
   | { page: "server"; serverId: string };
 
-function parseRoute(pathname: string): AppRoute {
+function parseRoute(pathname: string, search = ""): AppRoute {
+  if (pathname === "/audit" || pathname === "/audit/") {
+    const params = new URLSearchParams(search);
+    const serverParam = params.get("server")?.trim() || undefined;
+    return { page: "audit", serverId: serverParam };
+  }
   if (pathname === "/settings" || pathname === "/settings/") {
     return { page: "settings" };
   }
@@ -50,18 +57,22 @@ export default function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthOpen, setHealthOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
-  const [route, setRoute] = useState(() => parseRoute(window.location.pathname));
+  const [route, setRoute] = useState(() =>
+    parseRoute(window.location.pathname, window.location.search),
+  );
 
   const navigate = useCallback((path: string) => {
-    if (window.location.pathname !== path) {
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (current !== path) {
       window.history.pushState({}, "", path);
     }
-    setRoute(parseRoute(path));
+    const [pathname, query = ""] = path.split("?");
+    setRoute(parseRoute(pathname, query ? `?${query}` : ""));
   }, []);
 
   useEffect(() => {
     function handlePopState() {
-      setRoute(parseRoute(window.location.pathname));
+      setRoute(parseRoute(window.location.pathname, window.location.search));
     }
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
@@ -204,6 +215,17 @@ export default function App() {
               </button>
               <button
                 type="button"
+                onClick={() => navigate("/audit")}
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  route.page === "audit"
+                    ? "bg-vp-accent text-white"
+                    : "text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
+                }`}
+              >
+                Audit Log
+              </button>
+              <button
+                type="button"
                 onClick={() => navigate("/settings")}
                 className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
                   route.page === "settings"
@@ -277,10 +299,20 @@ export default function App() {
             onOpenServer={(id) => navigate(`/servers/${id}`)}
             onOpenSettings={() => navigate("/settings")}
           />
+        ) : route.page === "audit" ? (
+          <AuditLogPage
+            initialServerId={route.serverId}
+            onOpenServer={(id) => navigate(`/servers/${id}`)}
+            onOpenSettings={() => navigate("/settings")}
+          />
         ) : route.page === "settings" ? (
           <SettingsPage />
         ) : (
-          <ServerDetailPage serverId={route.serverId} onBack={() => navigate("/")} />
+          <ServerDetailPage
+            serverId={route.serverId}
+            onBack={() => navigate("/")}
+            onOpenAudit={(id) => navigate(`/audit?server=${encodeURIComponent(id)}`)}
+          />
         )}
       </main>
     </div>

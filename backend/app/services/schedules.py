@@ -23,6 +23,7 @@ from app.schemas.backup import (
     ServerScheduleUpdateRequest,
     _validate_schedule_fields,
 )
+from app.services.audit import AuditService, sanitize_rcon_command
 from app.services.backups import BackupManager
 from app.services.server_manager import (
     ServerConflictError,
@@ -99,11 +100,13 @@ class ScheduleManager:
         server_manager: ServerManager,
         backup_manager: BackupManager,
         settings: Settings,
+        audit_service: AuditService | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._server_manager = server_manager
         self._backup_manager = backup_manager
         self._settings = settings
+        self._audit_service = audit_service
         self._scheduler = AsyncIOScheduler(timezone=UTC)
         self._started = False
 
@@ -113,6 +116,16 @@ class ScheduleManager:
             return
         self._scheduler.start()
         self._started = True
+
+        if self._audit_service is not None:
+            self._scheduler.add_job(
+                self._audit_service.prune_old_entries,
+                trigger=CronTrigger(hour=3, minute=15, timezone=UTC),
+                id="system:audit_prune",
+                replace_existing=True,
+                coalesce=True,
+                max_instances=1,
+            )
 
         async with self._session_factory() as db:
             schedules = list(
@@ -411,6 +424,7 @@ class ScheduleManager:
                 self._remove_job(schedule_id)
                 return
             action = schedule.action
+            schedule_name = schedule.name
             server_id = schedule.server_id
             backup_config_id = schedule.backup_config_id
             custom_command = schedule.custom_command
@@ -465,6 +479,29 @@ class ScheduleManager:
             status_label = "failed"
             error_msg = str(exc)
             logger.warning("Scheduled task '%s' failed: %s", schedule_id, exc)
+
+        if self._audit_service is not None:
+            details: dict[str, object] = {
+                "action": action,
+                "status": status_label,
+            }
+            if custom_command:
+                details["command"] = sanitize_rcon_command(custom_command)
+            if error_msg:
+                details["error"] = error_msg
+            await self._audit_service.record(
+                category="schedule",
+                action="schedule.executed",
+                outcome="failure" if status_label == "failed" else "success",
+                actor_type="scheduler",
+                actor_name="scheduler",
+                server_id=server_id,
+                target_type="schedule",
+                target_id=schedule_id,
+                target_label=schedule_name,
+                summary=f"Executed schedule '{schedule_name}' ({action}: {status_label})",
+                details=details,
+            )
 
         async with self._session_factory() as db:
             schedule = await db.get(ServerSchedule, schedule_id)

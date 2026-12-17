@@ -48,6 +48,7 @@ from app.security.dependencies import (
     require_csrf,
 )
 from app.security.paths import PathSecurityError, validate_server_id
+from app.services.audit import AuditService, sanitize_rcon_command
 from app.services.auth import validate_and_touch_session
 from app.services.ports import PortConflictError, find_next_available_port, get_occupied_ports
 from app.services.resources import HostResourceMonitor, compute_host_memory_summary
@@ -65,6 +66,10 @@ router = APIRouter(prefix="/api/servers", tags=["servers"])
 
 def _get_manager(request: Request) -> ServerManager:
     return request.app.state.server_manager  # type: ignore[no-any-return]
+
+
+def _get_audit(request: Request) -> AuditService:
+    return request.app.state.audit_service  # type: ignore[no-any-return]
 
 
 def _validate_id_or_404(server_id: str) -> str:
@@ -208,6 +213,26 @@ async def create_server(
         server = await manager.create_server(payload)
     except (PortConflictError, ServerConflictError) as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    await _get_audit(request).record_from_request(
+        request,
+        category="server",
+        action="server.created",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=server.id,
+        target_type="server",
+        target_id=server.id,
+        target_label=server.name,
+        summary=f"Created server '{server.name}' ({server.mc_type})",
+        details={
+            "mc_type": server.mc_type,
+            "mc_version": server.mc_version,
+            "memory_mb": server.memory_mb,
+            "host_port": server.host_port,
+        },
+    )
     return ServerOut.model_validate(server)
 
 
@@ -243,6 +268,21 @@ async def update_server(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except (PortConflictError, ServerConflictError) as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    await _get_audit(request).record_from_request(
+        request,
+        category="server",
+        action="server.updated",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=server.id,
+        target_type="server",
+        target_id=server.id,
+        target_label=server.name,
+        summary=f"Updated server '{server.name}'",
+        details={"changed_fields": sorted(payload.model_fields_set)},
+    )
     return ServerOut.model_validate(server)
 
 
@@ -257,6 +297,10 @@ async def delete_server(
     clean_id = _validate_id_or_404(server_id)
     manager = _get_manager(request)
     try:
+        existing = await manager.get_server(clean_id)
+    except ServerNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    try:
         await manager.delete_server(clean_id, delete_data=delete_data)
     except ServerNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
@@ -267,6 +311,21 @@ async def delete_server(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(exc),
         ) from exc
+    await _get_audit(request).record_from_request(
+        request,
+        category="server",
+        action="server.deleted",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=clean_id,
+        target_type="server",
+        target_id=clean_id,
+        target_label=existing.name,
+        summary=f"Deleted server '{existing.name}' (delete_data={delete_data})",
+        details={"delete_data": delete_data},
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -287,6 +346,20 @@ async def start_server(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except ServerOperationError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    await _get_audit(request).record_from_request(
+        request,
+        category="server",
+        action="server.started",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=server.id,
+        target_type="server",
+        target_id=server.id,
+        target_label=server.name,
+        summary=f"Started server '{server.name}'",
+    )
     return ServerOut.model_validate(server)
 
 
@@ -307,6 +380,20 @@ async def stop_server(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except ServerOperationError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    await _get_audit(request).record_from_request(
+        request,
+        category="server",
+        action="server.stopped",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=server.id,
+        target_type="server",
+        target_id=server.id,
+        target_label=server.name,
+        summary=f"Stopped server '{server.name}'",
+    )
     return ServerOut.model_validate(server)
 
 
@@ -327,6 +414,20 @@ async def restart_server(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except ServerOperationError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    await _get_audit(request).record_from_request(
+        request,
+        category="server",
+        action="server.restarted",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=server.id,
+        target_type="server",
+        target_id=server.id,
+        target_label=server.name,
+        summary=f"Restarted server '{server.name}'",
+    )
     return ServerOut.model_validate(server)
 
 
@@ -348,6 +449,21 @@ async def send_command(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except ServerOperationError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    safe_command = sanitize_rcon_command(payload.command)
+    await _get_audit(request).record_from_request(
+        request,
+        category="console",
+        action="console.command",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=clean_id,
+        target_type="server",
+        target_id=clean_id,
+        summary=f"Executed RCON command '{safe_command}'",
+        details={"command": safe_command},
+    )
     return CommandResponse(command=payload.command, output=output, executed_at=executed_at)
 
 
@@ -394,7 +510,7 @@ async def update_server_config(
     clean_id = _validate_id_or_404(server_id)
     manager = _get_manager(request)
     try:
-        return await manager.update_server_config(clean_id, payload)
+        result = await manager.update_server_config(clean_id, payload)
     except ServerNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except ServerConflictError as exc:
@@ -406,6 +522,22 @@ async def update_server_config(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(exc),
         ) from exc
+    changed_keys = sorted(payload.properties.keys())
+    await _get_audit(request).record_from_request(
+        request,
+        category="config",
+        action="config.updated",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=clean_id,
+        target_type="server",
+        target_id=clean_id,
+        summary=f"Updated {len(changed_keys)} server.properties key(s)",
+        details={"changed_keys": changed_keys[:30], "count": len(changed_keys)},
+    )
+    return result
 
 
 @router.websocket("/{server_id}/console/ws")

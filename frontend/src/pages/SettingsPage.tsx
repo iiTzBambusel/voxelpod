@@ -2,10 +2,13 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ApiError } from "../api/client";
 import {
   deleteCurseForgeKey,
+  getAuditSettings,
   getCurseForgeSettings,
   saveCurseForgeKey,
+  updateAuditSettings,
 } from "../api/settings";
 import { ThemeSwitcher } from "../components/ThemeSwitcher";
+import type { AuditSettingsOut } from "../types/audit";
 import type { CurseForgeSettingsStatus } from "../types/modpack";
 
 export function SettingsPage() {
@@ -19,11 +22,21 @@ export function SettingsPage() {
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const [auditSettings, setAuditSettings] = useState<AuditSettingsOut | null>(null);
+  const [retentionInput, setRetentionInput] = useState("");
+  const [retentionSaving, setRetentionSaving] = useState(false);
+  const [retentionError, setRetentionError] = useState<string | null>(null);
+
   async function loadStatus() {
     setLoading(true);
     try {
-      const data = await getCurseForgeSettings();
-      setStatus(data);
+      const [cfData, auditData] = await Promise.all([
+        getCurseForgeSettings(),
+        getAuditSettings(),
+      ]);
+      setStatus(cfData);
+      setAuditSettings(auditData);
+      setRetentionInput(String(auditData.retention_days));
       setError(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load settings.");
@@ -70,6 +83,46 @@ export function SettingsPage() {
       setError(err instanceof ApiError ? err.message : "Failed to remove CurseForge API key.");
     } finally {
       setRemoving(false);
+    }
+  }
+
+  async function handleSaveRetention(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const parsed = Number.parseInt(retentionInput.trim(), 10);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 3650) {
+      setRetentionError("Retention days must be a whole number between 1 and 3650.");
+      return;
+    }
+    setRetentionError(null);
+    setRetentionSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await updateAuditSettings(parsed);
+      setAuditSettings(updated);
+      setRetentionInput(String(updated.retention_days));
+      setNotice(`Audit log retention updated to ${updated.retention_days} days.`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to update audit retention.");
+    } finally {
+      setRetentionSaving(false);
+    }
+  }
+
+  async function handleResetRetention() {
+    setRetentionError(null);
+    setRetentionSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await updateAuditSettings(null);
+      setAuditSettings(updated);
+      setRetentionInput(String(updated.retention_days));
+      setNotice(`Audit log retention reset to default (${updated.retention_days} days).`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to reset audit retention.");
+    } finally {
+      setRetentionSaving(false);
     }
   }
 
@@ -205,6 +258,84 @@ export function SettingsPage() {
                 className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-sm font-medium text-rose-700 hover:bg-rose-500/20 disabled:opacity-50 dark:text-rose-200"
               >
                 {removing ? "Removing..." : "Remove Key"}
+              </button>
+            )}
+          </div>
+        </form>
+      </section>
+
+      <section className="rounded-2xl border border-vp-border bg-vp-surface p-4 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-vp-border pb-4">
+          <div>
+            <h2 className="text-base font-semibold text-vp-text">Audit Log Retention</h2>
+            <p className="mt-1 text-sm text-vp-muted">
+              Older security and administrative audit entries are pruned automatically at startup
+              and daily at 03:15 UTC.
+            </p>
+          </div>
+          {auditSettings && (
+            <span className="inline-flex items-center rounded-full bg-vp-surface-muted px-2.5 py-0.5 text-xs font-medium text-vp-text-secondary ring-1 ring-vp-border-strong">
+              {auditSettings.is_override
+                ? `Custom (${auditSettings.retention_days} days)`
+                : `Default (${auditSettings.default_retention_days} days)`}
+            </span>
+          )}
+        </div>
+
+        <form noValidate onSubmit={(e) => void handleSaveRetention(e)} className="mt-4 space-y-4">
+          <div className="max-w-xs">
+            <label
+              htmlFor="audit-retention-days"
+              className="block text-sm font-medium text-vp-text-secondary"
+            >
+              Retention Period (Days)
+            </label>
+            <input
+              id="audit-retention-days"
+              type="number"
+              min={1}
+              max={3650}
+              value={retentionInput}
+              onChange={(e) => {
+                setRetentionInput(e.target.value);
+                setRetentionError(null);
+              }}
+              aria-invalid={Boolean(retentionError)}
+              className={`mt-1.5 block w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text focus:outline-none ${
+                retentionError
+                  ? "border-rose-500 focus:border-rose-500"
+                  : "border-vp-border-strong focus:border-vp-accent"
+              }`}
+            />
+            {retentionError && (
+              <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{retentionError}</p>
+            )}
+          </div>
+
+          {auditSettings && (
+            <p className="text-xs text-vp-muted">
+              Environment default: {auditSettings.default_retention_days} days · Maximum stored
+              entries: {auditSettings.max_rows.toLocaleString()}
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <button
+              type="submit"
+              disabled={retentionSaving || !retentionInput.trim()}
+              className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
+            >
+              {retentionSaving ? "Saving..." : "Save Retention"}
+            </button>
+
+            {auditSettings?.is_override && (
+              <button
+                type="button"
+                onClick={() => void handleResetRetention()}
+                disabled={retentionSaving}
+                className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-50"
+              >
+                Reset to Default ({auditSettings.default_retention_days} days)
               </button>
             )}
           </div>

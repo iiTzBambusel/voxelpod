@@ -23,9 +23,10 @@ import { formatServerType, resolveDisplayVersion } from "../utils/format";
 interface ServerDetailPageProps {
   serverId: string;
   onBack: () => void;
+  onOpenAudit?: (serverId: string) => void;
 }
 
-export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
+export function ServerDetailPage({ serverId, onBack, onOpenAudit }: ServerDetailPageProps) {
   const [server, setServer] = useState<Server | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -228,6 +229,15 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
           >
             Edit
           </button>
+          {onOpenAudit && (
+            <button
+              type="button"
+              onClick={() => onOpenAudit(server.id)}
+              className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3.5 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
+            >
+              Audit Log
+            </button>
+          )}
           <button
             type="button"
             disabled={locked}
