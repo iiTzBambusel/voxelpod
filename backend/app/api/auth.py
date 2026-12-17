@@ -24,6 +24,7 @@ from app.security.dependencies import (
 )
 from app.security.network import get_client_ip, verify_request_origin
 from app.security.rate_limit import AuthRateLimiter
+from app.services.audit import AuditService
 from app.services.auth import (
     authenticate_user,
     create_session,
@@ -50,11 +51,24 @@ async def login(
         )
 
     rate_limiter: AuthRateLimiter = request.app.state.rate_limiter
+    audit_service: AuditService = request.app.state.audit_service
     client_ip = get_client_ip(request, settings)
     normalized_user = normalize_username(payload.username)
 
     allowed, retry_after = await rate_limiter.check_login(client_ip, normalized_user)
     if not allowed:
+        await audit_service.record_from_request(
+            request,
+            category="security",
+            action="auth.login.rate_limited",
+            outcome="denied",
+            actor_type="anonymous",
+            actor_name=normalized_user or None,
+            target_type="user",
+            target_label=normalized_user or None,
+            summary=f"Rate-limited login attempt for '{normalized_user or 'unknown'}'",
+            details={"retry_after": retry_after},
+        )
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many login attempts. Please try again later.",
@@ -65,6 +79,18 @@ async def login(
     async with session_factory() as db:
         user = await authenticate_user(db, username=payload.username, password=payload.password)
         if user is None:
+            await audit_service.record_from_request(
+                request,
+                category="auth",
+                action="auth.login.failed",
+                outcome="failure",
+                actor_type="anonymous",
+                actor_name=normalized_user or None,
+                target_type="user",
+                target_label=normalized_user or None,
+                summary=f"Failed login attempt for '{normalized_user or 'unknown'}'",
+                db=db,
+            )
             await db.commit()
             await rate_limiter.record_login_failure(normalized_user)
             raise HTTPException(
@@ -78,6 +104,20 @@ async def login(
             settings,
             ip_address=client_ip,
             user_agent=request.headers.get("user-agent"),
+        )
+        await audit_service.record_from_request(
+            request,
+            category="auth",
+            action="auth.login.succeeded",
+            outcome="success",
+            actor_type="user",
+            actor_id=user.id,
+            actor_name=user.username,
+            target_type="user",
+            target_id=user.id,
+            target_label=user.username,
+            summary=f"Signed in as '{user.username}'",
+            db=db,
         )
         await db.commit()
 
@@ -113,8 +153,23 @@ async def logout(
     """Revoke the active session and clear the session cookie."""
     settings: Settings = request.app.state.settings
     session_factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
+    audit_service: AuditService = request.app.state.audit_service
     async with session_factory() as db:
         await revoke_session(db, auth.session.id)
+        await audit_service.record_from_request(
+            request,
+            category="auth",
+            action="auth.logout",
+            outcome="success",
+            actor_type="user",
+            actor_id=auth.user.id,
+            actor_name=auth.user.username,
+            target_type="user",
+            target_id=auth.user.id,
+            target_label=auth.user.username,
+            summary=f"Signed out '{auth.user.username}'",
+            db=db,
+        )
         await db.commit()
 
     clear_session_cookie(response, request, settings)
@@ -130,8 +185,23 @@ async def logout_all(
     """Revoke all active sessions for the authenticated user."""
     settings: Settings = request.app.state.settings
     session_factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
+    audit_service: AuditService = request.app.state.audit_service
     async with session_factory() as db:
         await revoke_all_user_sessions(db, auth.user.id)
+        await audit_service.record_from_request(
+            request,
+            category="auth",
+            action="auth.logout_all",
+            outcome="success",
+            actor_type="user",
+            actor_id=auth.user.id,
+            actor_name=auth.user.username,
+            target_type="user",
+            target_id=auth.user.id,
+            target_label=auth.user.username,
+            summary=f"Revoked all sessions for '{auth.user.username}'",
+            db=db,
+        )
         await db.commit()
 
     clear_session_cookie(response, request, settings)

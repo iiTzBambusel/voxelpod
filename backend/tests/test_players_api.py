@@ -128,7 +128,7 @@ def test_players_endpoints_require_auth_and_csrf(
             assert resp.status_code == 403
 
 
-def test_players_live_rcon_merge_playtime_and_actions(
+async def test_players_live_rcon_merge_playtime_and_actions(
     tmp_settings: Settings,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -176,6 +176,7 @@ def test_players_live_rcon_merge_playtime_and_actions(
     with TestClient(app, base_url="http://localhost:8000") as client:
         csrf = _bootstrap_client(client, caplog)
         server_id = _create_server(client, csrf)
+        await app.state.server_manager.wait_for_tasks()
 
         # Seed server files + playerdata + stats
         server_dir = tmp_settings.data_dir / "servers" / server_id

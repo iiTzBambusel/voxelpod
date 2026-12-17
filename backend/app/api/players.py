@@ -17,6 +17,7 @@ from app.schemas.player import (
 )
 from app.security.dependencies import AuthContext, require_auth, require_csrf
 from app.security.paths import PathSecurityError, validate_server_id
+from app.services.audit import AuditService
 from app.services.mojang import MojangProfileService
 from app.services.players import (
     PlayerManager,
@@ -39,6 +40,10 @@ def _get_player_manager(request: Request) -> PlayerManager:
 
 def _get_mojang_service(request: Request) -> MojangProfileService:
     return request.app.state.mojang_service  # type: ignore[no-any-return]
+
+
+def _get_audit(request: Request) -> AuditService:
+    return request.app.state.audit_service  # type: ignore[no-any-return]
 
 
 def _validate_server_or_404(server_id: str) -> str:
@@ -112,10 +117,25 @@ async def kick_player(
 ) -> PlayerActionResponse:
     """Kick an online player via live RCON."""
     manager = _get_player_manager(request)
-    return await _run_player_action(
+    result = await _run_player_action(
         server_id,
         lambda sid: manager.kick_player(sid, payload.username, payload.reason),
     )
+    await _get_audit(request).record_from_request(
+        request,
+        category="player",
+        action="player.kick",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=server_id,
+        target_type="player",
+        target_label=payload.username,
+        summary=f"Kicked player '{payload.username}'",
+        details={"mode": result.mode, "has_reason": bool(payload.reason)},
+    )
+    return result
 
 
 @router.post("/api/servers/{server_id}/players/ban", response_model=PlayerActionResponse)
@@ -127,10 +147,25 @@ async def ban_player(
 ) -> PlayerActionResponse:
     """Ban a player via live RCON or offline banned-players.json."""
     manager = _get_player_manager(request)
-    return await _run_player_action(
+    result = await _run_player_action(
         server_id,
         lambda sid: manager.ban_player(sid, payload.username, payload.reason),
     )
+    await _get_audit(request).record_from_request(
+        request,
+        category="player",
+        action="player.ban",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=server_id,
+        target_type="player",
+        target_label=payload.username,
+        summary=f"Banned player '{payload.username}'",
+        details={"mode": result.mode, "has_reason": bool(payload.reason)},
+    )
+    return result
 
 
 @router.post("/api/servers/{server_id}/players/unban", response_model=PlayerActionResponse)
@@ -142,10 +177,26 @@ async def unban_player(
 ) -> PlayerActionResponse:
     """Unban a player via live RCON or offline banned-players.json."""
     manager = _get_player_manager(request)
-    return await _run_player_action(
+    result = await _run_player_action(
         server_id,
         lambda sid: manager.unban_player(sid, payload.username, payload.uuid),
     )
+    await _get_audit(request).record_from_request(
+        request,
+        category="player",
+        action="player.unban",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=server_id,
+        target_type="player",
+        target_id=payload.uuid,
+        target_label=payload.username,
+        summary=f"Unbanned player '{payload.username}'",
+        details={"mode": result.mode},
+    )
+    return result
 
 
 @router.post("/api/servers/{server_id}/players/op", response_model=PlayerActionResponse)
@@ -157,10 +208,25 @@ async def op_player(
 ) -> PlayerActionResponse:
     """Grant operator status via live RCON or offline ops.json."""
     manager = _get_player_manager(request)
-    return await _run_player_action(
+    result = await _run_player_action(
         server_id,
         lambda sid: manager.op_player(sid, payload.username),
     )
+    await _get_audit(request).record_from_request(
+        request,
+        category="player",
+        action="player.op",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=server_id,
+        target_type="player",
+        target_label=payload.username,
+        summary=f"Granted operator status to '{payload.username}'",
+        details={"mode": result.mode},
+    )
+    return result
 
 
 @router.post("/api/servers/{server_id}/players/deop", response_model=PlayerActionResponse)
@@ -172,10 +238,26 @@ async def deop_player(
 ) -> PlayerActionResponse:
     """Revoke operator status via live RCON or offline ops.json."""
     manager = _get_player_manager(request)
-    return await _run_player_action(
+    result = await _run_player_action(
         server_id,
         lambda sid: manager.deop_player(sid, payload.username, payload.uuid),
     )
+    await _get_audit(request).record_from_request(
+        request,
+        category="player",
+        action="player.deop",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=server_id,
+        target_type="player",
+        target_id=payload.uuid,
+        target_label=payload.username,
+        summary=f"Revoked operator status from '{payload.username}'",
+        details={"mode": result.mode},
+    )
+    return result
 
 
 @router.post(
@@ -190,10 +272,25 @@ async def whitelist_add_player(
 ) -> PlayerActionResponse:
     """Add a player to the server whitelist."""
     manager = _get_player_manager(request)
-    return await _run_player_action(
+    result = await _run_player_action(
         server_id,
         lambda sid: manager.whitelist_add(sid, payload.username),
     )
+    await _get_audit(request).record_from_request(
+        request,
+        category="player",
+        action="player.whitelist_add",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=server_id,
+        target_type="player",
+        target_label=payload.username,
+        summary=f"Added '{payload.username}' to whitelist",
+        details={"mode": result.mode},
+    )
+    return result
 
 
 @router.post(
@@ -208,10 +305,26 @@ async def whitelist_remove_player(
 ) -> PlayerActionResponse:
     """Remove a player from the server whitelist."""
     manager = _get_player_manager(request)
-    return await _run_player_action(
+    result = await _run_player_action(
         server_id,
         lambda sid: manager.whitelist_remove(sid, payload.username, payload.uuid),
     )
+    await _get_audit(request).record_from_request(
+        request,
+        category="player",
+        action="player.whitelist_remove",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=server_id,
+        target_type="player",
+        target_id=payload.uuid,
+        target_label=payload.username,
+        summary=f"Removed '{payload.username}' from whitelist",
+        details={"mode": result.mode},
+    )
+    return result
 
 
 @router.put("/api/servers/{server_id}/players/whitelist", response_model=PlayerActionResponse)
@@ -223,10 +336,25 @@ async def toggle_whitelist(
 ) -> PlayerActionResponse:
     """Enable or disable the server whitelist."""
     manager = _get_player_manager(request)
-    return await _run_player_action(
+    result = await _run_player_action(
         server_id,
         lambda sid: manager.set_whitelist_enabled(sid, payload.enabled),
     )
+    await _get_audit(request).record_from_request(
+        request,
+        category="player",
+        action="player.whitelist_toggle",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=server_id,
+        target_type="player",
+        target_label="whitelist",
+        summary=f"{'Enabled' if payload.enabled else 'Disabled'} server whitelist",
+        details={"enabled": payload.enabled, "mode": result.mode},
+    )
+    return result
 
 
 @router.get("/api/players/avatar/{player_uuid}")

@@ -28,6 +28,7 @@ from app.security.paths import (
     validate_backup_id,
     validate_server_id,
 )
+from app.services.audit import AuditService
 from app.services.backup_archive import list_server_file_tree
 from app.services.backups import BackupManager, BackupNotFoundError
 from app.services.server_manager import ServerConflictError, ServerNotFoundError
@@ -37,6 +38,10 @@ router = APIRouter(prefix="/api/servers/{server_id}", tags=["backups"])
 
 def _get_backup_manager(request: Request) -> BackupManager:
     return request.app.state.backup_manager  # type: ignore[no-any-return]
+
+
+def _get_audit(request: Request) -> AuditService:
+    return request.app.state.audit_service  # type: ignore[no-any-return]
 
 
 def _validate_server_or_404(server_id: str) -> str:
@@ -103,6 +108,21 @@ async def create_backup_config(
         cfg = await manager.create_config(clean_server_id, payload)
     except ServerNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    await _get_audit(request).record_from_request(
+        request,
+        category="backup",
+        action="backup_config.created",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=clean_server_id,
+        target_type="backup_config",
+        target_id=cfg.id,
+        target_label=cfg.name,
+        summary=f"Created backup profile '{cfg.name}' ({cfg.mode})",
+        details={"mode": cfg.mode, "max_backups": cfg.max_backups},
+    )
     return BackupConfigOut.from_orm_model(cfg)
 
 
@@ -122,6 +142,21 @@ async def update_backup_config(
         cfg = await manager.update_config(clean_server_id, clean_config_id, payload)
     except (ServerNotFoundError, BackupNotFoundError) as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    await _get_audit(request).record_from_request(
+        request,
+        category="backup",
+        action="backup_config.updated",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=clean_server_id,
+        target_type="backup_config",
+        target_id=cfg.id,
+        target_label=cfg.name,
+        summary=f"Updated backup profile '{cfg.name}'",
+        details={"changed_fields": sorted(payload.model_fields_set)},
+    )
     return BackupConfigOut.from_orm_model(cfg)
 
 
@@ -140,6 +175,19 @@ async def delete_backup_config(
         await manager.delete_config(clean_server_id, clean_config_id)
     except (ServerNotFoundError, BackupNotFoundError) as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    await _get_audit(request).record_from_request(
+        request,
+        category="backup",
+        action="backup_config.deleted",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=clean_server_id,
+        target_type="backup_config",
+        target_id=clean_config_id,
+        summary=f"Deleted backup profile '{clean_config_id}'",
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -188,6 +236,25 @@ async def create_backup(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except ServerConflictError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    await _get_audit(request).record_from_request(
+        request,
+        category="backup",
+        action="backup.started",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=clean_server_id,
+        target_type="backup",
+        target_id=backup.id,
+        target_label=backup.filename,
+        summary=f"Started manual {backup.mode} backup '{backup.filename}'",
+        details={
+            "mode": backup.mode,
+            "config_id": req.config_id,
+            "skip_countdown": req.skip_countdown,
+        },
+    )
     return BackupOut.model_validate(backup)
 
 
@@ -220,6 +287,24 @@ async def restore_backup(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except ServerConflictError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    await _get_audit(request).record_from_request(
+        request,
+        category="backup",
+        action="backup.restored",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=clean_server_id,
+        target_type="backup",
+        target_id=clean_backup_id,
+        target_label=backup.filename,
+        summary=f"Started rollback to backup '{backup.filename}'",
+        details={
+            "create_pre_rollback_backup": req.create_pre_rollback_backup,
+            "restart_after_restore": req.restart_after_restore,
+        },
+    )
     return BackupOut.model_validate(backup)
 
 
@@ -240,6 +325,20 @@ async def download_backup(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except ServerConflictError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    await _get_audit(request).record_from_request(
+        request,
+        category="backup",
+        action="backup.downloaded",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=clean_server_id,
+        target_type="backup",
+        target_id=clean_backup_id,
+        target_label=backup.filename,
+        summary=f"Downloaded backup archive '{backup.filename}'",
+    )
     return FileResponse(
         path=archive_path,
         media_type="application/zstd",
@@ -265,6 +364,19 @@ async def delete_backup(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except ServerConflictError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    await _get_audit(request).record_from_request(
+        request,
+        category="backup",
+        action="backup.deleted",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=clean_server_id,
+        target_type="backup",
+        target_id=clean_backup_id,
+        summary=f"Deleted backup '{clean_backup_id}'",
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

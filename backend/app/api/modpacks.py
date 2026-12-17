@@ -17,6 +17,7 @@ from app.schemas.modpack import (
 from app.schemas.server import ServerOut
 from app.security.crypto import SecretCipher
 from app.security.dependencies import AuthContext, require_auth, require_csrf
+from app.services.audit import AuditService
 from app.services.modpacks import (
     ModpackApiKeyMissingError,
     ModpackAuthError,
@@ -142,4 +143,24 @@ async def deploy_modpack(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except ServerOperationError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    audit_service: AuditService = request.app.state.audit_service
+    await audit_service.record_from_request(
+        request,
+        category="server",
+        action="modpack.deployed",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=server.id,
+        target_type="server",
+        target_id=server.id,
+        target_label=server.name,
+        summary=f"Deployed modpack server '{server.name}' ({payload.platform})",
+        details={
+            "platform": payload.platform,
+            "project_id": payload.project_id,
+            "version_id": payload.version_id,
+        },
+    )
     return ServerOut.model_validate(server)

@@ -84,6 +84,10 @@ class Settings(BaseSettings):
     ram_warning_threshold_percent: int = Field(default=80, ge=50, le=100)
     ram_confirm_threshold_percent: int = Field(default=95, ge=50, le=100)
 
+    # Stage 4d: Append-only security & administrative audit log
+    audit_retention_days: int = Field(default=90, ge=1, le=3650)
+    audit_max_rows: int = Field(default=50000, ge=1000, le=500000)
+
     @field_validator("host_data_dir")
     @classmethod
     def _validate_host_data_dir(cls, value: str) -> str:

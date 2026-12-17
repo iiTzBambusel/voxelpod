@@ -10,6 +10,7 @@ from app.schemas.auth import AuthResponse, SetupRequest, SetupStatusResponse, Us
 from app.security.dependencies import set_session_cookie
 from app.security.network import get_client_ip, verify_request_origin
 from app.security.rate_limit import AuthRateLimiter
+from app.services.audit import AuditService
 from app.services.setup import (
     InvalidSetupTokenError,
     SetupAlreadyCompletedError,
@@ -44,9 +45,19 @@ async def complete_initial_setup(
         )
 
     rate_limiter: AuthRateLimiter = request.app.state.rate_limiter
+    audit_service: AuditService = request.app.state.audit_service
     client_ip = get_client_ip(request, settings)
     allowed, retry_after = await rate_limiter.check_setup(client_ip)
     if not allowed:
+        await audit_service.record_from_request(
+            request,
+            category="security",
+            action="setup.failed",
+            outcome="denied",
+            actor_type="anonymous",
+            summary="Rate-limited initial setup attempt",
+            details={"reason": "rate_limited", "retry_after": retry_after},
+        )
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many setup attempts. Please try again later.",
@@ -68,6 +79,20 @@ async def complete_initial_setup(
                 ip_address=client_ip,
                 user_agent=user_agent,
             )
+            await audit_service.record_from_request(
+                request,
+                category="auth",
+                action="setup.completed",
+                outcome="success",
+                actor_type="user",
+                actor_id=user.id,
+                actor_name=user.username,
+                target_type="user",
+                target_id=user.id,
+                target_label=user.username,
+                summary=f"Completed initial setup for administrator '{user.username}'",
+                db=db,
+            )
             await db.commit()
     except SetupAlreadyCompletedError as exc:
         raise HTTPException(
@@ -76,6 +101,15 @@ async def complete_initial_setup(
         ) from exc
     except InvalidSetupTokenError as exc:
         await rate_limiter.record_setup_failure()
+        await audit_service.record_from_request(
+            request,
+            category="security",
+            action="setup.failed",
+            outcome="denied",
+            actor_type="anonymous",
+            summary="Rejected initial setup attempt with invalid setup token",
+            details={"reason": "invalid_token"},
+        )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid setup token.",
