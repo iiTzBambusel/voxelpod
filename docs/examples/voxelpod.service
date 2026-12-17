@@ -1,0 +1,33 @@
+[Unit]
+Description=VoxelPod Minecraft Server Management Dashboard
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+User=voxelpod
+Group=voxelpod
+WorkingDirectory=/opt/voxelpod/backend
+EnvironmentFile=/etc/voxelpod/voxelpod.env
+Environment=PYTHONPATH=/opt/voxelpod/backend
+Environment=VOXELPOD_STATIC_DIR=/opt/voxelpod/frontend/dist
+ExecStart=/usr/bin/python3 -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=5
+
+# Systemd sandboxing
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/srv/voxelpod
+ReadOnlyPaths=/etc/voxelpod
+
+[Install]
+WantedBy=multi-user.target

@@ -14,6 +14,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app/backend \
     VOXELPOD_STATIC_DIR=/app/static
 
+# hadolint ignore=DL3005
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY backend/requirements.txt /app/backend/requirements.txt
 RUN pip install --no-cache-dir -r /app/backend/requirements.txt
 
@@ -35,9 +40,14 @@ FROM backend-base AS runtime
 ARG VOXELPOD_UID=1000
 ARG VOXELPOD_GID=1000
 
-RUN groupadd --gid "${VOXELPOD_GID}" voxelpod \
-    && useradd --uid "${VOXELPOD_UID}" --gid "${VOXELPOD_GID}" --create-home --shell /usr/sbin/nologin voxelpod
+RUN python -m pip uninstall -y pip setuptools \
+    && rm -rf /usr/local/lib/python3.14/ensurepip \
+    && groupadd --gid "${VOXELPOD_GID}" voxelpod \
+    && useradd --uid "${VOXELPOD_UID}" --gid "${VOXELPOD_GID}" --create-home --shell /usr/sbin/nologin voxelpod \
+    && mkdir -p /data/app /data/servers /data/backups /secrets \
+    && chown -R "${VOXELPOD_UID}:${VOXELPOD_GID}" /data /secrets \
+    && chmod 700 /secrets
 
-USER voxelpod
+USER 1000:1000
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -41,7 +41,7 @@ class Settings(BaseSettings):
     )
 
     data_dir: Path = Path("/data")
-    host_data_dir: str = "/data"
+    host_data_dir: str | None = None
     uid: int = 1000
     gid: int = 1000
     docker_proxy_url: str = Field(
@@ -88,10 +88,14 @@ class Settings(BaseSettings):
     audit_retention_days: int = Field(default=90, ge=1, le=3650)
     audit_max_rows: int = Field(default=50000, ge=1000, le=500000)
 
-    @field_validator("host_data_dir")
+    @field_validator("host_data_dir", mode="before")
     @classmethod
-    def _validate_host_data_dir(cls, value: str) -> str:
-        return validate_host_data_dir(value).as_posix()
+    def _validate_host_data_dir(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        if isinstance(value, str) and not value.strip():
+            return None
+        return validate_host_data_dir(str(value)).as_posix()
 
     @field_validator("uid", "gid")
     @classmethod

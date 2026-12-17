@@ -270,3 +270,118 @@ async def test_create_server_modpack_envs_and_java8_cf_key_file(tmp_path: Path) 
         assert not cf_secret_file.exists()
     finally:
         await provider.aclose()
+
+
+async def test_create_server_auto_detects_named_volume_subpath(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HOSTNAME", "voxelpod-ctrl-1")
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path == "/v1.47/containers/voxelpod-ctrl-1/json":
+            return httpx.Response(
+                200,
+                json={
+                    "Mounts": [
+                        {
+                            "Type": "volume",
+                            "Name": "voxelpod_data",
+                            "Destination": (tmp_path / "data").resolve().as_posix(),
+                        }
+                    ]
+                },
+            )
+        if request.method == "POST" and request.url.path == "/v1.47/containers/create":
+            captured["json"] = json.loads(request.content.decode("utf-8"))
+            return httpx.Response(201, json={"Id": "cid-vol-1"})
+        return httpx.Response(404)
+
+    data_dir = tmp_path / "data"
+    (data_dir / "servers").mkdir(parents=True, exist_ok=True)
+    provider = DockerItzgProvider(
+        proxy_url="http://socket-proxy:2375",
+        data_dir=data_dir,
+        host_data_dir=None,
+        transport=httpx.MockTransport(handler),
+    )
+    try:
+        cid = await provider.create_server(
+            ServerCreateSpec(
+                server_id="srv-vol",
+                host_port=25565,
+                rcon_password="v" * 32,
+                accept_eula=True,
+            )
+        )
+        assert cid == "cid-vol-1"
+    finally:
+        await provider.aclose()
+
+    payload = captured["json"]
+    assert isinstance(payload, dict)
+    host_cfg = payload["HostConfig"]
+    assert "Binds" not in host_cfg
+    assert host_cfg["Mounts"] == [
+        {
+            "Type": "volume",
+            "Source": "voxelpod_data",
+            "Target": "/data",
+            "VolumeOptions": {"Subpath": "servers/srv-vol"},
+        }
+    ]
+
+
+async def test_create_server_auto_detects_bind_mount(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HOSTNAME", "voxelpod-ctrl-2")
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path == "/v1.47/containers/voxelpod-ctrl-2/json":
+            return httpx.Response(
+                200,
+                json={
+                    "Mounts": [
+                        {
+                            "Type": "bind",
+                            "Source": "/srv/voxelpod",
+                            "Destination": (tmp_path / "data").resolve().as_posix(),
+                        }
+                    ]
+                },
+            )
+        if request.method == "POST" and request.url.path == "/v1.47/containers/create":
+            captured["json"] = json.loads(request.content.decode("utf-8"))
+            return httpx.Response(201, json={"Id": "cid-bind-1"})
+        return httpx.Response(404)
+
+    data_dir = tmp_path / "data"
+    (data_dir / "servers").mkdir(parents=True, exist_ok=True)
+    provider = DockerItzgProvider(
+        proxy_url="http://socket-proxy:2375",
+        data_dir=data_dir,
+        host_data_dir=None,
+        transport=httpx.MockTransport(handler),
+    )
+    try:
+        cid = await provider.create_server(
+            ServerCreateSpec(
+                server_id="srv-bind",
+                host_port=25566,
+                rcon_password="b" * 32,
+                accept_eula=True,
+            )
+        )
+        assert cid == "cid-bind-1"
+    finally:
+        await provider.aclose()
+
+    payload = captured["json"]
+    assert isinstance(payload, dict)
+    host_cfg = payload["HostConfig"]
+    assert "Mounts" not in host_cfg
+    assert host_cfg["Binds"] == ["/srv/voxelpod/servers/srv-bind:/data"]

@@ -22,6 +22,7 @@ services:
       - voxelpod-docker
 
   voxelpod:
+    image: ghcr.io/iitzbambusel/voxelpod:${VOXELPOD_VERSION:-0.1.0}
     build:
       context: .
       dockerfile: docker/Dockerfile
@@ -34,25 +35,18 @@ services:
       - no-new-privileges:true
     depends_on:
       - socket-proxy
+    env_file:
+      - path: .env
+        required: false
     environment:
-      VOXELPOD_DATA_DIR: /data
-      VOXELPOD_HOST_DATA_DIR: ${VOXELPOD_HOST_DATA_DIR:?VOXELPOD_HOST_DATA_DIR must be set}
-      VOXELPOD_UID: ${VOXELPOD_UID:-1000}
-      VOXELPOD_GID: ${VOXELPOD_GID:-1000}
-      DOCKER_PROXY_URL: http://socket-proxy:2375
-      VOXELPOD_RCON_ADDRESS_MODE: dns
-      VOXELPOD_MC_BIND_ADDRESS: ${VOXELPOD_MC_BIND_ADDRESS:-0.0.0.0}
-      VOXELPOD_MC_NETWORK: voxelpod-mc
-      VOXELPOD_PORT_RANGE: ${VOXELPOD_PORT_RANGE:-25565-25665}
+      VOXELPOD_HOST_DATA_DIR: ${VOXELPOD_HOST_DATA_DIR:-}
       VOXELPOD_MASTER_KEY: ${VOXELPOD_MASTER_KEY:-}
-      VOXELPOD_MASTER_KEY_FILE: ${VOXELPOD_MASTER_KEY_FILE:-}
-      VOXELPOD_TRUSTED_PROXIES: ${VOXELPOD_TRUSTED_PROXIES:-}
-      VOXELPOD_PUBLIC_URL: ${VOXELPOD_PUBLIC_URL:-}
-      VOXELPOD_COOKIE_SECURE: ${VOXELPOD_COOKIE_SECURE:-auto}
+      VOXELPOD_MASTER_KEY_FILE: ${VOXELPOD_MASTER_KEY_FILE:-/secrets/master.key}
     volumes:
-      - ${VOXELPOD_HOST_DATA_DIR:?VOXELPOD_HOST_DATA_DIR must be set}:/data
+      - ${VOXELPOD_HOST_DATA_DIR:-./data}:/data
+      - ${VOXELPOD_SECRETS_DIR:-./secrets}:/secrets
     ports:
-      - "${VOXELPOD_BIND_ADDRESS:-127.0.0.1}:${VOXELPOD_PORT:-8000}:8000"
+      - "${VOXELPOD_BIND_ADDRESS:-0.0.0.0}:${VOXELPOD_PORT:-8000}:8000"
     networks:
       - voxelpod-docker
       - voxelpod-mc

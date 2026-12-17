@@ -11,26 +11,69 @@
 A lightweight, security-focused web dashboard for deploying and managing Dockerized Minecraft servers.
 
 ## Overview
-VoxelPod runs each Minecraft instance as an isolated sibling container, combining a streamlined, intuitive management workflow with native modpack deployment and RCON-synchronized backups.
 
-## Planned Core Features
-- **Container-per-Server Isolation:** Manages each server instance in a dedicated container behind a restricted Docker socket proxy.
-- **Integrated Modpack Browser:** Search and install modpacks directly from **Modrinth**, **CurseForge**, and **Feed The Beast (FTB)** without manual archive handling.
-- **Automated Backups & One-Click Reroll:** Consistent world snapshots (`.tar.zst`) coordinated via RCON (`save-off` / `save-all` / `save-on`) with fast state restoration.
-- **Real-Time Console & Telemetry:** WebSocket log streaming, RCON command execution, and live resource monitoring.
+VoxelPod runs each Minecraft instance as an isolated sibling container (`itzg/minecraft-server`) behind an allowlisted Docker socket proxy (`wollomatic/socket-proxy`), combining a clean, straightforward web UI with native modpack deployment, RCON-synchronized backups, and strong security defaults.
+
+## Features (v0.1.0)
+
+- **Container-per-Server Isolation:** Manages each Minecraft server in a dedicated non-root sibling container (`CapDrop: ALL`, `no-new-privileges:true`, dynamic memory headroom) behind a restricted `wollomatic/socket-proxy`.
+- **Server Lifecycle & Wizard:** Create, start, stop, restart, edit, and recreate **Vanilla**, **Paper**, **Fabric**, **NeoForge**, and **Forge** servers with searchable version selection (including offline fallback), automatic port allocation (no manual Compose port-range mapping required), explicit EULA confirmation, an optional 2-step Game Settings wizard, and optional Aikar's JVM flags.
+- **Real-Time Console & RCON:** WebSocket log streaming with ANSI and Minecraft `§` color rendering plus authenticated internal RCON command execution.
+- **Integrated Modpack Hub:** Search, inspect, and deploy modpacks directly from **Modrinth**, **CurseForge** (with AES-256-GCM encrypted API key storage), and **Feed The Beast (FTB)** without manual archive handling.
+- **Automated Backups & One-Click Reroll:** Non-blocking `.tar.zst` world snapshots (`live` via `save-off` / `save-all` / `save-on` or `cold` with RCON countdown), configurable exclusion trees, per-profile retention, `APScheduler` task schedules, and atomic staging rollbacks with pre-rollback safety backups.
+- **Config Editor & Live Telemetry:** Edit `server.properties` safely with server-side protection for managed keys and secrets, alongside live container CPU/RAM stats and host RAM overcommit warnings.
+- **Graphical Player Management:** View online and recently seen players (with playtime and SSRF-hardened cached Mojang avatars) and run kick, ban/unban, op/deop, and whitelist actions in both running and stopped server modes.
+- **Themes, Audit Log & CLI:** Switchable Light, Dark, and System themes (with a permanently dark console), an append-only security and administrative audit log with configurable retention, and `voxelpod-cli` for master key generation, key rotation, and password resets.
+
+## Quick Start
+
+### Option 1: One-Line Installer (Linux)
+
+Run the installer, press Enter once to accept the detected defaults, and open the printed URL:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.1.0/scripts/install.sh && bash install.sh
+```
+
+### Option 2: Docker Compose
+
+Create the host folders (`./data` and `./secrets`), download `docker-compose.yml`, and start VoxelPod — the master encryption key and server ports are initialized automatically:
+
+```bash
+mkdir -p voxelpod/data voxelpod/secrets && chmod 700 voxelpod/secrets && cd voxelpod
+curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.1.0/docker-compose.yml
+docker compose up -d
+docker compose logs voxelpod 2>&1 | grep "One-Time Setup Token"
+```
+
+Open `http://<server-ip>:8000` in your browser to create the initial administrator account.
+
+## Documentation
+
+| Guide | Description |
+| --- | --- |
+| [Docker & Container Platforms](docs/deployment-docker.md) | Zero-config Compose setup, upgrades, backups, plus Podman, Portainer, Unraid, and TrueNAS SCALE. |
+| [Docker with `playit.gg`](docs/deployment-playit.md) | Expose Minecraft servers without router port forwarding (`install.sh --playit` or Docker Compose). |
+| [Native Linux Deployment](docs/deployment-native-linux.md) | Run VoxelPod natively via `systemd` with `wollomatic/socket-proxy` on `127.0.0.1:2375`. |
+| [Reverse Proxy & HTTPS](docs/reverse-proxy.md) | Production TLS and WebSocket configurations for Caddy, Nginx, and Traefik v3. |
+| [Security, Config & Operations](docs/security-and-operations.md) | Environment variable reference, `voxelpod-cli` commands, recovery procedures, and threat model. |
+| [Changelog](CHANGELOG.md) | Release history and changes per version. |
 
 ## Development & Requirements
+
 - **Python:** 3.12+ (official Docker runtime/test image uses `python:3.14-slim`)
 - **Node.js:** 24 LTS (`node:24-alpine` in Docker frontend build)
-- **Backend checks:** `ruff check backend && ruff format --check backend && mypy backend/app && pytest backend/tests -m "not integration"`
+- **Backend checks:** `ruff check backend && ruff format --check backend && mypy --config-file backend/pyproject.toml backend/app && pytest backend/tests -m "not integration"`
 - **Frontend checks:** `npm --prefix frontend run lint && npm --prefix frontend run typecheck && npm --prefix frontend run build`
 - **Docker test target:** `docker build --target test -f docker/Dockerfile -t voxelpod-test . && docker run --rm voxelpod-test pytest backend/tests -m "not integration"`
 
 ## Disclaimer & Maintenance Status
+
 This project is developed primarily as a personal hobby and learning exercise.
 
 - **No Maintenance Guarantee:** This software is provided as-is. Issues, pull requests, and feature requests may not be actively monitored or addressed.
 - **Use at Your Own Risk:** VoxelPod interacts with container runtimes and host storage. You are solely responsible for securing your deployment, managing backups, and evaluating security implications in your own environment.
 
 ## License
+
 Licensed under the [MIT License](LICENSE).

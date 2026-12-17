@@ -1,0 +1,78 @@
+# Docker Compose setup combining VoxelPod with playit.gg.
+# - VoxelPod binds Minecraft game ports exclusively to 127.0.0.1 (not exposed on LAN/WAN).
+# - playit-agent uses network_mode: host so tunnels point directly to 127.0.0.1:<server_port>.
+# - socket-proxy (voxelpod-docker) and RCON (voxelpod-mc) remain isolated inside Docker.
+#
+# Quick use:
+#   1. Put PLAYIT_SECRET_KEY=<your-agent-key> in a .env file (chmod 600) or in
+#      Portainer/Dockge Environment Variables — never hardcode secrets in docker-compose.yml.
+#   2. Run: docker compose up -d
+#   3. In the playit.gg dashboard, point your tunnel to: 127.0.0.1:<server_port> (e.g. 25565)
+
+services:
+  socket-proxy:
+    image: wollomatic/socket-proxy:1
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    group_add:
+      - "${DOCKER_GID:-986}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    command:
+      - -loglevel=info
+      - -listenip=0.0.0.0
+      - -allowfrom=voxelpod
+      - -allowGET=^(/v1\.[0-9]+)?(/(_ping|version|events|images/json|containers/json|containers/[a-zA-Z0-9_.-]+/(json|logs|stats)))$
+      - -allowPOST=^(/v1\.[0-9]+)?(/containers/create|/containers/[a-zA-Z0-9_.-]+/(start|stop|restart)|/images/create)$
+      - -allowDELETE=^(/v1\.[0-9]+)?/containers/[a-zA-Z0-9_.-]+$
+    networks:
+      - voxelpod-docker
+
+  voxelpod:
+    image: ghcr.io/iitzbambusel/voxelpod:${VOXELPOD_VERSION:-0.1.0}
+    restart: unless-stopped
+    user: "${VOXELPOD_UID:-1000}:${VOXELPOD_GID:-1000}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - socket-proxy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      VOXELPOD_HOST_DATA_DIR: ${VOXELPOD_HOST_DATA_DIR:-}
+      VOXELPOD_MC_BIND_ADDRESS: ${VOXELPOD_MC_BIND_ADDRESS:-127.0.0.1}
+      VOXELPOD_MASTER_KEY: ${VOXELPOD_MASTER_KEY:-}
+      VOXELPOD_MASTER_KEY_FILE: ${VOXELPOD_MASTER_KEY_FILE:-/secrets/master.key}
+    volumes:
+      - ${VOXELPOD_HOST_DATA_DIR:-./data}:/data
+      - ${VOXELPOD_SECRETS_DIR:-./secrets}:/secrets
+    ports:
+      - "${VOXELPOD_BIND_ADDRESS:-0.0.0.0}:${VOXELPOD_PORT:-8000}:8000"
+    networks:
+      - voxelpod-docker
+      - voxelpod-mc
+
+  playit-agent:
+    image: ghcr.io/playit-cloud/playit-agent:${PLAYIT_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    network_mode: host
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      SECRET_KEY: "${PLAYIT_SECRET_KEY:?Set PLAYIT_SECRET_KEY in .env}"
+
+networks:
+  voxelpod-docker:
+    internal: true
+  voxelpod-mc:
+    name: voxelpod-mc
+    driver: bridge

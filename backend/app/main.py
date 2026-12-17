@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -24,7 +25,7 @@ from app.api.settings import router as settings_router
 from app.api.setup import router as setup_router
 from app.config import Settings
 from app.db.session import create_db_engine, create_session_factory, run_migrations
-from app.providers.base import ServerProvider
+from app.providers.base import ProviderError, ServerProvider
 from app.providers.docker_itzg import DockerItzgProvider
 from app.security.crypto import SecretCipher, load_master_key
 from app.security.paths import PathSecurityError, ensure_data_directories, resolve_within_root
@@ -80,7 +81,7 @@ def create_app(
         active_provider: ServerProvider
         owns_provider = provider is None
         if provider is None:
-            active_provider = DockerItzgProvider(
+            docker_provider = DockerItzgProvider(
                 proxy_url=resolved_settings.docker_proxy_url,
                 data_dir=resolved_settings.data_dir,
                 host_data_dir=resolved_settings.host_data_dir,
@@ -90,6 +91,14 @@ def create_app(
                 mc_bind_address=resolved_settings.mc_bind_address,
                 rcon_address_mode=resolved_settings.rcon_address_mode,
             )
+            if resolved_settings.host_data_dir is None:
+                try:
+                    await docker_provider.resolve_data_mount()
+                except ProviderError as exc:
+                    logging.getLogger("voxelpod.startup").warning(
+                        "Deferring Docker data mount auto-detection: %s", exc
+                    )
+            active_provider = docker_provider
         else:
             active_provider = provider
 

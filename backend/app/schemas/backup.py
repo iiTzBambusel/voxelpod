@@ -296,7 +296,7 @@ def _validate_schedule_fields(
 
 
 class ServerScheduleCreateRequest(BaseModel):
-    """Payload to create a Crafty-simple scheduled server task."""
+    """Payload to create a scheduled server task."""
 
     name: str = Field(min_length=1, max_length=100)
     action: ScheduleAction

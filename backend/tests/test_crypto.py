@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import base64
+import os
+import stat
 from pathlib import Path
 
 import pytest
@@ -146,3 +148,51 @@ async def test_rotate_database_secrets_is_atomic(tmp_settings: Settings) -> None
                 await get_encrypted_secret(db, old_cipher, "curseforge_api_key")
     finally:
         await engine.dispose()
+
+
+def test_load_master_key_auto_generates_on_fresh_db(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    ensure_data_directories(data_dir)
+    key_file = tmp_path / "secrets" / "master.key"
+
+    settings = Settings(
+        data_dir=data_dir,
+        master_key_file=key_file,
+        master_key=None,
+    )
+    first_key = load_master_key(settings)
+    assert len(first_key) == 32
+    assert key_file.is_file()
+    assert stat.S_IMODE(os.stat(key_file).st_mode) == 0o600
+    assert load_master_key(settings) == first_key
+
+
+def test_load_master_key_fails_fast_if_db_exists_and_key_missing(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    ensure_data_directories(data_dir)
+    (data_dir / "app" / "voxelpod.db").write_bytes(b"sqlite-placeholder")
+    key_file = tmp_path / "secrets" / "master.key"
+
+    settings = Settings(
+        data_dir=data_dir,
+        master_key_file=key_file,
+        master_key=None,
+    )
+    with pytest.raises(MasterKeyError, match="existing database"):
+        load_master_key(settings)
+    assert not key_file.exists()
+
+
+def test_load_master_key_env_fallback_when_default_file_missing(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    ensure_data_directories(data_dir)
+    key_file = tmp_path / "secrets" / "master.key"
+    env_key = generate_master_key()
+
+    settings = Settings(
+        data_dir=data_dir,
+        master_key_file=key_file,
+        master_key=SecretStr(env_key),
+    )
+    assert load_master_key(settings) == decode_master_key(env_key)
+    assert not key_file.exists()
