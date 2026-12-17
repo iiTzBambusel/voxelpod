@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import logging
 import os
 import secrets
 from pathlib import Path
@@ -14,6 +15,8 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 if TYPE_CHECKING:
     from app.config import Settings
+
+logger = logging.getLogger("voxelpod.security.crypto")
 
 KEY_BYTE_LENGTH = 32
 NONCE_BYTE_LENGTH = 12
@@ -71,16 +74,72 @@ def load_master_key_from_file(key_file: Path, *, db_dir: Path | None = None) -> 
     return decode_master_key(content)
 
 
-def load_master_key(settings: Settings) -> bytes:
-    """Load the master key with fail-fast validation (file takes precedence over env)."""
-    db_dir = settings.data_dir.resolve() / "app"
-    if settings.master_key_file is not None:
-        return load_master_key_from_file(settings.master_key_file, db_dir=db_dir)
+def _write_auto_generated_key_file(key_file: Path, key_value: str) -> None:
+    """Create a new 0600 master key file atomically without following symlinks."""
+    try:
+        key_file.parent.mkdir(parents=True, exist_ok=True)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        fd = os.open(key_file, flags, 0o600)
+        try:
+            os.chmod(key_file, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(f"{key_value}\n")
+        except Exception:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            raise
+    except OSError as exc:
+        raise MasterKeyError(f"Unable to write master key file {key_file}: {exc}") from exc
 
-    if settings.master_key is not None:
-        raw_env = settings.master_key.get_secret_value().strip()
-        if raw_env:
-            return decode_master_key(raw_env)
+
+def load_master_key(settings: Settings) -> bytes:
+    """Load the master key with fail-fast validation (file takes precedence over env).
+
+    For zero-config container startups, if VOXELPOD_MASTER_KEY_FILE is set to a
+    path outside the SQLite app directory that does not exist yet, and neither
+    VOXELPOD_MASTER_KEY nor an existing SQLite database is present, a new
+    256-bit key is generated automatically with 0600 permissions.
+    """
+    db_dir = settings.data_dir.resolve() / "app"
+    db_file = db_dir / "voxelpod.db"
+    env_key = (
+        settings.master_key.get_secret_value().strip() if settings.master_key is not None else ""
+    )
+
+    if settings.master_key_file is not None:
+        resolved = settings.master_key_file.expanduser().resolve()
+        resolved_db_dir = db_dir.resolve()
+        if resolved == resolved_db_dir or resolved.is_relative_to(resolved_db_dir):
+            raise MasterKeyError(
+                "VOXELPOD_MASTER_KEY_FILE must not reside inside the SQLite app directory "
+                f"({resolved_db_dir}). Keep the master key separate from the database."
+            )
+        if resolved.exists():
+            return load_master_key_from_file(settings.master_key_file, db_dir=db_dir)
+        if env_key:
+            return decode_master_key(env_key)
+        if not db_file.exists():
+            generated = generate_master_key()
+            _write_auto_generated_key_file(resolved, generated)
+            logger.warning(
+                "Generated a new 256-bit master encryption key at %s (mode 0600). "
+                "Keep a separate backup of this key outside %s.",
+                resolved,
+                resolved_db_dir,
+            )
+            return decode_master_key(generated)
+        raise MasterKeyError(
+            f"Master key file does not exist: {resolved}. "
+            "Refusing to auto-generate a new key because an existing database was found at "
+            f"{db_file}."
+        )
+
+    if env_key:
+        return decode_master_key(env_key)
 
     raise MasterKeyError(
         "No master encryption key configured. Set VOXELPOD_MASTER_KEY_FILE (recommended) "

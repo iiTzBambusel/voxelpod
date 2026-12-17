@@ -1,4 +1,4 @@
-"""Crafty-simple general-purpose server schedule manager backed by APScheduler."""
+"""General-purpose server schedule manager backed by APScheduler."""
 
 from __future__ import annotations
 

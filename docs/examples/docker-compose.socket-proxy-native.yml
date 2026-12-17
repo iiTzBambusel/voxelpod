@@ -1,0 +1,32 @@
+# Socket proxy for native Linux VoxelPod deployments (systemd / bare-metal).
+# Binds strictly to 127.0.0.1:2375 so only local host processes can reach it.
+# Minecraft servers still run as isolated Docker containers on 'voxelpod-mc'.
+
+services:
+  socket-proxy:
+    image: wollomatic/socket-proxy:1
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    group_add:
+      - "${DOCKER_GID:-986}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    ports:
+      - "127.0.0.1:2375:2375"
+    command:
+      - -loglevel=info
+      - -listenip=0.0.0.0
+      # Docker NAT rewrites host loopback connections into the bridge gateway IP.
+      - -allowfrom=127.0.0.1/32,172.16.0.0/12,192.168.0.0/16,10.0.0.0/8
+      - -allowGET=^(/v1\.[0-9]+)?(/(_ping|version|events|images/json|containers/json|containers/[a-zA-Z0-9_.-]+/(json|logs|stats)))$
+      - -allowPOST=^(/v1\.[0-9]+)?(/containers/create|/containers/[a-zA-Z0-9_.-]+/(start|stop|restart)|/images/create)$
+      - -allowDELETE=^(/v1\.[0-9]+)?/containers/[a-zA-Z0-9_.-]+$
+
+networks:
+  voxelpod-mc:
+    name: voxelpod-mc
+    driver: bridge

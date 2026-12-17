@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import codecs
 import json
+import logging
+import os
+import re
+import socket
 import struct
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -32,6 +36,10 @@ RCON_SECRET_FILENAME = ".voxelpod-rcon-secret"  # noqa: S105 - filename, not a p
 CF_API_KEY_SECRET_FILENAME = ".voxelpod-cf-api-key"  # noqa: S105 - filename, not a key
 RCON_PORT = 25575
 _MAX_DOCKER_LOG_FRAME_BYTES = 16 * 1024 * 1024
+_SAFE_VOLUME_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+_SAFE_CONTAINER_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
+
+logger = logging.getLogger("voxelpod.provider.docker")
 
 
 def _is_docker_multiplex_header(header: bytes) -> bool:
@@ -224,7 +232,8 @@ class DockerItzgProvider:
         *,
         proxy_url: str,
         data_dir: Path,
-        host_data_dir: str,
+        host_data_dir: str | None = None,
+        data_volume: str | None = None,
         uid: int = 1000,
         gid: int = 1000,
         mc_network: str = "voxelpod-mc",
@@ -235,7 +244,12 @@ class DockerItzgProvider:
     ) -> None:
         self._proxy_url = proxy_url.rstrip("/")
         self._data_dir = data_dir.resolve()
-        self._host_data_dir = validate_host_data_dir(host_data_dir).as_posix()
+        self._host_data_dir: str | None = (
+            validate_host_data_dir(host_data_dir).as_posix() if host_data_dir else None
+        )
+        self._data_volume: str | None = (
+            self._validate_volume_name(data_volume) if data_volume else None
+        )
         self._uid = uid
         self._gid = gid
         self._mc_network = mc_network
@@ -246,6 +260,74 @@ class DockerItzgProvider:
             base_url=self._proxy_url,
             timeout=httpx.Timeout(30.0, connect=5.0),
             transport=transport,
+        )
+
+    @staticmethod
+    def _validate_volume_name(volume_name: str) -> str:
+        cleaned = volume_name.strip()
+        if not _SAFE_VOLUME_NAME_RE.fullmatch(cleaned):
+            raise ProviderError(f"Invalid Docker volume name: {volume_name!r}")
+        return cleaned
+
+    async def resolve_data_mount(self) -> None:
+        """Auto-detect the host bind path or Docker volume backing data_dir."""
+        if self._host_data_dir is not None or self._data_volume is not None:
+            return
+
+        self_id = os.environ.get("HOSTNAME", "").strip() or socket.gethostname().strip()
+        if not _SAFE_CONTAINER_ID_RE.fullmatch(self_id):
+            raise ProviderError(
+                "Could not determine container ID for mount auto-detection. "
+                "Set VOXELPOD_HOST_DATA_DIR explicitly."
+            )
+
+        try:
+            response = await self._client.get(f"{self._api_prefix}/containers/{self_id}/json")
+        except httpx.HTTPError as exc:
+            raise ProviderError(
+                f"HTTP error while auto-detecting Docker mount for '{self._data_dir}': {exc}"
+            ) from exc
+
+        if response.status_code != 200:
+            raise ProviderError(
+                f"Could not inspect container '{self_id}' for mount auto-detection "
+                f"(HTTP {response.status_code}). Set VOXELPOD_HOST_DATA_DIR explicitly."
+            )
+
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise ProviderError("Invalid JSON received while auto-detecting Docker mount.") from exc
+
+        target_dest = self._data_dir.as_posix()
+        mounts = payload.get("Mounts") if isinstance(payload, dict) else None
+        if isinstance(mounts, list):
+            for mount in mounts:
+                if not isinstance(mount, dict):
+                    continue
+                if mount.get("Destination") != target_dest:
+                    continue
+                mount_type = mount.get("Type")
+                if mount_type == "volume" and mount.get("Name"):
+                    self._data_volume = self._validate_volume_name(str(mount["Name"]))
+                    logger.info(
+                        "Auto-detected Docker volume '%s' for %s (using VolumeOptions.Subpath).",
+                        self._data_volume,
+                        target_dest,
+                    )
+                    return
+                if mount_type == "bind" and mount.get("Source"):
+                    self._host_data_dir = validate_host_data_dir(str(mount["Source"])).as_posix()
+                    logger.info(
+                        "Auto-detected host bind path '%s' for %s.",
+                        self._host_data_dir,
+                        target_dest,
+                    )
+                    return
+
+        raise ProviderError(
+            f"Could not auto-detect Docker mount for '{target_dest}'. "
+            "Set VOXELPOD_HOST_DATA_DIR explicitly."
         )
 
     async def aclose(self) -> None:
@@ -338,7 +420,9 @@ class DockerItzgProvider:
         elif cf_secret_path.exists():
             cf_secret_path.unlink(missing_ok=True)
 
-        host_server_dir = f"{self._host_data_dir}/servers/{spec.server_id}"
+        if self._host_data_dir is None and self._data_volume is None:
+            await self.resolve_data_mount()
+
         container_name = f"voxelpod-mc-{spec.server_id}"
 
         env_map: dict[str, str] = {
@@ -380,6 +464,35 @@ class DockerItzgProvider:
                 env_map["FTB_MODPACK_VERSION_ID"] = spec.modpack.version_id
         env_list = [f"{key}={value}" for key, value in env_map.items()]
 
+        host_config: dict[str, Any] = {
+            "Privileged": False,
+            "SecurityOpt": ["no-new-privileges:true"],
+            "CapDrop": ["ALL"],
+            "Memory": (spec.memory_mb + calculate_container_headroom_mb(spec.memory_mb))
+            * 1024
+            * 1024,
+            "PortBindings": {
+                "25565/tcp": [
+                    {
+                        "HostIp": self._mc_bind_address,
+                        "HostPort": str(spec.host_port),
+                    }
+                ]
+            },
+            "NetworkMode": self._mc_network,
+        }
+        if self._data_volume is not None:
+            host_config["Mounts"] = [
+                {
+                    "Type": "volume",
+                    "Source": self._data_volume,
+                    "Target": "/data",
+                    "VolumeOptions": {"Subpath": f"servers/{spec.server_id}"},
+                }
+            ]
+        else:
+            host_config["Binds"] = [f"{self._host_data_dir}/servers/{spec.server_id}:/data"]
+
         payload: dict[str, Any] = {
             "Image": spec.image,
             "User": f"{self._uid}:{self._gid}",
@@ -389,24 +502,7 @@ class DockerItzgProvider:
                 "voxelpod.server_id": spec.server_id,
             },
             "ExposedPorts": {"25565/tcp": {}},
-            "HostConfig": {
-                "Binds": [f"{host_server_dir}:/data"],
-                "Privileged": False,
-                "SecurityOpt": ["no-new-privileges:true"],
-                "CapDrop": ["ALL"],
-                "Memory": (spec.memory_mb + calculate_container_headroom_mb(spec.memory_mb))
-                * 1024
-                * 1024,
-                "PortBindings": {
-                    "25565/tcp": [
-                        {
-                            "HostIp": self._mc_bind_address,
-                            "HostPort": str(spec.host_port),
-                        }
-                    ]
-                },
-                "NetworkMode": self._mc_network,
-            },
+            "HostConfig": host_config,
         }
 
         try:
