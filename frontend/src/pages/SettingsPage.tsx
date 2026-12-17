@@ -5,6 +5,7 @@ import {
   getCurseForgeSettings,
   saveCurseForgeKey,
 } from "../api/settings";
+import { ThemeSwitcher } from "../components/ThemeSwitcher";
 import type { CurseForgeSettingsStatus } from "../types/modpack";
 
 export function SettingsPage() {
@@ -75,32 +76,45 @@ export function SettingsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-semibold text-white">Settings</h1>
-        <p className="text-sm text-slate-400">
-          Manage encrypted API credentials and integration settings.
+        <h1 className="text-xl font-semibold text-vp-text">Settings</h1>
+        <p className="text-sm text-vp-muted">
+          Manage appearance, encrypted API credentials, and integration settings.
         </p>
       </div>
+
+      <section className="rounded-2xl border border-vp-border bg-vp-surface p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-base font-semibold text-vp-text">Appearance</h2>
+            <p className="mt-1 text-sm text-vp-muted">
+              Theme preference is stored locally in this browser. Live Console stays dark for log
+              readability.
+            </p>
+          </div>
+          <ThemeSwitcher />
+        </div>
+      </section>
 
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-sm text-rose-200"
+          className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-sm text-rose-700 dark:text-rose-200"
         >
           {error}
         </div>
       )}
 
       {notice && (
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-sm text-emerald-200">
+        <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3.5 text-sm text-emerald-700 dark:text-emerald-200">
           {notice}
         </div>
       )}
 
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-800 pb-4">
+      <section className="rounded-2xl border border-vp-border bg-vp-surface p-4 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-vp-border pb-4">
           <div>
-            <h2 className="text-base font-semibold text-white">CurseForge API Key</h2>
-            <p className="mt-1 text-sm text-slate-400">
+            <h2 className="text-base font-semibold text-vp-text">CurseForge API Key</h2>
+            <p className="mt-1 text-sm text-vp-muted">
               Required to search and browse CurseForge modpacks in VoxelPod. Stored encrypted
               with AES-256-GCM and never returned to the browser.
             </p>
@@ -109,8 +123,8 @@ export function SettingsPage() {
             <span
               className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
                 status.configured
-                  ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30"
-                  : "bg-slate-800 text-slate-400 ring-1 ring-slate-700"
+                  ? "bg-emerald-500/12 text-emerald-700 ring-1 ring-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30"
+                  : "bg-vp-surface-muted text-vp-muted ring-1 ring-vp-border-strong"
               }`}
             >
               {status.configured ? "Configured" : "Not configured"}
@@ -119,14 +133,14 @@ export function SettingsPage() {
         </div>
 
         {status?.configured && status.updated_at && (
-          <p className="mt-3 text-xs text-slate-400">
+          <p className="mt-3 text-xs text-vp-muted">
             Last updated: {new Date(status.updated_at).toLocaleString()}
           </p>
         )}
 
         <form noValidate onSubmit={(e) => void handleSave(e)} className="mt-4 space-y-4">
           <div>
-            <label htmlFor="cf-api-key" className="block text-sm font-medium text-slate-200">
+            <label htmlFor="cf-api-key" className="block text-sm font-medium text-vp-text-secondary">
               {status?.configured ? "Replace CurseForge API Key" : "Enter CurseForge API Key"}
             </label>
             <input
@@ -141,20 +155,22 @@ export function SettingsPage() {
               }}
               placeholder="Paste your CurseForge Eternal API key..."
               aria-invalid={Boolean(fieldError)}
-              className={`mt-1.5 block w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none ${
+              className={`mt-1.5 block w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text placeholder-vp-subtle focus:outline-none ${
                 fieldError
                   ? "border-rose-500 focus:border-rose-500"
-                  : "border-slate-700 focus:border-emerald-500"
+                  : "border-vp-border-strong focus:border-vp-accent"
               }`}
             />
-            {fieldError && <p className="mt-1 text-xs text-rose-400">{fieldError}</p>}
-            <p className="mt-1.5 text-xs text-slate-400">
+            {fieldError && (
+              <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{fieldError}</p>
+            )}
+            <p className="mt-1.5 text-xs text-vp-muted">
               You can create a free key in the{" "}
               <a
                 href="https://console.curseforge.com/"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-emerald-400 underline hover:text-emerald-300"
+                className="text-vp-accent underline hover:text-vp-accent-hover"
               >
                 CurseForge Developer Console
               </a>
@@ -162,12 +178,12 @@ export function SettingsPage() {
             </p>
           </div>
 
-          <label className="flex items-center gap-2 text-xs text-slate-300">
+          <label className="flex items-center gap-2 text-xs text-vp-text-secondary">
             <input
               type="checkbox"
               checked={verify}
               onChange={(e) => setVerify(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-700 bg-slate-950 text-emerald-600 focus:ring-emerald-500"
+              className="h-4 w-4 rounded border-vp-border-strong bg-vp-input accent-vp-accent focus:ring-vp-accent"
             />
             Verify key with CurseForge before saving
           </label>
@@ -176,7 +192,7 @@ export function SettingsPage() {
             <button
               type="submit"
               disabled={saving || !apiKey.trim()}
-              className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+              className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
             >
               {saving ? "Saving..." : status?.configured ? "Update Key" : "Save Key"}
             </button>
@@ -186,7 +202,7 @@ export function SettingsPage() {
                 type="button"
                 onClick={() => void handleDelete()}
                 disabled={removing}
-                className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-sm font-medium text-rose-200 hover:bg-rose-500/20 disabled:opacity-50"
+                className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-sm font-medium text-rose-700 hover:bg-rose-500/20 disabled:opacity-50 dark:text-rose-200"
               >
                 {removing ? "Removing..." : "Remove Key"}
               </button>

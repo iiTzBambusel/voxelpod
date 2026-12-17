@@ -151,20 +151,20 @@ export function PlayerActionModal({
       ? "bg-rose-600 hover:bg-rose-500"
       : copy.confirmTone === "amber"
         ? "bg-amber-600 hover:bg-amber-500"
-        : "bg-indigo-600 hover:bg-indigo-500";
+        : "bg-vp-accent hover:bg-vp-accent-hover";
 
   return (
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={onClose}
-      className="m-auto max-h-[90vh] w-full max-w-[95vw] flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 p-0 text-slate-100 shadow-2xl open:flex open:flex-col sm:w-[90vw] sm:max-w-2xl"
+      className="m-auto max-h-[90vh] w-full max-w-[95vw] flex-col overflow-hidden rounded-2xl border border-vp-border bg-vp-surface p-0 text-vp-text shadow-2xl open:flex open:flex-col sm:w-[90vw] sm:max-w-2xl"
     >
-      <div className="border-b border-slate-800 px-5 py-4">
-        <h1 id={titleId} className="text-base font-semibold text-white">
+      <div className="border-b border-vp-border px-5 py-4">
+        <h1 id={titleId} className="text-base font-semibold text-vp-text">
           {copy.title}
         </h1>
-        <p className="mt-1 text-xs text-slate-400">{copy.description}</p>
+        <p className="mt-1 text-xs text-vp-muted">{copy.description}</p>
       </div>
 
       <form
@@ -175,14 +175,14 @@ export function PlayerActionModal({
         {submitError && (
           <div
             role="alert"
-            className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-200"
+            className="rounded-lg border border-rose-500/35 bg-rose-500/10 p-3 text-sm text-rose-700 dark:text-rose-200"
           >
             {submitError}
           </div>
         )}
 
         <div>
-          <label htmlFor={usernameId} className="block text-xs font-medium text-slate-300">
+          <label htmlFor={usernameId} className="block text-xs font-medium text-vp-text-secondary">
             Minecraft Username
           </label>
           <input
@@ -197,19 +197,21 @@ export function PlayerActionModal({
               setUsername(e.target.value);
               setUsernameError(null);
             }}
-            className={`mt-1.5 w-full rounded-lg border px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none ${
+            className={`mt-1.5 w-full rounded-lg border px-3 py-2 text-sm placeholder-vp-subtle focus:outline-none ${
               locked
-                ? "border-slate-800 bg-slate-950/60 text-slate-300"
-                : "border-slate-700 bg-slate-950 focus:border-indigo-500"
+                ? "border-vp-border bg-vp-surface-muted text-vp-text-secondary"
+                : "border-vp-border-strong bg-vp-input text-vp-text focus:border-vp-accent"
             }`}
           />
-          {usernameError && <p className="mt-1.5 text-xs text-rose-300">{usernameError}</p>}
+          {usernameError && (
+            <p className="mt-1.5 text-xs text-rose-600 dark:text-rose-300">{usernameError}</p>
+          )}
         </div>
 
         {copy.showReason && (
           <div>
-            <label htmlFor={reasonId} className="block text-xs font-medium text-slate-300">
-              Reason <span className="text-slate-500">(Optional)</span>
+            <label htmlFor={reasonId} className="block text-xs font-medium text-vp-text-secondary">
+              Reason <span className="text-vp-subtle">(Optional)</span>
             </label>
             <input
               id={reasonId}
@@ -222,18 +224,20 @@ export function PlayerActionModal({
                 setReason(e.target.value);
                 setReasonError(null);
               }}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+              className="mt-1.5 w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none"
             />
-            {reasonError && <p className="mt-1.5 text-xs text-rose-300">{reasonError}</p>}
+            {reasonError && (
+              <p className="mt-1.5 text-xs text-rose-600 dark:text-rose-300">{reasonError}</p>
+            )}
           </div>
         )}
 
-        <div className="flex flex-wrap justify-end gap-2.5 border-t border-slate-800 pt-4">
+        <div className="flex flex-wrap justify-end gap-2.5 border-t border-vp-border pt-4">
           <button
             type="button"
             disabled={submitting || busy}
             onClick={onClose}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+            className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-50"
           >
             Cancel
           </button>

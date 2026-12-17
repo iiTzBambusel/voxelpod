@@ -221,21 +221,21 @@ export function ScheduleModal({
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={onClose}
-      className="m-auto max-h-[90vh] w-full max-w-[95vw] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900 p-4 text-slate-100 shadow-2xl sm:w-[90vw] sm:max-w-5xl sm:p-6"
+      className="m-auto max-h-[90vh] w-full max-w-[95vw] overflow-y-auto rounded-2xl border border-vp-border bg-vp-surface p-4 text-vp-text shadow-2xl sm:w-[90vw] sm:max-w-5xl sm:p-6"
     >
-      <div className="flex items-center justify-between gap-4 border-b border-slate-800 pb-4">
+      <div className="flex items-center justify-between gap-4 border-b border-vp-border pb-4">
         <div>
-          <h1 id={titleId} className="text-lg font-semibold text-white">
+          <h1 id={titleId} className="text-lg font-semibold text-vp-text">
             {schedule ? "Edit Schedule" : "New Server Schedule"}
           </h1>
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1 text-sm text-vp-muted">
             Automate server starts, restarts, shutdowns, backups, or console commands (UTC).
           </p>
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="rounded-lg px-2.5 py-1 text-sm text-slate-400 hover:bg-slate-800 hover:text-white"
+          className="rounded-lg px-2.5 py-1 text-sm text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
         >
           Close
         </button>
@@ -244,7 +244,7 @@ export function ScheduleModal({
       {error && (
         <div
           role="alert"
-          className="mt-4 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-200"
+          className="mt-4 rounded-lg border border-rose-500/35 bg-rose-500/10 p-3 text-sm text-rose-700 dark:text-rose-200"
         >
           {error}
         </div>
@@ -252,7 +252,7 @@ export function ScheduleModal({
 
       <form noValidate onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4">
         <div>
-          <label htmlFor={nameId} className="block text-xs font-medium text-slate-300">
+          <label htmlFor={nameId} className="block text-xs font-medium text-vp-text-secondary">
             Schedule Name
           </label>
           <input
@@ -267,17 +267,19 @@ export function ScheduleModal({
             }}
             placeholder="e.g. Nightly Backup"
             aria-invalid={Boolean(fieldErrors.name)}
-            className={`mt-1 w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none ${
+            className={`mt-1 w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text placeholder-vp-subtle focus:outline-none ${
               fieldErrors.name
                 ? "border-rose-500 focus:border-rose-500"
-                : "border-slate-700 focus:border-indigo-500"
+                : "border-vp-border-strong focus:border-vp-accent"
             }`}
           />
-          {fieldErrors.name && <p className="mt-1 text-xs text-rose-400">{fieldErrors.name}</p>}
+          {fieldErrors.name && (
+            <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{fieldErrors.name}</p>
+          )}
         </div>
 
         <div>
-          <label htmlFor={actionId} className="block text-xs font-medium text-slate-300">
+          <label htmlFor={actionId} className="block text-xs font-medium text-vp-text-secondary">
             Action
           </label>
           <select
@@ -291,7 +293,7 @@ export function ScheduleModal({
                 customCommand: "",
               }));
             }}
-            className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none"
           >
             <option value="backup_server">Backup Server</option>
             <option value="restart_server">Restart Server</option>
@@ -303,11 +305,14 @@ export function ScheduleModal({
 
         {action === "backup_server" && (
           <div>
-            <label htmlFor={configSelectId} className="block text-xs font-medium text-slate-300">
+            <label
+              htmlFor={configSelectId}
+              className="block text-xs font-medium text-vp-text-secondary"
+            >
               Backup Configuration
             </label>
             {backupConfigs.length === 0 ? (
-              <p className="mt-1 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-200">
+              <p className="mt-1 rounded-lg border border-amber-500/35 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200">
                 Create a Backup Configuration in the Backups tab first.
               </p>
             ) : (
@@ -318,7 +323,7 @@ export function ScheduleModal({
                   setBackupConfigId(e.target.value);
                   setFieldErrors((prev) => ({ ...prev, backupConfigId: "" }));
                 }}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none"
               >
                 {backupConfigs.map((cfg) => (
                   <option key={cfg.id} value={cfg.id}>
@@ -328,14 +333,16 @@ export function ScheduleModal({
               </select>
             )}
             {fieldErrors.backupConfigId && (
-              <p className="mt-1 text-xs text-rose-400">{fieldErrors.backupConfigId}</p>
+              <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                {fieldErrors.backupConfigId}
+              </p>
             )}
           </div>
         )}
 
         {action === "custom_command" && (
           <div>
-            <label htmlFor={cmdId} className="block text-xs font-medium text-slate-300">
+            <label htmlFor={cmdId} className="block text-xs font-medium text-vp-text-secondary">
               RCON Command
             </label>
             <input
@@ -349,21 +356,23 @@ export function ScheduleModal({
               }}
               placeholder="e.g. say Server maintenance in 10 minutes"
               aria-invalid={Boolean(fieldErrors.customCommand)}
-              className={`mt-1 w-full rounded-lg border bg-slate-950 px-3 py-2 font-mono text-xs text-white placeholder-slate-500 focus:outline-none ${
+              className={`mt-1 w-full rounded-lg border bg-vp-input px-3 py-2 font-mono text-xs text-vp-text placeholder-vp-subtle focus:outline-none ${
                 fieldErrors.customCommand
                   ? "border-rose-500 focus:border-rose-500"
-                  : "border-slate-700 focus:border-indigo-500"
+                  : "border-vp-border-strong focus:border-vp-accent"
               }`}
             />
             {fieldErrors.customCommand && (
-              <p className="mt-1 text-xs text-rose-400">{fieldErrors.customCommand}</p>
+              <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                {fieldErrors.customCommand}
+              </p>
             )}
           </div>
         )}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label htmlFor={typeId} className="block text-xs font-medium text-slate-300">
+            <label htmlFor={typeId} className="block text-xs font-medium text-vp-text-secondary">
               Frequency
             </label>
             <select
@@ -379,7 +388,7 @@ export function ScheduleModal({
                   daysOfWeek: "",
                 }));
               }}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none"
             >
               <option value="daily">Daily</option>
               <option value="every_x_days">Every X Days</option>
@@ -391,7 +400,10 @@ export function ScheduleModal({
           {scheduleType === "interval" ? (
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label htmlFor={intervalValId} className="block text-xs font-medium text-slate-300">
+                <label
+                  htmlFor={intervalValId}
+                  className="block text-xs font-medium text-vp-text-secondary"
+                >
                   Every
                 </label>
                 <input
@@ -404,20 +416,22 @@ export function ScheduleModal({
                     setIntervalValue(e.target.value);
                     setFieldErrors((prev) => ({ ...prev, intervalValue: "" }));
                   }}
-                  className={`mt-1 w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none ${
+                  className={`mt-1 w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text focus:outline-none ${
                     fieldErrors.intervalValue
                       ? "border-rose-500 focus:border-rose-500"
-                      : "border-slate-700 focus:border-indigo-500"
+                      : "border-vp-border-strong focus:border-vp-accent"
                   }`}
                 />
                 {fieldErrors.intervalValue && (
-                  <p className="mt-1 text-xs text-rose-400">{fieldErrors.intervalValue}</p>
+                  <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                    {fieldErrors.intervalValue}
+                  </p>
                 )}
               </div>
               <div>
                 <label
                   htmlFor={intervalUnitId}
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-vp-text-secondary"
                 >
                   Unit
                 </label>
@@ -425,7 +439,7 @@ export function ScheduleModal({
                   id={intervalUnitId}
                   value={intervalUnit}
                   onChange={(e) => setIntervalUnit(e.target.value as IntervalUnit)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-vp-border-strong bg-vp-input px-2.5 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none"
                 >
                   <option value="minutes">Minutes</option>
                   <option value="hours">Hours</option>
@@ -435,7 +449,7 @@ export function ScheduleModal({
             </div>
           ) : (
             <div>
-              <label htmlFor={timeId} className="block text-xs font-medium text-slate-300">
+              <label htmlFor={timeId} className="block text-xs font-medium text-vp-text-secondary">
                 Time (UTC)
               </label>
               <div className="mt-1">
@@ -450,7 +464,9 @@ export function ScheduleModal({
                 />
               </div>
               {fieldErrors.timeOfDay && (
-                <p className="mt-1 text-xs text-rose-400">{fieldErrors.timeOfDay}</p>
+                <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                  {fieldErrors.timeOfDay}
+                </p>
               )}
             </div>
           )}
@@ -458,7 +474,10 @@ export function ScheduleModal({
 
         {scheduleType === "every_x_days" && (
           <div>
-            <label htmlFor={everyDaysId} className="block text-xs font-medium text-slate-300">
+            <label
+              htmlFor={everyDaysId}
+              className="block text-xs font-medium text-vp-text-secondary"
+            >
               Repeat Every (Days)
             </label>
             <div className="mt-1 flex items-center gap-2">
@@ -472,23 +491,25 @@ export function ScheduleModal({
                   setEveryXDays(e.target.value);
                   setFieldErrors((prev) => ({ ...prev, everyXDays: "" }));
                 }}
-                className={`w-28 rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none ${
+                className={`w-28 rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text focus:outline-none ${
                   fieldErrors.everyXDays
                     ? "border-rose-500 focus:border-rose-500"
-                    : "border-slate-700 focus:border-indigo-500"
+                    : "border-vp-border-strong focus:border-vp-accent"
                 }`}
               />
-              <span className="text-xs text-slate-400">days</span>
+              <span className="text-xs text-vp-muted">days</span>
             </div>
             {fieldErrors.everyXDays && (
-              <p className="mt-1 text-xs text-rose-400">{fieldErrors.everyXDays}</p>
+              <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                {fieldErrors.everyXDays}
+              </p>
             )}
           </div>
         )}
 
         {scheduleType === "weekly" && (
           <div>
-            <span className="block text-xs font-medium text-slate-300">Days of Week</span>
+            <span className="block text-xs font-medium text-vp-text-secondary">Days of Week</span>
             <div className="mt-1.5 flex flex-wrap gap-1.5">
               {WEEKDAYS.map((day) => {
                 const selected = daysOfWeek.includes(day.value);
@@ -500,8 +521,8 @@ export function ScheduleModal({
                     onClick={() => toggleWeekday(day.value)}
                     className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                       selected
-                        ? "bg-indigo-600 text-white"
-                        : "border border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800"
+                        ? "bg-vp-accent text-white"
+                        : "border border-vp-border-strong bg-vp-input text-vp-text-secondary hover:bg-vp-elevated"
                     }`}
                   >
                     {day.short}
@@ -510,7 +531,9 @@ export function ScheduleModal({
               })}
             </div>
             {fieldErrors.daysOfWeek && (
-              <p className="mt-1 text-xs text-rose-400">{fieldErrors.daysOfWeek}</p>
+              <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                {fieldErrors.daysOfWeek}
+              </p>
             )}
           </div>
         )}
@@ -522,9 +545,9 @@ export function ScheduleModal({
               type="checkbox"
               checked={enabled}
               onChange={(e) => setEnabled(e.target.checked)}
-              className="h-4 w-4 rounded accent-indigo-500"
+              className="h-4 w-4 rounded accent-vp-accent"
             />
-            <span className="text-slate-200">Schedule enabled</span>
+            <span className="text-vp-text-secondary">Schedule enabled</span>
           </label>
           <label
             htmlFor={deleteAfterId}
@@ -535,24 +558,24 @@ export function ScheduleModal({
               type="checkbox"
               checked={deleteAfter}
               onChange={(e) => setDeleteAfter(e.target.checked)}
-              className="h-4 w-4 rounded accent-indigo-500"
+              className="h-4 w-4 rounded accent-vp-accent"
             />
-            <span className="text-slate-200">Delete schedule after one execution</span>
+            <span className="text-vp-text-secondary">Delete schedule after one execution</span>
           </label>
         </div>
 
-        <div className="flex flex-col-reverse gap-2 border-t border-slate-800 pt-4 sm:flex-row sm:justify-end">
+        <div className="flex flex-col-reverse gap-2 border-t border-vp-border pt-4 sm:flex-row sm:justify-end">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
+            className="rounded-lg border border-vp-border-strong bg-vp-elevated px-4 py-2 text-sm font-medium text-vp-text hover:bg-vp-surface-muted"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={submitting || (action === "backup_server" && backupConfigs.length === 0)}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+            className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
           >
             {submitting ? "Saving..." : schedule ? "Save Changes" : "Create Schedule"}
           </button>

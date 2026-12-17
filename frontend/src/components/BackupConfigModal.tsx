@@ -124,21 +124,21 @@ export function BackupConfigModal({
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={onClose}
-      className="m-auto max-h-[90vh] w-full max-w-[95vw] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900 p-4 text-slate-100 shadow-2xl sm:w-[90vw] sm:max-w-5xl sm:p-6"
+      className="m-auto max-h-[90vh] w-full max-w-[95vw] overflow-y-auto rounded-2xl border border-vp-border bg-vp-surface p-4 text-vp-text shadow-2xl sm:w-[90vw] sm:max-w-5xl sm:p-6"
     >
-      <div className="flex items-center justify-between gap-4 border-b border-slate-800 pb-4">
+      <div className="flex items-center justify-between gap-4 border-b border-vp-border pb-4">
         <div>
-          <h1 id={titleId} className="text-lg font-semibold text-white">
+          <h1 id={titleId} className="text-lg font-semibold text-vp-text">
             {config ? "Edit Backup Configuration" : "New Backup Configuration"}
           </h1>
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1 text-sm text-vp-muted">
             Define a reusable backup profile with its own retention, exclusions, and RCON hooks.
           </p>
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="rounded-lg px-2.5 py-1 text-sm text-slate-400 hover:bg-slate-800 hover:text-white"
+          className="rounded-lg px-2.5 py-1 text-sm text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
         >
           Close
         </button>
@@ -147,7 +147,7 @@ export function BackupConfigModal({
       {error && (
         <div
           role="alert"
-          className="mt-4 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-200"
+          className="mt-4 rounded-lg border border-rose-500/35 bg-rose-500/10 p-3 text-sm text-rose-700 dark:text-rose-200"
         >
           {error}
         </div>
@@ -156,7 +156,7 @@ export function BackupConfigModal({
       <form noValidate onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label htmlFor={nameId} className="block text-xs font-medium text-slate-300">
+            <label htmlFor={nameId} className="block text-xs font-medium text-vp-text-secondary">
               Profile Name
             </label>
             <input
@@ -171,18 +171,18 @@ export function BackupConfigModal({
               }}
               placeholder="e.g. Nightly Cold Backup"
               aria-invalid={Boolean(fieldErrors.name)}
-              className={`mt-1 w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none ${
+              className={`mt-1 w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text placeholder-vp-subtle focus:outline-none ${
                 fieldErrors.name
                   ? "border-rose-500 focus:border-rose-500"
-                  : "border-slate-700 focus:border-indigo-500"
+                  : "border-vp-border-strong focus:border-vp-accent"
               }`}
             />
             {fieldErrors.name && (
-              <p className="mt-1 text-xs text-rose-400">{fieldErrors.name}</p>
+              <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{fieldErrors.name}</p>
             )}
           </div>
           <div>
-            <label htmlFor={maxBackupsId} className="block text-xs font-medium text-slate-300">
+            <label htmlFor={maxBackupsId} className="block text-xs font-medium text-vp-text-secondary">
               Keep Last Backups (Retention)
             </label>
             <input
@@ -196,26 +196,28 @@ export function BackupConfigModal({
                 setFieldErrors((prev) => ({ ...prev, maxBackups: "" }));
               }}
               aria-invalid={Boolean(fieldErrors.maxBackups)}
-              className={`mt-1 w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none ${
+              className={`mt-1 w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text focus:outline-none ${
                 fieldErrors.maxBackups
                   ? "border-rose-500 focus:border-rose-500"
-                  : "border-slate-700 focus:border-indigo-500"
+                  : "border-vp-border-strong focus:border-vp-accent"
               }`}
             />
             {fieldErrors.maxBackups && (
-              <p className="mt-1 text-xs text-rose-400">{fieldErrors.maxBackups}</p>
+              <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                {fieldErrors.maxBackups}
+              </p>
             )}
           </div>
         </div>
 
         <fieldset className="space-y-2">
-          <legend className="text-xs font-medium text-slate-300">Backup Mode</legend>
+          <legend className="text-xs font-medium text-vp-text-secondary">Backup Mode</legend>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <label
               className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-sm ${
                 mode === "live"
-                  ? "border-indigo-500 bg-indigo-500/10 text-white"
-                  : "border-slate-800 bg-slate-950/60 text-slate-300"
+                  ? "border-vp-accent bg-vp-accent-soft text-vp-text"
+                  : "border-vp-border bg-vp-surface-muted text-vp-text-secondary"
               }`}
             >
               <input
@@ -224,11 +226,11 @@ export function BackupConfigModal({
                 value="live"
                 checked={mode === "live"}
                 onChange={() => setMode("live")}
-                className="mt-0.5 accent-indigo-500"
+                className="mt-0.5 accent-vp-accent"
               />
               <span>
                 <strong className="block font-medium">Live Backup</strong>
-                <span className="mt-0.5 block text-xs text-slate-400">
+                <span className="mt-0.5 block text-xs text-vp-muted">
                   Saves online via RCON (<span className="font-mono">save-off</span> /{" "}
                   <span className="font-mono">save-all flush</span>) without stopping players.
                 </span>
@@ -238,8 +240,8 @@ export function BackupConfigModal({
             <label
               className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-sm ${
                 mode === "cold"
-                  ? "border-indigo-500 bg-indigo-500/10 text-white"
-                  : "border-slate-800 bg-slate-950/60 text-slate-300"
+                  ? "border-vp-accent bg-vp-accent-soft text-vp-text"
+                  : "border-vp-border bg-vp-surface-muted text-vp-text-secondary"
               }`}
             >
               <input
@@ -248,11 +250,11 @@ export function BackupConfigModal({
                 value="cold"
                 checked={mode === "cold"}
                 onChange={() => setMode("cold")}
-                className="mt-0.5 accent-indigo-500"
+                className="mt-0.5 accent-vp-accent"
               />
               <span>
                 <strong className="block font-medium">Cold Backup</strong>
-                <span className="mt-0.5 block text-xs text-slate-400">
+                <span className="mt-0.5 block text-xs text-vp-muted">
                   Cleanly stops the server, archives the world, and restarts automatically.
                 </span>
               </span>
@@ -260,8 +262,8 @@ export function BackupConfigModal({
           </div>
 
           {mode === "cold" && (
-            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-              <strong className="font-semibold text-amber-100">
+            <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
+              <strong className="font-semibold text-amber-900 dark:text-amber-100">
                 Built-in Player Countdown Included:
               </strong>{" "}
               When the server is running, VoxelPod automatically sends red in-game chat warnings
@@ -279,7 +281,7 @@ export function BackupConfigModal({
 
         <div className="space-y-4">
           <div>
-            <label htmlFor={beforeId} className="block text-xs font-medium text-slate-300">
+            <label htmlFor={beforeId} className="block text-xs font-medium text-vp-text-secondary">
               Before Commands (optional, one RCON command per line)
             </label>
             <textarea
@@ -288,11 +290,11 @@ export function BackupConfigModal({
               value={beforeText}
               onChange={(e) => setBeforeText(e.target.value)}
               placeholder="say Starting backup..."
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 font-mono text-xs text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none"
             />
           </div>
           <div>
-            <label htmlFor={afterId} className="block text-xs font-medium text-slate-300">
+            <label htmlFor={afterId} className="block text-xs font-medium text-vp-text-secondary">
               After Commands (optional, one RCON command per line)
             </label>
             <textarea
@@ -301,23 +303,23 @@ export function BackupConfigModal({
               value={afterText}
               onChange={(e) => setAfterText(e.target.value)}
               placeholder="say Backup complete!"
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 font-mono text-xs text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none"
             />
           </div>
         </div>
 
-        <div className="flex flex-col-reverse gap-2 border-t border-slate-800 pt-4 sm:flex-row sm:justify-end">
+        <div className="flex flex-col-reverse gap-2 border-t border-vp-border pt-4 sm:flex-row sm:justify-end">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
+            className="rounded-lg border border-vp-border-strong bg-vp-elevated px-4 py-2 text-sm font-medium text-vp-text hover:bg-vp-surface-muted"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={submitting}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+            className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
           >
             {submitting ? "Saving..." : config ? "Save Changes" : "Create Profile"}
           </button>

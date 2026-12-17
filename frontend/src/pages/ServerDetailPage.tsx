@@ -135,7 +135,7 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
 
   if (loading && !server) {
     return (
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-8 text-center text-sm text-slate-400">
+      <div className="rounded-2xl border border-vp-border bg-vp-surface p-8 text-center text-sm text-vp-muted">
         Loading server...
       </div>
     );
@@ -147,13 +147,13 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
         <button
           type="button"
           onClick={onBack}
-          className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm text-slate-200 hover:bg-slate-700"
+          className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-sm text-vp-text-secondary hover:bg-vp-elevated"
         >
           &larr; Back to Dashboard
         </button>
         <div
           role="alert"
-          className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200"
+          className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-4 text-sm text-rose-700 dark:text-rose-200"
         >
           {error ?? "Server not found."}
         </div>
@@ -171,17 +171,17 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
           <button
             type="button"
             onClick={onBack}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm font-medium text-slate-200 hover:bg-slate-700"
+            className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
           >
             &larr; Servers
           </button>
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-xl font-semibold text-white">{server.name}</h1>
+              <h1 className="text-xl font-semibold text-vp-text">{server.name}</h1>
               <RuntimeStateBadge state={server.runtime_state} health={server.runtime_health} />
               <OperationBadge operation={server.active_operation} />
             </div>
-            <p className="mt-0.5 font-mono text-xs text-slate-400">
+            <p className="mt-0.5 font-mono text-xs text-vp-muted">
               {server.id} · Port :{server.host_port} · {formatServerType(server.mc_type)}
               {server.modpack_platform
                 ? ` · ${server.modpack_name ?? server.modpack_project_id} (${server.modpack_version_name ?? "Latest"})`
@@ -197,7 +197,7 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
                 type="button"
                 disabled={locked}
                 onClick={() => void handleAction("stop")}
-                className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-sm font-medium text-amber-200 hover:bg-amber-500/20 disabled:opacity-40"
+                className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-sm font-medium text-amber-800 hover:bg-amber-500/20 disabled:opacity-40 dark:text-amber-200"
               >
                 Stop
               </button>
@@ -205,7 +205,7 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
                 type="button"
                 disabled={locked}
                 onClick={() => void handleAction("restart")}
-                className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3.5 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
               >
                 Restart
               </button>
@@ -224,7 +224,7 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
             type="button"
             disabled={locked}
             onClick={() => setEditOpen(true)}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+            className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3.5 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
           >
             Edit
           </button>
@@ -232,7 +232,7 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
             type="button"
             disabled={locked}
             onClick={() => setDeleteOpen(true)}
-            className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 py-2 text-sm font-medium text-rose-200 hover:bg-rose-500/20 disabled:opacity-40"
+            className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 py-2 text-sm font-medium text-rose-700 hover:bg-rose-500/20 disabled:opacity-40 dark:text-rose-200"
           >
             Delete
           </button>
@@ -242,7 +242,7 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-sm text-rose-200"
+          className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-sm text-rose-700 dark:text-rose-200"
         >
           {error}
         </div>
@@ -251,28 +251,28 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
       {server.last_error && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-sm text-rose-200"
+          className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-sm text-rose-700 dark:text-rose-200"
         >
           <span className="font-semibold">Last server error:</span> {server.last_error}
         </div>
       )}
 
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
-          <dt className="text-xs font-medium text-slate-400">
+        <div className="rounded-xl border border-vp-border bg-vp-surface p-3.5">
+          <dt className="text-xs font-medium text-vp-muted">
             {server.modpack_platform ? "Modpack" : "Server Type"}
           </dt>
-          <dd className="mt-1 text-sm font-medium text-white">
+          <dd className="mt-1 text-sm font-medium text-vp-text">
             {server.modpack_platform
               ? `${formatServerType(server.mc_type)} · ${server.modpack_name ?? server.modpack_project_id}`
               : formatServerType(server.mc_type)}
           </dd>
         </div>
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
-          <dt className="text-xs font-medium text-slate-400">
+        <div className="rounded-xl border border-vp-border bg-vp-surface p-3.5">
+          <dt className="text-xs font-medium text-vp-muted">
             {server.modpack_platform ? "Modpack Version" : "Minecraft Version"}
           </dt>
-          <dd className="mt-1 flex items-center gap-2 text-sm font-medium text-white">
+          <dd className="mt-1 flex items-center gap-2 text-sm font-medium text-vp-text">
             {server.modpack_platform ? (
               <span>{server.modpack_version_name ?? "Latest"}</span>
             ) : (
@@ -282,7 +282,7 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
                   <>
                     <span>{ver.primary}</span>
                     {ver.isLatestTag && (
-                      <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[11px] font-normal text-slate-400">
+                      <span className="rounded bg-vp-surface-muted px-1.5 py-0.5 text-[11px] font-normal text-vp-muted">
                         Auto-Latest
                       </span>
                     )}
@@ -292,20 +292,20 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
             )}
           </dd>
         </div>
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
-          <dt className="text-xs font-medium text-slate-400">Memory Limit</dt>
-          <dd className="mt-1 flex flex-wrap items-center gap-2 text-sm font-medium text-white">
+        <div className="rounded-xl border border-vp-border bg-vp-surface p-3.5">
+          <dt className="text-xs font-medium text-vp-muted">Memory Limit</dt>
+          <dd className="mt-1 flex flex-wrap items-center gap-2 text-sm font-medium text-vp-text">
             <span>{server.memory_mb} MB</span>
             {server.use_aikar_flags && (
-              <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300">
+              <span className="rounded bg-vp-accent-soft px-1.5 py-0.5 text-[11px] font-medium text-vp-accent">
                 Aikar&apos;s Flags
               </span>
             )}
           </dd>
         </div>
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
-          <dt className="text-xs font-medium text-slate-400">Host Port</dt>
-          <dd className="mt-1 font-mono text-sm font-medium text-white">:{server.host_port}</dd>
+        <div className="rounded-xl border border-vp-border bg-vp-surface p-3.5">
+          <dt className="text-xs font-medium text-vp-muted">Host Port</dt>
+          <dd className="mt-1 font-mono text-sm font-medium text-vp-text">:{server.host_port}</dd>
         </div>
       </dl>
 
@@ -319,7 +319,7 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
       <div
         role="tablist"
         aria-label="Server sections"
-        className="flex items-center gap-1 overflow-x-auto border-b border-slate-800 pb-2"
+        className="flex items-center gap-1 overflow-x-auto border-b border-vp-border pb-2"
       >
         {(
           [
@@ -343,8 +343,8 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
             }}
             className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors ${
               activeTab === tab.id
-                ? "bg-indigo-600 text-white"
-                : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                ? "bg-vp-accent text-white"
+                : "text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
             }`}
           >
             {tab.label}

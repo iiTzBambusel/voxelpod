@@ -71,7 +71,7 @@ export function PlayerAvatar({ name, avatarUrl, size = 32 }: PlayerAvatarProps) 
   return (
     <div
       style={{ width: size, height: size }}
-      className="relative shrink-0 overflow-hidden rounded-md border border-slate-700/80 bg-slate-800"
+      className="relative shrink-0 overflow-hidden rounded-md border border-vp-border-strong bg-vp-surface-muted"
     >
       {!rendered && (
         <span

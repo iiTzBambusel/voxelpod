@@ -184,8 +184,8 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
 
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold text-white">Minecraft Servers</h1>
-          <p className="text-sm text-slate-400">
+          <h1 className="text-xl font-semibold text-vp-text">Minecraft Servers</h1>
+          <p className="text-sm text-vp-muted">
             Manage containers, ports, and live consoles ({totalAll} total).
           </p>
         </div>
@@ -196,7 +196,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
             void loadMeta();
             setCreateOpen(true);
           }}
-          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-emerald-500"
+          className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white shadow hover:bg-vp-accent-hover"
         >
           + New Server
         </button>
@@ -218,14 +218,14 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
               }}
               className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                 active
-                  ? "bg-emerald-600 text-white"
-                  : "border border-slate-800 bg-slate-900/70 text-slate-300 hover:bg-slate-800"
+                  ? "bg-vp-accent text-white"
+                  : "border border-vp-border bg-vp-surface text-vp-text-secondary hover:bg-vp-elevated"
               }`}
             >
               <span>{flt.label}</span>
               <span
                 className={`rounded-full px-1.5 py-0.5 text-[11px] ${
-                  active ? "bg-emerald-700 text-white" : "bg-slate-800 text-slate-400"
+                  active ? "bg-vp-accent-dark text-white" : "bg-vp-surface-muted text-vp-muted"
                 }`}
               >
                 {count}
@@ -236,7 +236,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
       </div>
 
       {/* Search, type filter & sort bar */}
-      <div className="flex flex-col gap-2.5 rounded-xl border border-slate-800 bg-slate-900/60 p-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+      <div className="flex flex-col gap-2.5 rounded-xl border border-vp-border bg-vp-surface p-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
         <input
           type="search"
           aria-label="Search servers"
@@ -246,7 +246,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
             setSearch(e.target.value);
             setPage(1);
           }}
-          className="w-full min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none sm:min-w-52"
+          className="w-full min-w-0 flex-1 rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 text-sm text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none sm:min-w-52"
         />
 
         <div className="grid grid-cols-2 gap-2.5 sm:flex sm:items-center sm:gap-3">
@@ -257,7 +257,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
               setTypeFilter(e.target.value);
               setPage(1);
             }}
-            className="w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-200 focus:border-emerald-500 focus:outline-none sm:w-auto"
+            className="w-full min-w-0 rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 text-sm text-vp-text-secondary focus:border-vp-accent focus:outline-none sm:w-auto"
           >
             <option value="">All Types</option>
             {[
@@ -284,7 +284,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
               setOrder(o);
               setPage(1);
             }}
-            className="w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-200 focus:border-emerald-500 focus:outline-none sm:w-auto"
+            className="w-full min-w-0 rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 text-sm text-vp-text-secondary focus:border-vp-accent focus:outline-none sm:w-auto"
           >
             <option value="created_at:desc">Newest first</option>
             <option value="name:asc">Name (A-Z)</option>
@@ -298,20 +298,20 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
       {error && (
         <div
           role="alert"
-          className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3.5 text-sm text-rose-200"
+          className="rounded-lg border border-rose-500/35 bg-rose-500/10 p-3.5 text-sm text-rose-700 dark:text-rose-200"
         >
           {error}
         </div>
       )}
 
       {loading && !data ? (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-10 text-center text-sm text-slate-400">
+        <div className="rounded-2xl border border-vp-border bg-vp-surface p-10 text-center text-sm text-vp-muted">
           Loading servers...
         </div>
       ) : !data || data.items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-10 text-center">
-          <p className="text-sm font-medium text-slate-300">No matching servers found.</p>
-          <p className="mt-1 text-xs text-slate-500">
+        <div className="rounded-2xl border border-dashed border-vp-border-strong bg-vp-surface p-10 text-center">
+          <p className="text-sm font-medium text-vp-text-secondary">No matching servers found.</p>
+          <p className="mt-1 text-xs text-vp-subtle">
             Create your first Minecraft server or adjust your search filters.
           </p>
         </div>
@@ -322,10 +322,10 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
             tabIndex={0}
             role="region"
             aria-label="Minecraft servers table"
-            className="hidden overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/70 md:block"
+            className="hidden overflow-x-auto rounded-2xl border border-vp-border bg-vp-surface md:block"
           >
             <table className="w-full border-collapse text-left text-sm">
-              <thead className="border-b border-slate-800 bg-slate-950/70 text-xs text-slate-400">
+              <thead className="border-b border-vp-border bg-vp-surface-muted text-xs text-vp-muted">
                 <tr>
                   <th className="px-4 py-3 font-medium">Server</th>
                   <th className="px-4 py-3 font-medium">Type &amp; Version</th>
@@ -335,7 +335,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                   <th className="px-4 py-3 text-right font-medium">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/80">
+              <tbody className="divide-y divide-vp-border">
                 {data.items.map((srv) => {
                   const locked = srv.active_operation !== "none" || actionBusyId === srv.id;
                   const isRunning =
@@ -344,7 +344,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                     <tr
                       key={srv.id}
                       onClick={() => onOpenServer(srv.id)}
-                      className="cursor-pointer transition-colors hover:bg-slate-800/50"
+                      className="cursor-pointer transition-colors hover:bg-vp-surface-muted/70"
                     >
                       <th scope="row" className="px-4 py-3.5 font-normal">
                         <button
@@ -353,24 +353,24 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                             e.stopPropagation();
                             onOpenServer(srv.id);
                           }}
-                          className="text-left font-medium text-white hover:text-emerald-300"
+                          className="text-left font-medium text-vp-text hover:text-vp-accent"
                         >
                           {srv.name}
                         </button>
-                        <div className="font-mono text-xs text-slate-500">{srv.id}</div>
+                        <div className="font-mono text-xs text-vp-subtle">{srv.id}</div>
                       </th>
-                      <td className="px-4 py-3.5 text-slate-300">
+                      <td className="px-4 py-3.5 text-vp-text-secondary">
                         {srv.modpack_platform ? (
                           <div>
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-medium text-slate-200">
+                              <span className="font-medium text-vp-text">
                                 {formatServerType(srv.mc_type)}
                               </span>
-                              <span className="text-xs text-slate-300">
+                              <span className="text-xs text-vp-text-secondary">
                                 {srv.modpack_name ?? srv.modpack_project_id}
                               </span>
                             </div>
-                            <div className="text-[11px] text-slate-400">
+                            <div className="text-[11px] text-vp-muted">
                               {srv.modpack_version_name ?? "Latest"}
                             </div>
                           </div>
@@ -382,12 +382,12 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                             );
                             return (
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-medium text-slate-200">
+                                <span className="font-medium text-vp-text">
                                   {formatServerType(srv.mc_type)}
                                 </span>
-                                <span className="text-xs text-slate-300">{ver.primary}</span>
+                                <span className="text-xs text-vp-text-secondary">{ver.primary}</span>
                                 {ver.isLatestTag && (
-                                  <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
+                                  <span className="rounded bg-vp-surface-muted px-1.5 py-0.5 text-[10px] text-vp-muted">
                                     Latest
                                   </span>
                                 )}
@@ -396,10 +396,10 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                           })()
                         )}
                       </td>
-                      <td className="px-4 py-3.5 font-mono text-xs text-slate-300">
+                      <td className="px-4 py-3.5 font-mono text-xs text-vp-text-secondary">
                         :{srv.host_port}
                       </td>
-                      <td className="px-4 py-3.5 text-xs text-slate-300">{srv.memory_mb} MB</td>
+                      <td className="px-4 py-3.5 text-xs text-vp-text-secondary">{srv.memory_mb} MB</td>
                       <td className="px-4 py-3.5">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <RuntimeStateBadge
@@ -423,7 +423,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                                   e.stopPropagation();
                                   void handleQuickAction(srv, "stop");
                                 }}
-                                className="cursor-pointer rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-200 hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+                                className="cursor-pointer rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-800 hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-40 dark:text-amber-200"
                               >
                                 Stop
                               </button>
@@ -434,7 +434,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                                   e.stopPropagation();
                                   void handleQuickAction(srv, "restart");
                                 }}
-                                className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+                                className="cursor-pointer rounded-lg border border-vp-border-strong bg-vp-surface-muted px-2.5 py-1 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:cursor-not-allowed disabled:opacity-40"
                               >
                                 Restart
                               </button>
@@ -447,7 +447,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                                 e.stopPropagation();
                                 void handleQuickAction(srv, "start");
                               }}
-                              className="cursor-pointer rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-200 hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+                              className="cursor-pointer rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40 dark:text-emerald-200"
                             >
                               Start
                             </button>
@@ -458,7 +458,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                               e.stopPropagation();
                               onOpenServer(srv.id);
                             }}
-                            className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                            className="cursor-pointer rounded-lg border border-vp-border-strong bg-vp-surface-muted px-2.5 py-1 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
                           >
                             Console
                           </button>
@@ -481,7 +481,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                 <div
                   key={srv.id}
                   onClick={() => onOpenServer(srv.id)}
-                  className="cursor-pointer rounded-xl border border-slate-800 bg-slate-900/70 p-4 transition-colors hover:bg-slate-800/50"
+                  className="cursor-pointer rounded-xl border border-vp-border bg-vp-surface p-4 transition-colors hover:bg-vp-surface-muted/70"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -491,17 +491,17 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                           e.stopPropagation();
                           onOpenServer(srv.id);
                         }}
-                        className="text-left text-base font-semibold text-white hover:text-emerald-300"
+                        className="text-left text-base font-semibold text-vp-text hover:text-vp-accent"
                       >
                         {srv.name}
                       </button>
-                      <p className="font-mono text-xs text-slate-500">
+                      <p className="font-mono text-xs text-vp-subtle">
                         {srv.id} · :{srv.host_port}
                       </p>
                     </div>
                     <RuntimeStateBadge state={srv.runtime_state} health={srv.runtime_health} />
                   </div>
-                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-vp-muted">
                     <span>
                       {srv.modpack_platform
                         ? `${formatServerType(srv.mc_type)} · ${srv.modpack_name ?? srv.modpack_project_id} (${srv.modpack_version_name ?? "Latest"})`
@@ -523,7 +523,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                           e.stopPropagation();
                           void handleQuickAction(srv, "stop");
                         }}
-                        className="cursor-pointer rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="cursor-pointer rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-800 disabled:cursor-not-allowed disabled:opacity-40 dark:text-amber-200"
                       >
                         Stop
                       </button>
@@ -535,7 +535,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                           e.stopPropagation();
                           void handleQuickAction(srv, "start");
                         }}
-                        className="cursor-pointer rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-200 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="cursor-pointer rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-700 disabled:cursor-not-allowed disabled:opacity-40 dark:text-emerald-200"
                       >
                         Start
                       </button>
@@ -546,7 +546,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                         e.stopPropagation();
                         onOpenServer(srv.id);
                       }}
-                      className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200"
+                      className="cursor-pointer rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary"
                     >
                       Open Console
                     </button>
@@ -557,7 +557,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
           </div>
 
           {/* Pagination */}
-          <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-vp-muted">
             <div className="flex items-center gap-2">
               <span>
                 Page {data.page} of {data.total_pages} ({data.total} servers)
@@ -569,7 +569,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                   setPageSize(Number.parseInt(e.target.value, 10));
                   setPage(1);
                 }}
-                className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200"
+                className="rounded border border-vp-border-strong bg-vp-surface px-2 py-1 text-vp-text-secondary"
               >
                 <option value={10}>10 / page</option>
                 <option value={20}>20 / page</option>
@@ -581,7 +581,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                 type="button"
                 disabled={data.page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1 text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+                className="rounded-lg border border-vp-border-strong bg-vp-surface px-3 py-1 text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
               >
                 Previous
               </button>
@@ -589,7 +589,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                 type="button"
                 disabled={data.page >= data.total_pages}
                 onClick={() => setPage((p) => Math.min(data.total_pages, p + 1))}
-                className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1 text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+                className="rounded-lg border border-vp-border-strong bg-vp-surface px-3 py-1 text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
               >
                 Next
               </button>

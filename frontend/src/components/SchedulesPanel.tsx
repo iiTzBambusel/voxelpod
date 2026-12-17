@@ -126,7 +126,7 @@ export function SchedulesPanel({ serverId }: SchedulesPanelProps) {
 
   if (loading && schedules.length === 0) {
     return (
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-8 text-center text-sm text-slate-400">
+      <div className="rounded-2xl border border-vp-border bg-vp-surface p-8 text-center text-sm text-vp-muted">
         Loading schedules...
       </div>
     );
@@ -137,16 +137,16 @@ export function SchedulesPanel({ serverId }: SchedulesPanelProps) {
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-sm text-rose-200"
+          className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-sm text-rose-700 dark:text-rose-200"
         >
           {error}
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-vp-border bg-vp-surface p-4">
         <div>
-          <h2 className="text-sm font-semibold text-white">Server Schedules</h2>
-          <p className="text-xs text-slate-400">
+          <h2 className="text-sm font-semibold text-vp-text">Server Schedules</h2>
+          <p className="text-xs text-vp-muted">
             Schedule automated backups, restarts, starts, shutdowns, or RCON commands.
           </p>
         </div>
@@ -156,14 +156,14 @@ export function SchedulesPanel({ serverId }: SchedulesPanelProps) {
             setEditingSchedule(null);
             setModalOpen(true);
           }}
-          className="rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-indigo-500"
+          className="rounded-lg bg-vp-accent px-3.5 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover"
         >
           + New Schedule
         </button>
       </div>
 
       {schedules.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-6 text-center text-sm text-slate-400">
+        <div className="rounded-2xl border border-dashed border-vp-border-strong bg-vp-surface p-6 text-center text-sm text-vp-muted">
           No schedules configured for this server yet.
         </div>
       ) : (
@@ -171,30 +171,30 @@ export function SchedulesPanel({ serverId }: SchedulesPanelProps) {
           {schedules.map((sch) => (
             <div
               key={sch.id}
-              className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-4"
+              className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-vp-border bg-vp-surface p-4"
             >
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="font-medium text-white">{sch.name}</h3>
+                  <h3 className="font-medium text-vp-text">{sch.name}</h3>
                   <span
                     className={`rounded-full px-2 py-0.5 text-xs font-medium ${
                       sch.enabled
-                        ? "bg-emerald-500/15 text-emerald-200"
-                        : "bg-slate-800 text-slate-400"
+                        ? "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-200"
+                        : "bg-vp-surface-muted text-vp-muted"
                     }`}
                   >
                     {sch.enabled ? "Enabled" : "Disabled"}
                   </span>
                   {sch.delete_after_execution && (
-                    <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-xs font-medium text-indigo-200">
+                    <span className="rounded-full bg-vp-accent-soft px-2 py-0.5 text-xs font-medium text-vp-accent">
                       One-time
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-slate-300">
+                <p className="text-xs text-vp-text-secondary">
                   {formatAction(sch)} · {formatTiming(sch)}
                 </p>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-vp-muted">
                   Next run:{" "}
                   {sch.next_run_at ? new Date(sch.next_run_at).toLocaleString() : "Not scheduled"}
                   {sch.last_status ? ` · Last status: ${sch.last_status}` : ""}
@@ -207,7 +207,7 @@ export function SchedulesPanel({ serverId }: SchedulesPanelProps) {
                   type="button"
                   disabled={busyId === sch.id}
                   onClick={() => void handleToggle(sch)}
-                  className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                  className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
                 >
                   {sch.enabled ? "Disable" : "Enable"}
                 </button>
@@ -218,7 +218,7 @@ export function SchedulesPanel({ serverId }: SchedulesPanelProps) {
                     setEditingSchedule(sch);
                     setModalOpen(true);
                   }}
-                  className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                  className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
                 >
                   Edit
                 </button>
@@ -226,7 +226,7 @@ export function SchedulesPanel({ serverId }: SchedulesPanelProps) {
                   type="button"
                   disabled={busyId === sch.id}
                   onClick={() => void handleDelete(sch)}
-                  className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/20 disabled:opacity-40"
+                  className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-500/20 disabled:opacity-40 dark:text-rose-200"
                 >
                   Delete
                 </button>

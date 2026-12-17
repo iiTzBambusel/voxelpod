@@ -1,3 +1,11 @@
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/voxelpod-logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/voxelpod-logo-light.svg" />
+    <img alt="VoxelPod" src="docs/assets/voxelpod-logo-dark.svg" width="280" />
+  </picture>
+</p>
+
 # VoxelPod
 
 A lightweight, security-focused web dashboard for deploying and managing Dockerized Minecraft servers.

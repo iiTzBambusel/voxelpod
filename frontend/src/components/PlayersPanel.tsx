@@ -172,7 +172,7 @@ export function PlayersPanel({
             type="button"
             disabled={actionsBlocked}
             onClick={() => setModalState({ kind: "kick", username: player.name })}
-            className={`rounded-md border border-amber-500/40 bg-amber-500/10 font-medium text-amber-200 hover:bg-amber-500/20 disabled:opacity-40 ${btnPad}`}
+            className={`rounded-md border border-amber-500/40 bg-amber-500/10 font-medium text-amber-800 hover:bg-amber-500/20 disabled:opacity-40 dark:text-amber-200 ${btnPad}`}
           >
             Kick
           </button>
@@ -187,7 +187,7 @@ export function PlayersPanel({
                 unbanPlayer(serverId, player.name, player.uuid),
               )
             }
-            className={`rounded-md border border-emerald-500/40 bg-emerald-500/10 font-medium text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-40 ${btnPad}`}
+            className={`rounded-md border border-emerald-500/40 bg-emerald-500/10 font-medium text-emerald-700 hover:bg-emerald-500/20 disabled:opacity-40 dark:text-emerald-200 ${btnPad}`}
           >
             Unban
           </button>
@@ -196,7 +196,7 @@ export function PlayersPanel({
             type="button"
             disabled={actionsBlocked}
             onClick={() => setModalState({ kind: "ban", username: player.name })}
-            className={`rounded-md border border-rose-500/40 bg-rose-500/10 font-medium text-rose-200 hover:bg-rose-500/20 disabled:opacity-40 ${btnPad}`}
+            className={`rounded-md border border-rose-500/40 bg-rose-500/10 font-medium text-rose-700 hover:bg-rose-500/20 disabled:opacity-40 dark:text-rose-200 ${btnPad}`}
           >
             Ban
           </button>
@@ -211,7 +211,7 @@ export function PlayersPanel({
                 deopPlayer(serverId, player.name, player.uuid),
               )
             }
-            className={`rounded-md border border-slate-700 bg-slate-800 font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40 ${btnPad}`}
+            className={`rounded-md border border-vp-border-strong bg-vp-surface-muted font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40 ${btnPad}`}
           >
             Deop
           </button>
@@ -222,7 +222,7 @@ export function PlayersPanel({
             onClick={() =>
               void runDirectAction(`op:${player.name}`, () => opPlayer(serverId, player.name))
             }
-            className={`rounded-md border border-indigo-500/40 bg-indigo-500/10 font-medium text-indigo-200 hover:bg-indigo-500/20 disabled:opacity-40 ${btnPad}`}
+            className={`rounded-md border border-vp-accent/40 bg-vp-accent-soft font-medium text-vp-accent hover:bg-vp-accent/25 disabled:opacity-40 ${btnPad}`}
           >
             Op
           </button>
@@ -237,7 +237,7 @@ export function PlayersPanel({
                 whitelistRemovePlayer(serverId, player.name, player.uuid),
               )
             }
-            className={`rounded-md border border-slate-700 bg-slate-800 font-medium text-slate-300 hover:bg-slate-700 disabled:opacity-40 ${btnPad}`}
+            className={`rounded-md border border-vp-border-strong bg-vp-surface-muted font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40 ${btnPad}`}
           >
             Unwhitelist
           </button>
@@ -250,7 +250,7 @@ export function PlayersPanel({
                 whitelistAddPlayer(serverId, player.name),
               )
             }
-            className={`rounded-md border border-sky-500/40 bg-sky-500/10 font-medium text-sky-200 hover:bg-sky-500/20 disabled:opacity-40 ${btnPad}`}
+            className={`rounded-md border border-sky-500/40 bg-sky-500/10 font-medium text-sky-700 hover:bg-sky-500/20 disabled:opacity-40 dark:text-sky-200 ${btnPad}`}
           >
             Whitelist
           </button>
@@ -263,30 +263,30 @@ export function PlayersPanel({
     return (
       <div className="flex flex-wrap items-center gap-1.5">
         {player.online && (
-          <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+          <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
             Online
           </span>
         )}
         {player.is_op && (
-          <span className="rounded-full bg-indigo-500/20 px-2 py-0.5 text-[11px] font-medium text-indigo-300">
+          <span className="rounded-full bg-vp-accent-soft px-2 py-0.5 text-[11px] font-medium text-vp-accent">
             Operator
           </span>
         )}
         {player.whitelisted && (
-          <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-300">
+          <span className="rounded-full bg-sky-500/12 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
             Whitelisted
           </span>
         )}
         {player.banned && (
           <span
             title={player.ban_reason ?? "Banned"}
-            className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] font-medium text-rose-300"
+            className="rounded-full bg-rose-500/12 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:bg-rose-500/15 dark:text-rose-300"
           >
             Banned
           </span>
         )}
         {!player.online && !player.is_op && !player.whitelisted && !player.banned && (
-          <span className="text-xs text-slate-500">Seen</span>
+          <span className="text-xs text-vp-subtle">Seen</span>
         )}
       </div>
     );
@@ -294,7 +294,7 @@ export function PlayersPanel({
 
   if (loading && !data) {
     return (
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 text-center text-sm text-slate-400">
+      <div className="rounded-2xl border border-vp-border bg-vp-surface p-6 text-center text-sm text-vp-muted">
         Loading players...
       </div>
     );
@@ -302,24 +302,27 @@ export function PlayersPanel({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-vp-border bg-vp-surface p-4">
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-1.5 text-sm font-medium text-white">
-            Online: <span className="font-semibold text-emerald-300">{data?.online_count ?? 0}</span>
-            <span className="text-slate-400"> / {data?.max_players ?? 20}</span>
+          <div className="rounded-lg border border-vp-border bg-vp-surface-muted px-3 py-1.5 text-sm font-medium text-vp-text">
+            Online:{" "}
+            <span className="font-semibold text-emerald-600 dark:text-emerald-300">
+              {data?.online_count ?? 0}
+            </span>
+            <span className="text-vp-muted"> / {data?.max_players ?? 20}</span>
           </div>
 
           <span
             className={`rounded-full px-2.5 py-1 text-xs font-medium ${
               data?.live_rcon_available
-                ? "bg-emerald-500/15 text-emerald-300"
-                : "bg-slate-800 text-slate-300"
+                ? "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                : "bg-vp-surface-muted text-vp-text-secondary"
             }`}
           >
             {data?.live_rcon_available ? "Live via RCON" : "Offline file mode"}
           </span>
 
-          <span className="rounded-full bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-300">
+          <span className="rounded-full bg-vp-surface-muted px-2.5 py-1 text-xs font-medium text-vp-text-secondary">
             {data?.online_mode ? "Online Mode" : "Offline Mode"}
           </span>
         </div>
@@ -339,15 +342,15 @@ export function PlayersPanel({
               }
               className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-40 ${
                 data?.whitelist_enabled
-                  ? "border-sky-500/50 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25"
-                  : "border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700"
+                  ? "border-sky-500/50 bg-sky-500/12 text-sky-700 hover:bg-sky-500/20 dark:bg-sky-500/15 dark:text-sky-200 dark:hover:bg-sky-500/25"
+                  : "border-vp-border-strong bg-vp-surface-muted text-vp-text-secondary hover:bg-vp-elevated"
               }`}
             >
               <span>Whitelist: {data?.whitelist_enabled ? "Enabled" : "Disabled"}</span>
             </button>
 
             {data?.enforce_whitelist && (
-              <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-300">
+              <span className="rounded bg-vp-surface-muted px-2 py-0.5 text-[11px] font-medium text-vp-text-secondary">
                 Enforced
               </span>
             )}
@@ -355,7 +358,7 @@ export function PlayersPanel({
             <button
               type="button"
               onClick={() => onNavigateToConfigKey("enforce-whitelist")}
-              className="text-xs font-medium text-indigo-300 underline decoration-indigo-500/50 underline-offset-2 hover:text-indigo-200"
+              className="text-xs font-medium text-vp-accent underline decoration-vp-accent/50 underline-offset-2 hover:text-vp-accent-hover"
             >
               Enforce Whitelist settings &rarr;
             </button>
@@ -365,7 +368,7 @@ export function PlayersPanel({
             type="button"
             disabled={loading}
             onClick={() => void loadPlayers(false)}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+            className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
           >
             Refresh
           </button>
@@ -375,7 +378,7 @@ export function PlayersPanel({
       {data?.rcon_warning && (
         <div
           role="status"
-          className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200"
+          className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200"
         >
           {data.rcon_warning}
         </div>
@@ -384,7 +387,7 @@ export function PlayersPanel({
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-200"
+          className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3 text-sm text-rose-700 dark:text-rose-200"
         >
           {error}
         </div>
@@ -393,7 +396,7 @@ export function PlayersPanel({
       {feedback && (
         <div
           role="status"
-          className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-200"
+          className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-200"
         >
           {feedback}
         </div>
@@ -416,8 +419,8 @@ export function PlayersPanel({
               onClick={() => setFilter(item.id)}
               className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                 filter === item.id
-                  ? "bg-indigo-600 text-white"
-                  : "border border-slate-800 bg-slate-900/60 text-slate-300 hover:bg-slate-800"
+                  ? "bg-vp-accent text-white"
+                  : "border border-vp-border bg-vp-surface text-vp-text-secondary hover:bg-vp-elevated"
               }`}
             >
               {item.label} ({item.count})
@@ -432,13 +435,13 @@ export function PlayersPanel({
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search player or UUID..."
             aria-label="Search player or UUID"
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none sm:w-52"
+            className="w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 text-sm text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none sm:w-52"
           />
           <button
             type="button"
             disabled={actionsBlocked}
             onClick={() => setModalState({ kind: "whitelist_add" })}
-            className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-40"
+            className="rounded-lg bg-vp-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-40"
           >
             + Whitelist
           </button>
@@ -446,7 +449,7 @@ export function PlayersPanel({
             type="button"
             disabled={actionsBlocked}
             onClick={() => setModalState({ kind: "op" })}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+            className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
           >
             + Operator
           </button>
@@ -454,7 +457,7 @@ export function PlayersPanel({
             type="button"
             disabled={actionsBlocked}
             onClick={() => setModalState({ kind: "ban" })}
-            className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/20 disabled:opacity-40"
+            className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-500/20 disabled:opacity-40 dark:text-rose-200"
           >
             Ban Player
           </button>
@@ -462,16 +465,16 @@ export function PlayersPanel({
       </div>
 
       {filteredPlayers.length === 0 ? (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-8 text-center text-sm text-slate-400">
+        <div className="rounded-2xl border border-vp-border bg-vp-surface p-8 text-center text-sm text-vp-muted">
           {counts.all === 0
             ? "No players recorded yet. Players appear here after joining or being added to whitelist, ops, or bans."
             : "No players match your current filter."}
         </div>
       ) : (
         <>
-          <div className="hidden overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/60 md:block">
+          <div className="hidden overflow-x-auto rounded-2xl border border-vp-border bg-vp-surface md:block">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-800 text-xs font-medium text-slate-400">
+              <thead className="border-b border-vp-border bg-vp-surface-muted text-xs font-medium text-vp-muted">
                 <tr>
                   <th className="px-4 py-3">Player</th>
                   <th className="px-4 py-3">Status</th>
@@ -480,21 +483,21 @@ export function PlayersPanel({
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/80">
+              <tbody className="divide-y divide-vp-border">
                 {filteredPlayers.map((player) => (
-                  <tr key={player.uuid ?? player.name} className="hover:bg-slate-800/30">
+                  <tr key={player.uuid ?? player.name} className="hover:bg-vp-surface-muted/60">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
                         <PlayerAvatar name={player.name} avatarUrl={player.avatar_url} size={32} />
                         <div className="min-w-0">
-                          <div className="font-medium text-white">{player.name}</div>
+                          <div className="font-medium text-vp-text">{player.name}</div>
                           {player.uuid && (
-                            <div className="truncate font-mono text-[11px] text-slate-500">
+                            <div className="truncate font-mono text-[11px] text-vp-subtle">
                               {player.uuid}
                             </div>
                           )}
                           {player.banned && player.ban_reason && (
-                            <div className="mt-0.5 text-[11px] text-rose-300/90">
+                            <div className="mt-0.5 text-[11px] text-rose-600 dark:text-rose-300/90">
                               Reason: {player.ban_reason}
                             </div>
                           )}
@@ -502,10 +505,10 @@ export function PlayersPanel({
                       </div>
                     </td>
                     <td className="px-4 py-3">{renderStatusBadges(player)}</td>
-                    <td className="px-4 py-3 text-xs text-slate-300">
+                    <td className="px-4 py-3 text-xs text-vp-text-secondary">
                       {formatLastSeen(player.last_seen, player.online)}
                     </td>
-                    <td className="px-4 py-3 font-mono text-xs text-slate-300">
+                    <td className="px-4 py-3 font-mono text-xs text-vp-text-secondary">
                       {formatPlaytime(player.playtime_seconds)}
                     </td>
                     <td className="px-4 py-3">
@@ -521,15 +524,15 @@ export function PlayersPanel({
             {filteredPlayers.map((player) => (
               <div
                 key={player.uuid ?? player.name}
-                className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-4"
+                className="space-y-3 rounded-2xl border border-vp-border bg-vp-surface p-4"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3">
                     <PlayerAvatar name={player.name} avatarUrl={player.avatar_url} size={36} />
                     <div className="min-w-0">
-                      <div className="truncate font-medium text-white">{player.name}</div>
+                      <div className="truncate font-medium text-vp-text">{player.name}</div>
                       {player.uuid && (
-                        <div className="truncate font-mono text-[11px] text-slate-500">
+                        <div className="truncate font-mono text-[11px] text-vp-subtle">
                           {player.uuid}
                         </div>
                       )}
@@ -539,20 +542,22 @@ export function PlayersPanel({
                 </div>
 
                 {player.banned && player.ban_reason && (
-                  <div className="text-xs text-rose-300">Reason: {player.ban_reason}</div>
+                  <div className="text-xs text-rose-600 dark:text-rose-300">
+                    Reason: {player.ban_reason}
+                  </div>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-vp-muted">
                   <span>Last seen: {formatLastSeen(player.last_seen, player.online)}</span>
                   <span>
                     Playtime:{" "}
-                    <span className="font-mono text-slate-200">
+                    <span className="font-mono text-vp-text-secondary">
                       {formatPlaytime(player.playtime_seconds)}
                     </span>
                   </span>
                 </div>
 
-                <div className="border-t border-slate-800 pt-2.5">
+                <div className="border-t border-vp-border pt-2.5">
                   {renderPlayerActions(player, true)}
                 </div>
               </div>
