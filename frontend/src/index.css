@@ -1,9 +1,74 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  color-scheme: light;
+  --vp-bg: #f8fafc;
+  --vp-surface: #ffffff;
+  --vp-surface-muted: #f1f5f9;
+  --vp-elevated: #e2e8f0;
+  --vp-input: #ffffff;
+  --vp-border: #e2e8f0;
+  --vp-border-strong: #cbd5e1;
+  --vp-text: #0f172a;
+  --vp-text-secondary: #334155;
+  --vp-muted: #475569;
+  --vp-subtle: #64748b;
+  --vp-accent: #7c3aed;
+  --vp-accent-hover: #6d28d9;
+  --vp-accent-dark: #5b21b6;
+  --vp-accent-soft: rgb(124 58 237 / 0.12);
+  --vp-scrollbar-thumb: #cbd5e1;
+  --vp-scrollbar-thumb-hover: #94a3b8;
+  --vp-backdrop: rgb(15 23 42 / 0.55);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --vp-bg: #0b0f19;
+  --vp-surface: #111827;
+  --vp-surface-muted: #161e2e;
+  --vp-elevated: #1f2937;
+  --vp-input: #0b0f19;
+  --vp-border: #1f2937;
+  --vp-border-strong: #334155;
+  --vp-text: #f8fafc;
+  --vp-text-secondary: #e2e8f0;
+  --vp-muted: #94a3b8;
+  --vp-subtle: #64748b;
+  --vp-accent: #8b5cf6;
+  --vp-accent-hover: #a855f7;
+  --vp-accent-dark: #6d28d9;
+  --vp-accent-soft: rgb(139 92 246 / 0.16);
+  --vp-scrollbar-thumb: #334155;
+  --vp-scrollbar-thumb-hover: #475569;
+  --vp-backdrop: rgb(2 6 23 / 0.78);
+}
+
+@theme inline {
+  --color-vp-bg: var(--vp-bg);
+  --color-vp-surface: var(--vp-surface);
+  --color-vp-surface-muted: var(--vp-surface-muted);
+  --color-vp-elevated: var(--vp-elevated);
+  --color-vp-input: var(--vp-input);
+  --color-vp-border: var(--vp-border);
+  --color-vp-border-strong: var(--vp-border-strong);
+  --color-vp-text: var(--vp-text);
+  --color-vp-text-secondary: var(--vp-text-secondary);
+  --color-vp-muted: var(--vp-muted);
+  --color-vp-subtle: var(--vp-subtle);
+  --color-vp-accent: var(--vp-accent);
+  --color-vp-accent-hover: var(--vp-accent-hover);
+  --color-vp-accent-dark: var(--vp-accent-dark);
+  --color-vp-accent-soft: var(--vp-accent-soft);
+}
+
 @layer base {
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]),
   [role="tab"]:not([aria-disabled="true"]),
+  [role="radio"]:not([aria-disabled="true"]),
   select:not(:disabled),
   summary,
   label:has(input[type="checkbox"]:not(:disabled)),
@@ -22,20 +87,16 @@
   }
 }
 
-:root {
-  color-scheme: dark;
-}
-
 html,
 body {
   overflow-x: clip;
   scrollbar-width: thin;
-  scrollbar-color: #334155 #020617;
+  scrollbar-color: var(--vp-scrollbar-thumb) var(--vp-bg);
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: #334155 transparent;
+  scrollbar-color: var(--vp-scrollbar-thumb) transparent;
 }
 
 *::-webkit-scrollbar {
@@ -48,13 +109,26 @@ body {
 }
 
 *::-webkit-scrollbar-thumb {
-  background-color: #334155;
+  background-color: var(--vp-scrollbar-thumb);
   border-radius: 9999px;
   border: 2px solid transparent;
   background-clip: content-box;
 }
 
 *::-webkit-scrollbar-thumb:hover {
+  background-color: var(--vp-scrollbar-thumb-hover);
+}
+
+.vp-terminal-scroll {
+  color-scheme: dark;
+  scrollbar-color: #334155 #0b0f19;
+}
+
+.vp-terminal-scroll::-webkit-scrollbar-thumb {
+  background-color: #334155;
+}
+
+.vp-terminal-scroll::-webkit-scrollbar-thumb:hover {
   background-color: #475569;
 }
 
@@ -63,7 +137,7 @@ dialog:modal {
 }
 
 dialog::backdrop {
-  background: rgb(2 6 23 / 0.78);
+  background: var(--vp-backdrop);
   backdrop-filter: blur(2px);
   overflow: hidden;
   overscroll-behavior: contain;

@@ -104,7 +104,7 @@ export function VersionCombobox({ id, mcType, value, onChange }: VersionCombobox
               setQuery("");
             }
           }}
-          className="block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 pr-8 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+          className="block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 pr-8 text-sm text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none focus:ring-1 focus:ring-vp-accent"
         />
         <button
           type="button"
@@ -119,7 +119,7 @@ export function VersionCombobox({ id, mcType, value, onChange }: VersionCombobox
               setOpen(true);
             }
           }}
-          className="absolute inset-y-0 right-0 flex items-center px-2.5 text-slate-400 hover:text-white"
+          className="absolute inset-y-0 right-0 flex items-center px-2.5 text-vp-muted hover:text-vp-text"
         >
           <span aria-hidden="true" className="text-xs">
             ▾
@@ -131,7 +131,7 @@ export function VersionCombobox({ id, mcType, value, onChange }: VersionCombobox
         <ul
           id={listboxId}
           role="listbox"
-          className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-xl border border-slate-700 bg-slate-950 p-1 text-sm shadow-xl"
+          className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-xl border border-vp-border-strong bg-vp-surface p-1 text-sm shadow-xl"
         >
           {showLatestOption && (
             <li role="option" aria-selected={value.toUpperCase() === "LATEST"}>
@@ -139,18 +139,20 @@ export function VersionCombobox({ id, mcType, value, onChange }: VersionCombobox
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => selectOption("LATEST")}
-                className={`flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left hover:bg-slate-800 ${
-                  value.toUpperCase() === "LATEST" ? "bg-emerald-600/20 text-emerald-300" : "text-white"
+                className={`flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left hover:bg-vp-elevated ${
+                  value.toUpperCase() === "LATEST"
+                    ? "bg-vp-accent-soft text-vp-accent"
+                    : "text-vp-text"
                 }`}
               >
                 <span>{latestLabel}</span>
-                <span className="text-xs text-slate-400">Auto</span>
+                <span className="text-xs text-vp-muted">Auto</span>
               </button>
             </li>
           )}
 
           {loading && allVersions.length === 0 && (
-            <li className="px-3 py-2 text-xs text-slate-400">Loading versions...</li>
+            <li className="px-3 py-2 text-xs text-vp-muted">Loading versions...</li>
           )}
 
           {filteredVersions.map((ver) => (
@@ -159,8 +161,8 @@ export function VersionCombobox({ id, mcType, value, onChange }: VersionCombobox
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => selectOption(ver)}
-                className={`block w-full rounded-lg px-3 py-1.5 text-left hover:bg-slate-800 ${
-                  value === ver ? "bg-emerald-600/20 text-emerald-300" : "text-slate-200"
+                className={`block w-full rounded-lg px-3 py-1.5 text-left hover:bg-vp-elevated ${
+                  value === ver ? "bg-vp-accent-soft text-vp-accent" : "text-vp-text-secondary"
                 }`}
               >
                 {ver}
@@ -169,7 +171,7 @@ export function VersionCombobox({ id, mcType, value, onChange }: VersionCombobox
           ))}
 
           {!loading && filteredVersions.length === 0 && !showLatestOption && (
-            <li className="px-3 py-2 text-xs text-slate-400">
+            <li className="px-3 py-2 text-xs text-vp-muted">
               No matching version in catalog — custom input &ldquo;{query.trim()}&rdquo; will be used.
             </li>
           )}

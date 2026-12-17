@@ -33,10 +33,10 @@ export function HostResourcesBar({ resources }: HostResourcesBarProps) {
   return (
     <section aria-label="Host System Resources" className="space-y-2.5">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5">
+        <div className="rounded-xl border border-vp-border bg-vp-surface p-3.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-medium text-slate-400">Host CPU (All Processes)</span>
-            <span className="font-mono font-semibold text-white">{cpuPct.toFixed(1)}%</span>
+            <span className="font-medium text-vp-muted">Host CPU (All Processes)</span>
+            <span className="font-mono font-semibold text-vp-text">{cpuPct.toFixed(1)}%</span>
           </div>
           <div
             role="progressbar"
@@ -44,22 +44,22 @@ export function HostResourcesBar({ resources }: HostResourcesBarProps) {
             aria-valuenow={Math.round(cpuPct)}
             aria-valuemin={0}
             aria-valuemax={100}
-            className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-800"
+            className="mt-2 h-2 w-full overflow-hidden rounded-full bg-vp-elevated"
           >
             <div
               className={`h-full transition-all duration-300 ${barColor(cpuPct, 80, 95)}`}
               style={{ width: `${cpuPct}%` }}
             />
           </div>
-          <p className="mt-1.5 text-[11px] text-slate-500">
+          <p className="mt-1.5 text-[11px] text-vp-subtle">
             {resources.cpu_cores} CPU {resources.cpu_cores === 1 ? "core" : "cores"} available
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5">
+        <div className="rounded-xl border border-vp-border bg-vp-surface p-3.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-medium text-slate-400">Host RAM (All Processes)</span>
-            <span className="font-mono font-semibold text-white">
+            <span className="font-medium text-vp-muted">Host RAM (All Processes)</span>
+            <span className="font-mono font-semibold text-vp-text">
               {formatGb(resources.memory_used_mb)} / {formatGb(resources.memory_total_mb)} (
               {memPct.toFixed(1)}%)
             </span>
@@ -70,22 +70,22 @@ export function HostResourcesBar({ resources }: HostResourcesBarProps) {
             aria-valuenow={Math.round(memPct)}
             aria-valuemin={0}
             aria-valuemax={100}
-            className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-800"
+            className="mt-2 h-2 w-full overflow-hidden rounded-full bg-vp-elevated"
           >
             <div
               className={`h-full transition-all duration-300 ${barColor(memPct, 80, 95)}`}
               style={{ width: `${memPct}%` }}
             />
           </div>
-          <p className="mt-1.5 text-[11px] text-slate-500">
+          <p className="mt-1.5 text-[11px] text-vp-subtle">
             {formatGb(resources.memory_available_mb)} available on host
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5">
+        <div className="rounded-xl border border-vp-border bg-vp-surface p-3.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-medium text-slate-400">MC Allocated RAM (Running)</span>
-            <span className="font-mono font-semibold text-white">
+            <span className="font-medium text-vp-muted">MC Allocated RAM (Running)</span>
+            <span className="font-mono font-semibold text-vp-text">
               {formatGb(resources.allocated_running_memory_mb)} /{" "}
               {formatGb(resources.memory_total_mb)}
               {resources.running_allocated_percent !== null
@@ -99,7 +99,7 @@ export function HostResourcesBar({ resources }: HostResourcesBarProps) {
             aria-valuenow={Math.min(100, Math.round(allocPct))}
             aria-valuemin={0}
             aria-valuemax={100}
-            className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-800"
+            className="mt-2 h-2 w-full overflow-hidden rounded-full bg-vp-elevated"
           >
             <div
               className={`h-full transition-all duration-300 ${barColor(
@@ -110,7 +110,7 @@ export function HostResourcesBar({ resources }: HostResourcesBarProps) {
               style={{ width: `${Math.min(100, allocPct)}%` }}
             />
           </div>
-          <p className="mt-1.5 text-[11px] text-slate-500">
+          <p className="mt-1.5 text-[11px] text-vp-subtle">
             Total configured across all servers: {formatGb(resources.allocated_total_memory_mb)}
           </p>
         </div>
@@ -121,8 +121,8 @@ export function HostResourcesBar({ resources }: HostResourcesBarProps) {
           role="status"
           className={`rounded-xl border px-3.5 py-2.5 text-xs ${
             allocPct >= resources.confirm_threshold_percent
-              ? "border-rose-500/40 bg-rose-500/10 text-rose-200"
-              : "border-amber-500/40 bg-amber-500/10 text-amber-200"
+              ? "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-200"
+              : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200"
           }`}
         >
           <span className="font-semibold">RAM Overcommit Warning:</span> Running Minecraft servers

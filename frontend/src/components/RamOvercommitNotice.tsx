@@ -26,8 +26,8 @@ export function RamOvercommitNotice({
       role="status"
       className={`rounded-xl border p-3 text-xs ${
         isCritical
-          ? "border-rose-500/40 bg-rose-500/10 text-rose-200"
-          : "border-amber-500/40 bg-amber-500/10 text-amber-200"
+          ? "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-200"
+          : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200"
       }`}
     >
       <span className="font-semibold">

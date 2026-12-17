@@ -385,7 +385,7 @@ export function ConfigEditorPanel({
 
   if (loading && !config) {
     return (
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 text-center text-sm text-slate-400">
+      <div className="rounded-2xl border border-vp-border bg-vp-surface p-6 text-center text-sm text-vp-muted">
         Loading server.properties...
       </div>
     );
@@ -394,12 +394,12 @@ export function ConfigEditorPanel({
   return (
     <form ref={formRef} noValidate onSubmit={(e) => void handleSave(e)} className="space-y-5">
       {returnToLabel && onReturn && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2.5 text-xs text-indigo-100">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vp-accent/35 bg-vp-accent-soft px-3.5 py-2.5 text-xs text-vp-text">
           <span>Opened from {returnToLabel} settings.</span>
           <button
             type="button"
             onClick={onReturn}
-            className="rounded-lg border border-indigo-400/40 bg-indigo-500/20 px-3 py-1 text-xs font-medium text-indigo-100 hover:bg-indigo-500/30"
+            className="rounded-lg border border-vp-accent/40 bg-vp-surface px-3 py-1 text-xs font-medium text-vp-accent hover:bg-vp-elevated"
           >
             &larr; Back to {returnToLabel}
           </button>
@@ -409,15 +409,15 @@ export function ConfigEditorPanel({
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-sm text-rose-200"
+          className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-sm text-rose-700 dark:text-rose-200"
         >
           {error}
         </div>
       )}
 
       {!config?.exists && (
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-xs text-slate-300">
-          <span className="font-semibold text-white">server.properties</span> has not been created
+        <div className="rounded-xl border border-vp-border bg-vp-surface p-4 text-xs text-vp-text-secondary">
+          <span className="font-semibold text-vp-text">server.properties</span> has not been created
           yet. You can pre-configure settings below and save to generate it now, or start the
           server once so Minecraft generates all defaults.
         </div>
@@ -426,10 +426,10 @@ export function ConfigEditorPanel({
       {restartRequired && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-200"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-800 dark:text-amber-200"
         >
           <span>
-            Saved <code className="text-amber-100">server.properties</code>. Restart the server to
+            Saved <code className="font-semibold">server.properties</code>. Restart the server to
             apply changes.
           </span>
           {(runtimeState === "running" || runtimeState === "starting") && (
@@ -446,17 +446,17 @@ export function ConfigEditorPanel({
       )}
 
       {saveSuccess && !restartRequired && (
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200">
-          Saved <code className="text-emerald-100">server.properties</code>.
+        <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3 text-xs text-emerald-700 dark:text-emerald-200">
+          Saved <code className="font-semibold">server.properties</code>.
         </div>
       )}
 
       {SECTIONS.map((section) => (
         <div
           key={section}
-          className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5"
+          className="rounded-2xl border border-vp-border bg-vp-surface p-4 sm:p-5"
         >
-          <h2 className="text-sm font-semibold text-white">{section}</h2>
+          <h2 className="text-sm font-semibold text-vp-text">{section}</h2>
           <div className="mt-3.5 grid grid-cols-1 gap-4 sm:grid-cols-2">
             {CURATED_FIELDS.filter((f) => f.section === section).map((field) => {
               const current = draft[field.key] ?? field.defaultValue;
@@ -466,10 +466,10 @@ export function ConfigEditorPanel({
                   <label
                     key={field.key}
                     data-config-key={field.key}
-                    className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-sm text-slate-200 transition-all ${
+                    className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-sm text-vp-text-secondary transition-all ${
                       isHighlighted
-                        ? "border-indigo-400/70 bg-indigo-950/40 ring-2 ring-indigo-400/80"
-                        : "border-slate-800 bg-slate-950/60"
+                        ? "border-vp-accent bg-vp-accent-soft ring-2 ring-vp-accent/80"
+                        : "border-vp-border bg-vp-surface-muted"
                     }`}
                   >
                     <span>{field.label}</span>
@@ -477,7 +477,7 @@ export function ConfigEditorPanel({
                       type="checkbox"
                       checked={current.toLowerCase() === "true"}
                       onChange={(e) => setValue(field.key, e.target.checked ? "true" : "false")}
-                      className="h-4 w-4 rounded accent-emerald-500"
+                      className="h-4 w-4 rounded accent-vp-accent"
                     />
                   </label>
                 );
@@ -486,7 +486,7 @@ export function ConfigEditorPanel({
                 <div key={field.key}>
                   <label
                     htmlFor={`cfg-${field.key}`}
-                    className="block text-xs font-medium text-slate-300"
+                    className="block text-xs font-medium text-vp-text-secondary"
                   >
                     {field.label}
                   </label>
@@ -495,7 +495,7 @@ export function ConfigEditorPanel({
                       id={`cfg-${field.key}`}
                       value={current}
                       onChange={(e) => setValue(field.key, e.target.value)}
-                      className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+                      className="mt-1 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none"
                     >
                       {field.options?.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -511,15 +511,17 @@ export function ConfigEditorPanel({
                       max={field.max}
                       value={current}
                       onChange={(e) => setValue(field.key, e.target.value)}
-                      className={`mt-1 block w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none ${
+                      className={`mt-1 block w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text focus:outline-none ${
                         fieldErrors[field.key]
                           ? "border-rose-500 focus:border-rose-500"
-                          : "border-slate-700 focus:border-emerald-500"
+                          : "border-vp-border-strong focus:border-vp-accent"
                       }`}
                     />
                   )}
                   {fieldErrors[field.key] && (
-                    <p className="mt-1 text-xs text-rose-400">{fieldErrors[field.key]}</p>
+                    <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                      {fieldErrors[field.key]}
+                    </p>
                   )}
                 </div>
               );
@@ -528,8 +530,8 @@ export function ConfigEditorPanel({
         </div>
       ))}
 
-      <details className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
-        <summary className="cursor-pointer text-sm font-semibold text-white">
+      <details className="rounded-2xl border border-vp-border bg-vp-surface p-4 sm:p-5">
+        <summary className="cursor-pointer text-sm font-semibold text-vp-text">
           All Other Properties ({otherKeys.length})
         </summary>
         <div className="mt-4 space-y-3">
@@ -539,18 +541,18 @@ export function ConfigEditorPanel({
             placeholder="Filter keys..."
             value={otherFilter}
             onChange={(e) => setOtherFilter(e.target.value)}
-            className="block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none sm:max-w-xs"
+            className="block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 text-xs text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none sm:max-w-xs"
           />
 
           {otherKeys.length === 0 ? (
-            <p className="text-xs text-slate-400">No additional properties found.</p>
+            <p className="text-xs text-vp-muted">No additional properties found.</p>
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {otherKeys.map((key) => (
                 <div key={key}>
                   <label
                     htmlFor={`cfg-other-${key}`}
-                    className="block font-mono text-xs text-slate-300"
+                    className="block font-mono text-xs text-vp-text-secondary"
                   >
                     {key}
                   </label>
@@ -559,15 +561,15 @@ export function ConfigEditorPanel({
                     type="text"
                     value={draft[key] ?? ""}
                     onChange={(e) => setValue(key, e.target.value)}
-                    className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-white focus:border-emerald-500 focus:outline-none"
+                    className="mt-1 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 font-mono text-xs text-vp-text focus:border-vp-accent focus:outline-none"
                   />
                 </div>
               ))}
             </div>
           )}
 
-          <div className="border-t border-slate-800 pt-3">
-            <p className="text-xs font-medium text-slate-300">Add Property</p>
+          <div className="border-t border-vp-border pt-3">
+            <p className="text-xs font-medium text-vp-text-secondary">Add Property</p>
             <div className="mt-2 flex flex-col gap-2 sm:flex-row">
               <input
                 type="text"
@@ -575,7 +577,7 @@ export function ConfigEditorPanel({
                 placeholder="property-key"
                 value={newKey}
                 onChange={(e) => setNewKey(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none sm:w-56"
+                className="rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 font-mono text-xs text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none sm:w-56"
               />
               <input
                 type="text"
@@ -583,32 +585,34 @@ export function ConfigEditorPanel({
                 placeholder="value"
                 value={newVal}
                 onChange={(e) => setNewVal(e.target.value)}
-                className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+                className="flex-1 rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 font-mono text-xs text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none"
               />
               <button
                 type="button"
                 onClick={handleAddCustomProperty}
-                className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
               >
                 + Add
               </button>
             </div>
-            {newPropError && <p className="mt-1 text-xs text-rose-400">{newPropError}</p>}
+            {newPropError && (
+              <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{newPropError}</p>
+            )}
           </div>
         </div>
       </details>
 
-      <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-4 text-xs text-slate-400">
-        <p className="font-semibold text-slate-200">Managed by VoxelPod (Read-Only)</p>
+      <div className="rounded-2xl border border-vp-border bg-vp-surface-muted p-4 text-xs text-vp-muted">
+        <p className="font-semibold text-vp-text-secondary">Managed by VoxelPod (Read-Only)</p>
         <p className="mt-1">
-          <code className="text-slate-300">rcon.password</code> and other server secret/password keys
-          (such as <code className="text-slate-300">management-server-secret</code> and{" "}
-          <code className="text-slate-300">management-server-tls-keystore-password</code>) are
+          <code className="text-vp-text-secondary">rcon.password</code> and other server secret/password keys
+          (such as <code className="text-vp-text-secondary">management-server-secret</code> and{" "}
+          <code className="text-vp-text-secondary">management-server-tls-keystore-password</code>) are
           automatically hidden from the browser and preserved safely on disk. Internal container
-          bindings (<code className="text-slate-300">enable-rcon</code>,{" "}
-          <code className="text-slate-300">rcon.port</code>,{" "}
-          <code className="text-slate-300">server-port</code>,{" "}
-          <code className="text-slate-300">server-ip</code>) are locked to keep RCON and port
+          bindings (<code className="text-vp-text-secondary">enable-rcon</code>,{" "}
+          <code className="text-vp-text-secondary">rcon.port</code>,{" "}
+          <code className="text-vp-text-secondary">server-port</code>,{" "}
+          <code className="text-vp-text-secondary">server-ip</code>) are locked to keep RCON and port
           mapping safe.
         </p>
       </div>
@@ -618,8 +622,8 @@ export function ConfigEditorPanel({
           role="status"
           className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3 text-xs ${
             restartRequired
-              ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
-              : "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+              ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200"
+              : "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-200"
           }`}
         >
           <span>
@@ -649,7 +653,7 @@ export function ConfigEditorPanel({
           <button
             type="button"
             onClick={onReturn}
-            className="rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-4 py-2 text-sm font-medium text-indigo-200 hover:bg-indigo-500/20"
+            className="rounded-lg border border-vp-accent/40 bg-vp-accent-soft px-4 py-2 text-sm font-medium text-vp-accent hover:bg-vp-accent/25"
           >
             &larr; Back to {returnToLabel}
           </button>
@@ -665,14 +669,14 @@ export function ConfigEditorPanel({
                 setSaveSuccess(false);
               }
             }}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+            className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
           >
             Reset
           </button>
           <button
             type="submit"
             disabled={saving}
-            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+            className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
           >
             {saving ? "Saving..." : "Save Changes"}
           </button>

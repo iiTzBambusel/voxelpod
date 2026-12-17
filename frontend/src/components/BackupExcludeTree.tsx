@@ -37,7 +37,7 @@ function TreeCheckbox({
       checked={checked}
       disabled={disabled}
       onChange={onToggle}
-      className="h-4 w-4 shrink-0 rounded accent-indigo-500 disabled:opacity-60"
+      className="h-4 w-4 shrink-0 rounded accent-vp-accent disabled:opacity-60"
     />
   );
 }
@@ -186,7 +186,7 @@ export function BackupExcludeTree({
       return (
         <div key={node.path}>
           <div
-            className="flex items-center gap-2 rounded-lg px-2 py-1 text-xs hover:bg-slate-800/60"
+            className="flex items-center gap-2 rounded-lg px-2 py-1 text-xs hover:bg-vp-elevated"
             style={{ paddingLeft: `${depth * 16 + 8}px` }}
           >
             {node.is_dir ? (
@@ -194,7 +194,7 @@ export function BackupExcludeTree({
                 type="button"
                 aria-label={`${isOpen ? "Collapse" : "Expand"} ${node.name}`}
                 onClick={() => void toggleExpand(node)}
-                className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-white"
+                className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-vp-muted hover:bg-vp-surface-muted hover:text-vp-text"
               >
                 {node.has_children ? (isOpen ? "▾" : "▸") : "·"}
               </button>
@@ -212,13 +212,13 @@ export function BackupExcludeTree({
 
             <span
               className={`truncate font-mono ${
-                node.is_dir ? "font-medium text-slate-200" : "text-slate-300"
+                node.is_dir ? "font-medium text-vp-text" : "text-vp-text-secondary"
               }`}
             >
               {node.name}
               {node.is_dir ? "/" : ""}
             </span>
-            {isLoading && <span className="text-[11px] text-slate-500">Loading...</span>}
+            {isLoading && <span className="text-[11px] text-vp-subtle">Loading...</span>}
           </div>
           {node.is_dir && isOpen && node.children && node.children.length > 0 && (
             <div>{renderNodes(node.children, depth + 1)}</div>
@@ -231,13 +231,13 @@ export function BackupExcludeTree({
   return (
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-medium text-slate-300">
+        <span className="text-xs font-medium text-vp-text-secondary">
           Excluded Files &amp; Folders (optional)
         </span>
         <button
           type="button"
           onClick={() => void loadRoot()}
-          className="text-[11px] text-slate-400 hover:text-slate-200"
+          className="text-[11px] text-vp-muted hover:text-vp-text"
         >
           Refresh tree
         </button>
@@ -248,14 +248,14 @@ export function BackupExcludeTree({
           {selectedPaths.map((path) => (
             <span
               key={path}
-              className="inline-flex items-center gap-1.5 rounded-md border border-indigo-500/30 bg-indigo-500/15 px-2 py-0.5 font-mono text-[11px] text-indigo-200"
+              className="inline-flex items-center gap-1.5 rounded-md border border-vp-accent/35 bg-vp-accent-soft px-2 py-0.5 font-mono text-[11px] text-vp-accent"
             >
               {path}
               <button
                 type="button"
                 aria-label={`Remove ${path}`}
                 onClick={() => onChange(selectedPaths.filter((p) => p !== path))}
-                className="text-indigo-300 hover:text-white"
+                className="text-vp-accent hover:text-vp-text"
               >
                 &times;
               </button>
@@ -264,20 +264,20 @@ export function BackupExcludeTree({
         </div>
       )}
 
-      <div className="max-h-52 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950 p-2">
+      <div className="max-h-52 overflow-y-auto rounded-xl border border-vp-border bg-vp-input p-2">
         {loading ? (
-          <p className="p-2 text-xs text-slate-400">Loading server directory tree...</p>
+          <p className="p-2 text-xs text-vp-muted">Loading server directory tree...</p>
         ) : error ? (
-          <p className="p-2 text-xs text-rose-300">{error}</p>
+          <p className="p-2 text-xs text-rose-600 dark:text-rose-300">{error}</p>
         ) : !treeExists || nodes.length === 0 ? (
-          <p className="p-2 text-xs text-slate-400">
+          <p className="p-2 text-xs text-vp-muted">
             No server files on disk yet. Start the server once or add a relative pattern below.
           </p>
         ) : (
           <div className="space-y-0.5">
             {renderNodes(nodes)}
             {truncated && (
-              <p className="px-2 pt-1 text-[11px] text-amber-300">
+              <p className="px-2 pt-1 text-[11px] text-amber-700 dark:text-amber-300">
                 Showing first 200 entries per folder. Use custom patterns for deeper matches.
               </p>
             )}
@@ -285,8 +285,8 @@ export function BackupExcludeTree({
         )}
       </div>
 
-      <details className="rounded-lg border border-slate-800/80 bg-slate-950/50 p-2.5">
-        <summary className="cursor-pointer text-xs text-slate-400 hover:text-slate-200">
+      <details className="rounded-lg border border-vp-border bg-vp-surface-muted p-2.5">
+        <summary className="cursor-pointer text-xs text-vp-muted hover:text-vp-text">
           Add custom exclude pattern (e.g. *.log.gz)
         </summary>
         <div className="mt-2 flex gap-2">
@@ -304,20 +304,22 @@ export function BackupExcludeTree({
               }
             }}
             placeholder="e.g. logs/*.gz"
-            className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+            className="min-w-0 flex-1 rounded-lg border border-vp-border-strong bg-vp-input px-2.5 py-1.5 font-mono text-xs text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none"
           />
           <button
             type="button"
             onClick={handleAddCustomPattern}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+            className="rounded-lg border border-vp-border-strong bg-vp-surface px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
           >
             Add
           </button>
         </div>
-        {customError && <p className="mt-1 text-xs text-rose-400">{customError}</p>}
+        {customError && (
+          <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{customError}</p>
+        )}
       </details>
 
-      <p className="text-[11px] text-slate-400">
+      <p className="text-[11px] text-vp-muted">
         System secrets and <span className="font-mono">session.lock</span> are always excluded
         automatically.
       </p>

@@ -170,16 +170,16 @@ export function EditServerModal({
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={onClose}
-      className="m-auto max-h-[90vh] w-full max-w-[95vw] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900 p-4 text-slate-100 shadow-2xl sm:w-[90vw] sm:max-w-5xl sm:p-6"
+      className="m-auto max-h-[90vh] w-full max-w-[95vw] overflow-y-auto rounded-2xl border border-vp-border bg-vp-surface p-4 text-vp-text shadow-2xl sm:w-[90vw] sm:max-w-5xl sm:p-6"
     >
-      <div className="flex items-center justify-between gap-4 border-b border-slate-800 pb-4">
-        <h1 id={titleId} className="text-lg font-semibold text-white">
+      <div className="flex items-center justify-between gap-4 border-b border-vp-border pb-4">
+        <h1 id={titleId} className="text-lg font-semibold text-vp-text">
           Edit Server
         </h1>
         <button
           type="button"
           onClick={onClose}
-          className="rounded-lg px-2.5 py-1 text-sm text-slate-400 hover:bg-slate-800 hover:text-white"
+          className="rounded-lg px-2.5 py-1 text-sm text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
         >
           Close
         </button>
@@ -188,7 +188,7 @@ export function EditServerModal({
       {error && (
         <div
           role="alert"
-          className="mt-4 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-200"
+          className="mt-4 rounded-lg border border-rose-500/35 bg-rose-500/10 p-3 text-sm text-rose-700 dark:text-rose-200"
         >
           {error}
         </div>
@@ -196,7 +196,7 @@ export function EditServerModal({
 
       <form noValidate onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4">
         <div>
-          <label htmlFor="edit-name" className="block text-sm font-medium text-slate-200">
+          <label htmlFor="edit-name" className="block text-sm font-medium text-vp-text-secondary">
             Server Name
           </label>
           <input
@@ -210,20 +210,22 @@ export function EditServerModal({
               setFieldErrors((prev) => ({ ...prev, name: "" }));
             }}
             aria-invalid={Boolean(fieldErrors.name)}
-            className={`mt-1.5 block w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none ${
+            className={`mt-1.5 block w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text focus:outline-none ${
               fieldErrors.name
                 ? "border-rose-500 focus:border-rose-500"
-                : "border-slate-700 focus:border-emerald-500"
+                : "border-vp-border-strong focus:border-vp-accent"
             }`}
           />
-          {fieldErrors.name && <p className="mt-1 text-xs text-rose-400">{fieldErrors.name}</p>}
+          {fieldErrors.name && (
+            <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{fieldErrors.name}</p>
+          )}
         </div>
 
         {isModpack ? (
-          <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
-            <div className="flex items-center justify-between text-xs text-slate-400">
+          <div className="space-y-2 rounded-xl border border-vp-border bg-vp-surface-muted p-3.5">
+            <div className="flex items-center justify-between text-xs text-vp-muted">
               <span>
-                Modpack: <strong className="text-slate-200">{server.modpack_name}</strong> (
+                Modpack: <strong className="text-vp-text-secondary">{server.modpack_name}</strong> (
                 {formatServerType(server.mc_type)})
               </span>
               {loadingModpack && <span>Loading versions...</span>}
@@ -231,7 +233,7 @@ export function EditServerModal({
             <div>
               <label
                 htmlFor="edit-modpack-version"
-                className="block text-sm font-medium text-slate-200"
+                className="block text-sm font-medium text-vp-text-secondary"
               >
                 Modpack Version
               </label>
@@ -239,7 +241,7 @@ export function EditServerModal({
                 id="edit-modpack-version"
                 value={modpackVersionId}
                 onChange={(e) => setModpackVersionId(e.target.value)}
-                className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+                className="mt-1.5 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none"
               >
                 <option value="">
                   {modpackDetail?.latest_version
@@ -267,14 +269,14 @@ export function EditServerModal({
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="edit-type" className="block text-sm font-medium text-slate-200">
+              <label htmlFor="edit-type" className="block text-sm font-medium text-vp-text-secondary">
                 Server Type
               </label>
               <select
                 id="edit-type"
                 value={mcType}
                 onChange={(e) => setMcType(e.target.value as ServerType)}
-                className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+                className="mt-1.5 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none"
               >
                 {SERVER_TYPES.map((typeOption) => (
                   <option key={typeOption} value={typeOption}>
@@ -285,7 +287,7 @@ export function EditServerModal({
             </div>
 
             <div>
-              <label htmlFor="edit-version" className="block text-sm font-medium text-slate-200">
+              <label htmlFor="edit-version" className="block text-sm font-medium text-vp-text-secondary">
                 Minecraft Version
               </label>
               <VersionCombobox
@@ -300,7 +302,7 @@ export function EditServerModal({
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label htmlFor="edit-memory" className="block text-sm font-medium text-slate-200">
+            <label htmlFor="edit-memory" className="block text-sm font-medium text-vp-text-secondary">
               Memory (MB)
             </label>
             <input
@@ -314,19 +316,19 @@ export function EditServerModal({
                 setMemoryMb(Number.parseInt(e.target.value, 10) || 0);
                 setFieldErrors((prev) => ({ ...prev, memoryMb: "" }));
               }}
-              className={`mt-1.5 block w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none ${
+              className={`mt-1.5 block w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text focus:outline-none ${
                 fieldErrors.memoryMb
                   ? "border-rose-500 focus:border-rose-500"
-                  : "border-slate-700 focus:border-emerald-500"
+                  : "border-vp-border-strong focus:border-vp-accent"
               }`}
             />
             {fieldErrors.memoryMb && (
-              <p className="mt-1 text-xs text-rose-400">{fieldErrors.memoryMb}</p>
+              <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{fieldErrors.memoryMb}</p>
             )}
           </div>
 
           <div>
-            <label htmlFor="edit-port" className="block text-sm font-medium text-slate-200">
+            <label htmlFor="edit-port" className="block text-sm font-medium text-vp-text-secondary">
               Host Port
             </label>
             <input
@@ -339,30 +341,30 @@ export function EditServerModal({
                 setHostPort(Number.parseInt(e.target.value, 10) || 0);
                 setFieldErrors((prev) => ({ ...prev, hostPort: "" }));
               }}
-              className={`mt-1.5 block w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none ${
+              className={`mt-1.5 block w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text focus:outline-none ${
                 fieldErrors.hostPort
                   ? "border-rose-500 focus:border-rose-500"
-                  : "border-slate-700 focus:border-emerald-500"
+                  : "border-vp-border-strong focus:border-vp-accent"
               }`}
             />
             {fieldErrors.hostPort && (
-              <p className="mt-1 text-xs text-rose-400">{fieldErrors.hostPort}</p>
+              <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{fieldErrors.hostPort}</p>
             )}
           </div>
         </div>
 
-        <label className="flex items-start gap-2.5 text-xs text-slate-300">
+        <label className="flex items-start gap-2.5 text-xs text-vp-text-secondary">
           <input
             type="checkbox"
             checked={useAikarFlags}
             onChange={(e) => setUseAikarFlags(e.target.checked)}
-            className="mt-0.5 h-4 w-4 rounded accent-emerald-500"
+            className="mt-0.5 h-4 w-4 rounded accent-vp-accent"
           />
           <span>
-            <span className="font-medium text-slate-200">
+            <span className="font-medium text-vp-text">
               Enable Aikar&apos;s JVM Flags (G1GC optimization)
             </span>
-            <span className="block text-slate-400">
+            <span className="block text-vp-muted">
               Recommended for servers with 4 GB RAM or more.
             </span>
           </span>
@@ -377,19 +379,19 @@ export function EditServerModal({
           }
         />
 
-        <details className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
-          <summary className="cursor-pointer text-xs font-medium text-slate-300">
+        <details className="rounded-lg border border-vp-border bg-vp-surface-muted p-3">
+          <summary className="cursor-pointer text-xs font-medium text-vp-text-secondary">
             Advanced: Java Runtime
           </summary>
           <div className="mt-2.5">
-            <label htmlFor="edit-image" className="block text-xs text-slate-400">
+            <label htmlFor="edit-image" className="block text-xs text-vp-muted">
               Java version (uses official itzg/minecraft-server runtime)
             </label>
             <select
               id="edit-image"
               value={image}
               onChange={(e) => setImage(e.target.value)}
-              className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
+              className="mt-1 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 text-xs text-vp-text focus:border-vp-accent focus:outline-none"
             >
               {JAVA_IMAGE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -406,8 +408,8 @@ export function EditServerModal({
         <div
           className={`rounded-lg border p-3 text-xs ${
             requiresRecreate
-              ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
-              : "border-slate-800 bg-slate-950/60 text-slate-400"
+              ? "border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-200"
+              : "border-vp-border bg-vp-surface-muted text-vp-muted"
           }`}
         >
           {requiresRecreate
@@ -415,18 +417,18 @@ export function EditServerModal({
             : "Only the display name changed: updates immediately without restarting the container."}
         </div>
 
-        <div className="flex justify-end gap-2.5 border-t border-slate-800 pt-4">
+        <div className="flex justify-end gap-2.5 border-t border-vp-border pt-4">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
+            className="rounded-lg border border-vp-border-strong bg-vp-elevated px-4 py-2 text-sm font-medium text-vp-text hover:bg-vp-surface-muted"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={submitting}
-            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+            className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
           >
             {submitting
               ? "Saving..."

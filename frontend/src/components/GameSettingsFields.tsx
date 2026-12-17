@@ -17,16 +17,17 @@ export function GameSettingsFields({
 }: GameSettingsFieldsProps) {
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs text-slate-300">
-        Optional initial <code className="text-emerald-300">server.properties</code> settings applied
-        before the first world launch. You can change any of these later in the Config tab.
+      <div className="rounded-xl border border-vp-border bg-vp-surface-muted p-3 text-xs text-vp-text-secondary">
+        Optional initial <code className="font-semibold text-vp-accent">server.properties</code>{" "}
+        settings applied before the first world launch. You can change any of these later in the
+        Config tab.
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label
             htmlFor={`${idPrefix}-gamemode`}
-            className="block text-sm font-medium text-slate-200"
+            className="block text-sm font-medium text-vp-text-secondary"
           >
             Gamemode
           </label>
@@ -34,7 +35,7 @@ export function GameSettingsFields({
             id={`${idPrefix}-gamemode`}
             value={value.gamemode}
             onChange={(e) => onChange({ ...value, gamemode: e.target.value as GamemodeType })}
-            className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+            className="mt-1.5 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none"
           >
             <option value="survival">Survival</option>
             <option value="creative">Creative</option>
@@ -46,7 +47,7 @@ export function GameSettingsFields({
         <div>
           <label
             htmlFor={`${idPrefix}-difficulty`}
-            className="block text-sm font-medium text-slate-200"
+            className="block text-sm font-medium text-vp-text-secondary"
           >
             Difficulty
           </label>
@@ -54,7 +55,7 @@ export function GameSettingsFields({
             id={`${idPrefix}-difficulty`}
             value={value.difficulty}
             onChange={(e) => onChange({ ...value, difficulty: e.target.value as DifficultyType })}
-            className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+            className="mt-1.5 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none"
           >
             <option value="peaceful">Peaceful</option>
             <option value="easy">Easy</option>
@@ -66,7 +67,7 @@ export function GameSettingsFields({
         <div>
           <label
             htmlFor={`${idPrefix}-max-players`}
-            className="block text-sm font-medium text-slate-200"
+            className="block text-sm font-medium text-vp-text-secondary"
           >
             Max Players
           </label>
@@ -80,21 +81,23 @@ export function GameSettingsFields({
               onChange({ ...value, max_players: Number.parseInt(e.target.value, 10) || 0 });
               onClearError("max_players");
             }}
-            className={`mt-1.5 block w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none ${
+            className={`mt-1.5 block w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text focus:outline-none ${
               fieldErrors.max_players
                 ? "border-rose-500 focus:border-rose-500"
-                : "border-slate-700 focus:border-emerald-500"
+                : "border-vp-border-strong focus:border-vp-accent"
             }`}
           />
           {fieldErrors.max_players && (
-            <p className="mt-1 text-xs text-rose-400">{fieldErrors.max_players}</p>
+            <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+              {fieldErrors.max_players}
+            </p>
           )}
         </div>
 
         <div>
           <label
             htmlFor={`${idPrefix}-view-distance`}
-            className="block text-sm font-medium text-slate-200"
+            className="block text-sm font-medium text-vp-text-secondary"
           >
             View Distance (chunks)
           </label>
@@ -108,20 +111,25 @@ export function GameSettingsFields({
               onChange({ ...value, view_distance: Number.parseInt(e.target.value, 10) || 0 });
               onClearError("view_distance");
             }}
-            className={`mt-1.5 block w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none ${
+            className={`mt-1.5 block w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text focus:outline-none ${
               fieldErrors.view_distance
                 ? "border-rose-500 focus:border-rose-500"
-                : "border-slate-700 focus:border-emerald-500"
+                : "border-vp-border-strong focus:border-vp-accent"
             }`}
           />
           {fieldErrors.view_distance && (
-            <p className="mt-1 text-xs text-rose-400">{fieldErrors.view_distance}</p>
+            <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+              {fieldErrors.view_distance}
+            </p>
           )}
         </div>
       </div>
 
       <div>
-        <label htmlFor={`${idPrefix}-motd`} className="block text-sm font-medium text-slate-200">
+        <label
+          htmlFor={`${idPrefix}-motd`}
+          className="block text-sm font-medium text-vp-text-secondary"
+        >
           Message of the Day (MOTD)
         </label>
         <input
@@ -133,17 +141,22 @@ export function GameSettingsFields({
             onChange({ ...value, motd: e.target.value });
             onClearError("motd");
           }}
-          className={`mt-1.5 block w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none ${
+          className={`mt-1.5 block w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text placeholder-vp-subtle focus:outline-none ${
             fieldErrors.motd
               ? "border-rose-500 focus:border-rose-500"
-              : "border-slate-700 focus:border-emerald-500"
+              : "border-vp-border-strong focus:border-vp-accent"
           }`}
         />
-        {fieldErrors.motd && <p className="mt-1 text-xs text-rose-400">{fieldErrors.motd}</p>}
+        {fieldErrors.motd && (
+          <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{fieldErrors.motd}</p>
+        )}
       </div>
 
       <div>
-        <label htmlFor={`${idPrefix}-seed`} className="block text-sm font-medium text-slate-200">
+        <label
+          htmlFor={`${idPrefix}-seed`}
+          className="block text-sm font-medium text-vp-text-secondary"
+        >
           World Seed (optional)
         </label>
         <input
@@ -156,23 +169,23 @@ export function GameSettingsFields({
             onChange({ ...value, level_seed: e.target.value });
             onClearError("level_seed");
           }}
-          className={`mt-1.5 block w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none ${
+          className={`mt-1.5 block w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text placeholder-vp-subtle focus:outline-none ${
             fieldErrors.level_seed
               ? "border-rose-500 focus:border-rose-500"
-              : "border-slate-700 focus:border-emerald-500"
+              : "border-vp-border-strong focus:border-vp-accent"
           }`}
         />
         {fieldErrors.level_seed && (
-          <p className="mt-1 text-xs text-rose-400">{fieldErrors.level_seed}</p>
+          <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{fieldErrors.level_seed}</p>
         )}
       </div>
 
-      <label className="flex items-center gap-2.5 text-sm text-slate-300">
+      <label className="flex items-center gap-2.5 text-sm text-vp-text-secondary">
         <input
           type="checkbox"
           checked={value.pvp}
           onChange={(e) => onChange({ ...value, pvp: e.target.checked })}
-          className="h-4 w-4 rounded accent-emerald-500"
+          className="h-4 w-4 rounded accent-vp-accent"
         />
         Enable Player vs. Player (PvP)
       </label>

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { fetchMe, fetchSetupStatus, logout, logoutAll } from "./api/auth";
 import { fetchHealth } from "./api/health";
+import { BrandLogo } from "./components/BrandLogo";
+import { ThemeSwitcher } from "./components/ThemeSwitcher";
 import { DashboardPage } from "./pages/DashboardPage";
 import { LoginPage } from "./pages/LoginPage";
 import { ServerDetailPage } from "./pages/ServerDetailPage";
@@ -31,8 +33,8 @@ function StatusBadge({ ok, label }: { ok: boolean; label: string }) {
     <span
       className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
         ok
-          ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30"
-          : "bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30"
+          ? "bg-emerald-500/12 text-emerald-700 ring-1 ring-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30"
+          : "bg-amber-500/12 text-amber-800 ring-1 ring-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30"
       }`}
     >
       {label}
@@ -131,47 +133,62 @@ export default function App() {
 
   if (view === "loading") {
     return (
-      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-12 text-center">
-        <p className="text-sm text-slate-400">Loading VoxelPod...</p>
-      </main>
+      <div className="min-h-screen bg-vp-bg text-vp-text">
+        <div className="flex justify-end px-4 pt-4 sm:px-6">
+          <ThemeSwitcher compact />
+        </div>
+        <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-md flex-col justify-center px-6 py-12 text-center">
+          <p className="text-sm text-vp-muted">Loading VoxelPod...</p>
+        </main>
+      </div>
     );
   }
 
   if (view === "setup") {
-    return <SetupPage onSuccess={handleAuthenticated} />;
+    return (
+      <div className="min-h-screen bg-vp-bg text-vp-text">
+        <div className="flex justify-end px-4 pt-4 sm:px-6">
+          <ThemeSwitcher compact />
+        </div>
+        <SetupPage onSuccess={handleAuthenticated} />
+      </div>
+    );
   }
 
   if (view === "login") {
     return (
-      <>
+      <div className="min-h-screen bg-vp-bg text-vp-text">
+        <div className="flex justify-end px-4 pt-4 sm:px-6">
+          <ThemeSwitcher compact />
+        </div>
         {bootError && (
           <div className="mx-auto max-w-md px-6 pt-6">
             <div
               role="alert"
-              className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3.5 text-sm text-rose-200"
+              className="rounded-lg border border-rose-500/35 bg-rose-500/10 p-3.5 text-sm text-rose-700 dark:text-rose-200"
             >
               {bootError}
             </div>
           </div>
         )}
         <LoginPage onSuccess={handleAuthenticated} />
-      </>
+      </div>
     );
   }
 
   const systemOk = Boolean(health?.status === "ok" && health?.docker_proxy_ok && health?.database.ok);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      <header className="border-b border-slate-800 bg-slate-900/70">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+    <div className="min-h-screen bg-vp-bg text-vp-text">
+      <header className="border-b border-vp-border bg-vp-surface/90 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex flex-wrap items-center gap-3 sm:gap-4">
             <button
               type="button"
               onClick={() => navigate("/")}
-              className="text-lg font-semibold tracking-tight text-white hover:text-emerald-300"
+              className="rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-vp-accent"
             >
-              VoxelPod
+              <BrandLogo size="sm" />
             </button>
             <nav aria-label="Primary navigation" className="flex items-center gap-1">
               <button
@@ -179,8 +196,8 @@ export default function App() {
                 onClick={() => navigate("/")}
                 className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
                   route.page === "dashboard" || route.page === "server"
-                    ? "bg-slate-800 text-white"
-                    : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
+                    ? "bg-vp-accent text-white"
+                    : "text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
                 }`}
               >
                 Servers
@@ -190,8 +207,8 @@ export default function App() {
                 onClick={() => navigate("/settings")}
                 className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
                   route.page === "settings"
-                    ? "bg-slate-800 text-white"
-                    : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
+                    ? "bg-vp-accent text-white"
+                    : "text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
                 }`}
               >
                 Settings
@@ -201,7 +218,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setHealthOpen((prev) => !prev)}
-                className="inline-flex items-center gap-2 rounded-full border border-slate-800 bg-slate-950/70 px-2.5 py-1 text-xs text-slate-300 hover:border-slate-700"
+                className="inline-flex items-center gap-2 rounded-full border border-vp-border-strong bg-vp-surface-muted px-2.5 py-1 text-xs text-vp-text-secondary hover:border-vp-accent/50"
               >
                 <StatusBadge
                   ok={systemOk}
@@ -211,20 +228,21 @@ export default function App() {
                       : "Docker Proxy Unreachable"
                   }
                 />
-                <span className="text-slate-500">v{health.version}</span>
+                <span className="text-vp-muted">v{health.version}</span>
               </button>
             )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <span className="text-xs text-slate-400">
-              Signed in as <strong className="text-slate-200">{user?.username}</strong>
+            <ThemeSwitcher compact />
+            <span className="text-xs text-vp-muted">
+              Signed in as <strong className="text-vp-text">{user?.username}</strong>
             </span>
             <button
               type="button"
               onClick={() => void handleLogout(false)}
               disabled={signingOut}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+              className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-50"
             >
               Sign out
             </button>
@@ -232,7 +250,7 @@ export default function App() {
               type="button"
               onClick={() => void handleLogout(true)}
               disabled={signingOut}
-              className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/20 disabled:opacity-50"
+              className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-500/20 disabled:opacity-50 dark:text-rose-200"
             >
               Sign out all devices
             </button>
@@ -240,8 +258,8 @@ export default function App() {
         </div>
 
         {healthOpen && health && (
-          <div className="border-t border-slate-800 bg-slate-950/60 px-4 py-2.5 sm:px-6">
-            <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 text-xs text-slate-300">
+          <div className="border-t border-vp-border bg-vp-surface-muted/70 px-4 py-2.5 sm:px-6">
+            <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 text-xs text-vp-text-secondary">
               <span>Backend: {health.status}</span>
               <span>Docker Proxy: {health.docker_proxy_ok ? "connected" : "unreachable"}</span>
               <span>

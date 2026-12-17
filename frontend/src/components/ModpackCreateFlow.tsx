@@ -373,10 +373,10 @@ export function ModpackCreateFlow({
         onSubmit={(e) => void handleDeploySubmit(e)}
         className="mt-4 min-h-0 flex-1 space-y-4 overflow-y-auto pr-1"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vp-border bg-vp-surface-muted p-3">
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-white">{selectedPack.name}</p>
-            <p className="text-xs text-slate-400">
+            <p className="truncate text-sm font-semibold text-vp-text">{selectedPack.name}</p>
+            <p className="text-xs text-vp-muted">
               {PLATFORMS.find((p) => p.key === selectedPack.platform)?.label}
               {selectedPack.author ? ` · by ${selectedPack.author}` : ""}
             </p>
@@ -384,7 +384,7 @@ export function ModpackCreateFlow({
           <button
             type="button"
             onClick={() => setSelectedPack(null)}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+            className="rounded-lg border border-vp-border-strong bg-vp-surface px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
           >
             &larr; Change Modpack
           </button>
@@ -393,7 +393,7 @@ export function ModpackCreateFlow({
         {submitError && (
           <div
             role="alert"
-            className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-200"
+            className="rounded-lg border border-rose-500/35 bg-rose-500/10 p-3 text-sm text-rose-700 dark:text-rose-200"
           >
             {submitError}
           </div>
@@ -410,7 +410,7 @@ export function ModpackCreateFlow({
         ) : (
           <>
         <div>
-          <label htmlFor="mp-server-name" className="block text-sm font-medium text-slate-200">
+          <label htmlFor="mp-server-name" className="block text-sm font-medium text-vp-text-secondary">
             Server Name
           </label>
           <input
@@ -423,23 +423,25 @@ export function ModpackCreateFlow({
               setFieldErrors((prev) => ({ ...prev, serverName: "" }));
             }}
             aria-invalid={Boolean(fieldErrors.serverName)}
-            className={`mt-1.5 block w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none ${
+            className={`mt-1.5 block w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text focus:outline-none ${
               fieldErrors.serverName
                 ? "border-rose-500 focus:border-rose-500"
-                : "border-slate-700 focus:border-emerald-500"
+                : "border-vp-border-strong focus:border-vp-accent"
             }`}
           />
           {fieldErrors.serverName && (
-            <p className="mt-1 text-xs text-rose-400">{fieldErrors.serverName}</p>
+            <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+              {fieldErrors.serverName}
+            </p>
           )}
         </div>
 
         <div>
           <div className="flex items-center justify-between">
-            <label htmlFor="mp-version" className="block text-sm font-medium text-slate-200">
+            <label htmlFor="mp-version" className="block text-sm font-medium text-vp-text-secondary">
               Modpack Version
             </label>
-            {loadingDetail && <span className="text-xs text-slate-400">Loading versions...</span>}
+            {loadingDetail && <span className="text-xs text-vp-muted">Loading versions...</span>}
           </div>
           <input
             type="search"
@@ -447,14 +449,14 @@ export function ModpackCreateFlow({
             value={versionQuery}
             onChange={(e) => setVersionQuery(e.target.value)}
             placeholder="Filter by version or MC version..."
-            className="mt-1.5 block w-full rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+            className="mt-1.5 block w-full rounded-lg border border-vp-border bg-vp-input px-3 py-1.5 text-xs text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none"
           />
           <select
             id="mp-version"
             value={selectedVersionId}
             onChange={(e) => handleVersionChange(e.target.value)}
             disabled={loadingDetail}
-            className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+            className="mt-1.5 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none"
           >
             <option value="">
               {detail?.latest_version
@@ -472,7 +474,7 @@ export function ModpackCreateFlow({
         </div>
 
         <div>
-          <span className="block text-sm font-medium text-slate-200">Memory (RAM)</span>
+          <span className="block text-sm font-medium text-vp-text-secondary">Memory (RAM)</span>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
             {RAM_PRESETS.map((preset) => (
               <button
@@ -484,8 +486,8 @@ export function ModpackCreateFlow({
                 }}
                 className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                   memoryMb === preset
-                    ? "bg-emerald-600 text-white"
-                    : "border border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800"
+                    ? "bg-vp-accent text-white"
+                    : "border border-vp-border-strong bg-vp-surface-muted text-vp-text-secondary hover:bg-vp-elevated"
                 }`}
               >
                 {preset >= 1024 ? `${preset / 1024} GB` : `${preset} MB`}
@@ -502,30 +504,30 @@ export function ModpackCreateFlow({
                 setMemoryMb(Number.parseInt(e.target.value, 10) || 0);
                 setFieldErrors((prev) => ({ ...prev, memoryMb: "" }));
               }}
-              className={`w-28 rounded-lg border bg-slate-950 px-2.5 py-1.5 text-xs text-white focus:outline-none ${
+              className={`w-28 rounded-lg border bg-vp-input px-2.5 py-1.5 text-xs text-vp-text focus:outline-none ${
                 fieldErrors.memoryMb
                   ? "border-rose-500 focus:border-rose-500"
-                  : "border-slate-700 focus:border-emerald-500"
+                  : "border-vp-border-strong focus:border-vp-accent"
               }`}
             />
-            <span className="text-xs text-slate-400">MB</span>
+            <span className="text-xs text-vp-muted">MB</span>
           </div>
           {fieldErrors.memoryMb && (
-            <p className="mt-1 text-xs text-rose-400">{fieldErrors.memoryMb}</p>
+            <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{fieldErrors.memoryMb}</p>
           )}
 
-          <label className="mt-2.5 flex items-start gap-2.5 text-xs text-slate-300">
+          <label className="mt-2.5 flex items-start gap-2.5 text-xs text-vp-text-secondary">
             <input
               type="checkbox"
               checked={useAikarFlags}
               onChange={(e) => setUseAikarFlags(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded accent-emerald-500"
+              className="mt-0.5 h-4 w-4 rounded accent-vp-accent"
             />
             <span>
-              <span className="font-medium text-slate-200">
+              <span className="font-medium text-vp-text">
                 Enable Aikar&apos;s JVM Flags (G1GC optimization)
               </span>
-              <span className="block text-slate-400">
+              <span className="block text-vp-muted">
                 Recommended for servers with 4 GB RAM or more.
               </span>
             </span>
@@ -535,9 +537,9 @@ export function ModpackCreateFlow({
         <RamOvercommitNotice hostMemory={meta?.host_memory} additionalMemoryMb={memoryMb} />
 
         <div>
-          <span className="block text-sm font-medium text-slate-200">Game Port</span>
+          <span className="block text-sm font-medium text-vp-text-secondary">Game Port</span>
           <div className="mt-1.5 flex flex-wrap items-center gap-4 text-sm">
-            <label className="inline-flex items-center gap-2 text-slate-300">
+            <label className="inline-flex items-center gap-2 text-vp-text-secondary">
               <input
                 type="radio"
                 name="mpPortMode"
@@ -546,17 +548,17 @@ export function ModpackCreateFlow({
                   setPortMode("auto");
                   setFieldErrors((prev) => ({ ...prev, manualPort: "" }));
                 }}
-                className="accent-emerald-500"
+                className="accent-vp-accent"
               />
               Auto ({meta?.next_available_port ?? "next free"})
             </label>
-            <label className="inline-flex items-center gap-2 text-slate-300">
+            <label className="inline-flex items-center gap-2 text-vp-text-secondary">
               <input
                 type="radio"
                 name="mpPortMode"
                 checked={portMode === "manual"}
                 onChange={() => setPortMode("manual")}
-                className="accent-emerald-500"
+                className="accent-vp-accent"
               />
               Manual
             </label>
@@ -569,21 +571,23 @@ export function ModpackCreateFlow({
                   setManualPort(e.target.value);
                   setFieldErrors((prev) => ({ ...prev, manualPort: "" }));
                 }}
-                className={`w-28 rounded-lg border bg-slate-950 px-2.5 py-1.5 text-sm text-white focus:outline-none ${
+                className={`w-28 rounded-lg border bg-vp-input px-2.5 py-1.5 text-sm text-vp-text focus:outline-none ${
                   fieldErrors.manualPort
                     ? "border-rose-500 focus:border-rose-500"
-                    : "border-slate-700 focus:border-emerald-500"
+                    : "border-vp-border-strong focus:border-vp-accent"
                 }`}
               />
             )}
           </div>
           {fieldErrors.manualPort && (
-            <p className="mt-1 text-xs text-rose-400">{fieldErrors.manualPort}</p>
+            <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+              {fieldErrors.manualPort}
+            </p>
           )}
         </div>
 
-        <details className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
-          <summary className="cursor-pointer text-xs font-medium text-slate-300">
+        <details className="rounded-lg border border-vp-border bg-vp-surface-muted p-3">
+          <summary className="cursor-pointer text-xs font-medium text-vp-text-secondary">
             Advanced: Java Runtime (
             {JAVA_IMAGE_OPTIONS.find((o) => o.value === image)?.label ?? image})
           </summary>
@@ -593,7 +597,7 @@ export function ModpackCreateFlow({
               aria-label="Java Runtime"
               value={image}
               onChange={(e) => setImage(e.target.value)}
-              className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
+              className="mt-1 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 text-xs text-vp-text focus:border-vp-accent focus:outline-none"
             >
               {JAVA_IMAGE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -605,19 +609,19 @@ export function ModpackCreateFlow({
         </details>
 
         {isJava8CurseForge && (
-          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+          <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
             Legacy Java 8 CurseForge modpack: VoxelPod will securely provide your configured
-            CurseForge API key via <code className="text-amber-100">CF_API_KEY_FILE</code>{" "}
+            CurseForge API key via <code className="font-semibold">CF_API_KEY_FILE</code>{" "}
             (excluded from backups).
           </div>
         )}
 
-        <label className="flex items-center gap-2.5 text-sm text-slate-300">
+        <label className="flex items-center gap-2.5 text-sm text-vp-text-secondary">
           <input
             type="checkbox"
             checked={autoStart}
             onChange={(e) => setAutoStart(e.target.checked)}
-            className="h-4 w-4 rounded accent-emerald-500"
+            className="h-4 w-4 rounded accent-vp-accent"
           />
           Start server immediately after creation
         </label>
@@ -627,10 +631,10 @@ export function ModpackCreateFlow({
             className={`rounded-xl border p-3.5 ${
               fieldErrors.acceptEula
                 ? "border-rose-500 bg-rose-500/10"
-                : "border-amber-500/30 bg-amber-500/10"
+                : "border-amber-500/35 bg-amber-500/10"
             }`}
           >
-            <label className="flex items-start gap-2.5 text-sm text-amber-100">
+            <label className="flex items-start gap-2.5 text-sm text-amber-900 dark:text-amber-100">
               <input
                 type="checkbox"
                 checked={acceptEula}
@@ -638,7 +642,7 @@ export function ModpackCreateFlow({
                   setAcceptEula(e.target.checked);
                   setFieldErrors((prev) => ({ ...prev, acceptEula: "" }));
                 }}
-                className="mt-0.5 h-4 w-4 rounded accent-emerald-500"
+                className="mt-0.5 h-4 w-4 rounded accent-vp-accent"
               />
               <span>
                 I agree to the{" "}
@@ -646,7 +650,7 @@ export function ModpackCreateFlow({
                   href="https://aka.ms/MinecraftEULA"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="font-semibold text-amber-300 underline hover:text-amber-200"
+                  className="font-semibold text-amber-700 underline hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200"
                 >
                   Minecraft End User License Agreement (EULA)
                 </a>
@@ -655,26 +659,28 @@ export function ModpackCreateFlow({
             </label>
           </div>
           {fieldErrors.acceptEula && (
-            <p className="mt-1 text-xs text-rose-400">{fieldErrors.acceptEula}</p>
+            <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+              {fieldErrors.acceptEula}
+            </p>
           )}
         </div>
           </>
         )}
 
-        <div className="flex flex-col-reverse gap-2 border-t border-slate-800 pt-4 sm:flex-row sm:justify-between">
+        <div className="flex flex-col-reverse gap-2 border-t border-vp-border pt-4 sm:flex-row sm:justify-between">
           {deployStep === 2 ? (
             <>
               <button
                 type="button"
                 onClick={() => setDeployStep(1)}
-                className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
+                className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
               >
                 &larr; Back
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
               >
                 {submitting ? "Deploying..." : "Deploy Modpack"}
               </button>
@@ -684,7 +690,7 @@ export function ModpackCreateFlow({
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
+                className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
               >
                 Cancel
               </button>
@@ -692,14 +698,14 @@ export function ModpackCreateFlow({
                 <button
                   type="button"
                   onClick={handleNextDeployStep}
-                  className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
+                  className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
                 >
                   Next: Game Settings &rarr;
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                  className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
                 >
                   {submitting ? "Deploying..." : "Deploy Modpack"}
                 </button>
@@ -715,7 +721,7 @@ export function ModpackCreateFlow({
     <div className="mt-4 flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
       <div className="shrink-0 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex rounded-xl border border-slate-800 bg-slate-950/70 p-1">
+          <div className="inline-flex rounded-xl border border-vp-border bg-vp-surface-muted p-1">
             {PLATFORMS.map((tab) => {
               const active = platform === tab.key;
               return (
@@ -728,8 +734,8 @@ export function ModpackCreateFlow({
                   }}
                   className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                     active
-                      ? "bg-emerald-600 text-white shadow"
-                      : "text-slate-300 hover:text-white"
+                      ? "bg-vp-accent text-white shadow"
+                      : "text-vp-muted hover:text-vp-text"
                   }`}
                 >
                   {tab.label}
@@ -746,7 +752,7 @@ export function ModpackCreateFlow({
             value={queryInput}
             onChange={(e) => setQueryInput(e.target.value)}
             placeholder={`Search ${PLATFORMS.find((p) => p.key === platform)?.label ?? ""}...`}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none sm:col-span-2 lg:col-span-5"
+            className="rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none sm:col-span-2 lg:col-span-5"
           />
           <input
             type="text"
@@ -754,13 +760,13 @@ export function ModpackCreateFlow({
             value={mcVersionInput}
             onChange={(e) => setMcVersionInput(e.target.value)}
             placeholder="MC version (e.g. 1.21.1)"
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none lg:col-span-3"
+            className="rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none lg:col-span-3"
           />
           <select
             aria-label="Filter by mod loader"
             value={loader}
             onChange={(e) => setLoader(e.target.value)}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none lg:col-span-2"
+            className="rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none lg:col-span-2"
           >
             <option value="">All loaders</option>
             <option value="forge">Forge</option>
@@ -773,7 +779,7 @@ export function ModpackCreateFlow({
             value={sort}
             disabled={platform === "ftb"}
             onChange={(e) => setSort(e.target.value as ModpackSort)}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none disabled:opacity-50 lg:col-span-2"
+            className="rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none disabled:opacity-50 lg:col-span-2"
           >
             <option value="downloads">Popular</option>
             <option value="updated">Updated</option>
@@ -787,9 +793,9 @@ export function ModpackCreateFlow({
         className="min-h-[300px] max-h-[55vh] flex-1 overflow-y-auto pr-1"
       >
         {platform === "curseforge" && !curseforgeConfigured && !initialLoading ? (
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-6 text-center">
-            <h2 className="text-sm font-semibold text-white">CurseForge API Key Required</h2>
-            <p className="mx-auto mt-1.5 max-w-md text-xs text-slate-400">
+          <div className="rounded-xl border border-vp-border bg-vp-surface-muted p-6 text-center">
+            <h2 className="text-sm font-semibold text-vp-text">CurseForge API Key Required</h2>
+            <p className="mx-auto mt-1.5 max-w-md text-xs text-vp-muted">
               Add your free CurseForge API key in Settings to browse CurseForge modpacks.
             </p>
             <button
@@ -798,7 +804,7 @@ export function ModpackCreateFlow({
                 onClose();
                 onOpenSettings();
               }}
-              className="mt-3 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+              className="mt-3 rounded-lg bg-vp-accent px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-vp-accent-hover"
             >
               Open Settings
             </button>
@@ -808,26 +814,26 @@ export function ModpackCreateFlow({
             {Array.from({ length: 6 }).map((_, idx) => (
               <div
                 key={idx}
-                className="h-36 animate-pulse rounded-xl border border-slate-800 bg-slate-950/70 p-3.5"
+                className="h-36 animate-pulse rounded-xl border border-vp-border bg-vp-surface-muted p-3.5"
               />
             ))}
           </div>
         ) : browseError && items.length === 0 ? (
           <div
             role="alert"
-            className="flex flex-col items-center gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-6 text-center text-sm text-rose-200"
+            className="flex flex-col items-center gap-3 rounded-xl border border-rose-500/35 bg-rose-500/10 p-6 text-center text-sm text-rose-700 dark:text-rose-200"
           >
             <p>{browseError}</p>
             <button
               type="button"
               onClick={() => void fetchPage(1, true)}
-              className="rounded-lg border border-rose-400/40 bg-rose-500/20 px-3 py-1.5 text-xs font-medium text-rose-100 hover:bg-rose-500/30"
+              className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-500/25 dark:text-rose-100"
             >
               Retry
             </button>
           </div>
         ) : items.length === 0 ? (
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-6 text-center text-sm text-slate-400">
+          <div className="rounded-xl border border-vp-border bg-vp-surface-muted p-6 text-center text-sm text-vp-muted">
             No modpacks found matching your search.
           </div>
         ) : (
@@ -836,7 +842,7 @@ export function ModpackCreateFlow({
               {items.map((pack) => (
                 <div
                   key={`${pack.platform}:${pack.project_id}`}
-                  className="flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-950/70 p-3.5"
+                  className="flex flex-col justify-between rounded-xl border border-vp-border bg-vp-surface-muted p-3.5"
                 >
                   <div className="space-y-2">
                     <div className="flex items-start gap-2.5">
@@ -844,32 +850,32 @@ export function ModpackCreateFlow({
                         <img
                           src={pack.icon_url}
                           alt=""
-                          className="h-10 w-10 shrink-0 rounded-lg border border-slate-800 bg-slate-900 object-cover"
+                          className="h-10 w-10 shrink-0 rounded-lg border border-vp-border bg-vp-surface object-cover"
                         />
                       ) : (
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-800 bg-slate-900 text-xs font-semibold text-emerald-300">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-vp-border bg-vp-surface text-xs font-semibold text-vp-accent">
                           {pack.name.slice(0, 2).toUpperCase()}
                         </div>
                       )}
                       <div className="min-w-0 flex-1">
-                        <h3 className="truncate text-sm font-semibold text-white">{pack.name}</h3>
-                        <p className="truncate text-[11px] text-slate-400">
+                        <h3 className="truncate text-sm font-semibold text-vp-text">{pack.name}</h3>
+                        <p className="truncate text-[11px] text-vp-muted">
                           {pack.author ? `by ${pack.author} · ` : ""}
                           {formatDownloads(pack.downloads)} downloads
                         </p>
                       </div>
                     </div>
-                    <p className="line-clamp-2 text-xs text-slate-300">
+                    <p className="line-clamp-2 text-xs text-vp-text-secondary">
                       {pack.summary || "No description provided."}
                     </p>
                   </div>
 
-                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-2.5">
+                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-vp-border pt-2.5">
                     <div className="flex flex-wrap gap-1">
                       {pack.loaders.slice(0, 2).map((ld) => (
                         <span
                           key={ld}
-                          className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] capitalize text-slate-300"
+                          className="rounded bg-vp-surface px-1.5 py-0.5 text-[10px] capitalize text-vp-text-secondary"
                         >
                           {ld}
                         </span>
@@ -878,7 +884,7 @@ export function ModpackCreateFlow({
                     <button
                       type="button"
                       onClick={() => setSelectedPack(pack)}
-                      className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-500"
+                      className="rounded-lg bg-vp-accent px-3 py-1 text-xs font-semibold text-white hover:bg-vp-accent-hover"
                     >
                       Select
                     </button>
@@ -889,26 +895,26 @@ export function ModpackCreateFlow({
                 Array.from({ length: 3 }).map((_, idx) => (
                   <div
                     key={`more-${idx}`}
-                    className="h-36 animate-pulse rounded-xl border border-slate-800 bg-slate-950/70 p-3.5"
+                    className="h-36 animate-pulse rounded-xl border border-vp-border bg-vp-surface-muted p-3.5"
                   />
                 ))}
             </div>
 
             {loadMoreError ? (
-              <div className="mt-3 flex items-center justify-center gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">
+              <div className="mt-3 flex items-center justify-center gap-3 rounded-lg border border-rose-500/35 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-200">
                 <span>{loadMoreError}</span>
                 <button
                   type="button"
                   onClick={() => void fetchPage(page + 1, false)}
-                  className="rounded border border-rose-400/40 bg-rose-500/20 px-2.5 py-1 font-medium text-rose-100 hover:bg-rose-500/30"
+                  className="rounded border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 font-medium text-rose-700 hover:bg-rose-500/25 dark:text-rose-100"
                 >
                   Retry
                 </button>
               </div>
             ) : loadingMore ? (
-              <p className="py-3 text-center text-xs text-slate-400">Loading more modpacks...</p>
+              <p className="py-3 text-center text-xs text-vp-muted">Loading more modpacks...</p>
             ) : !hasMore ? (
-              <p className="py-3 text-center text-xs text-slate-500">End of results</p>
+              <p className="py-3 text-center text-xs text-vp-subtle">End of results</p>
             ) : null}
 
             {hasMore && !loadMoreError && (

@@ -76,7 +76,7 @@ export function ResourceStatsBar({
 
   if (!isRunning || !stats?.available) {
     return (
-      <div className="rounded-xl border border-slate-800 bg-slate-900/50 px-4 py-3 text-xs text-slate-400">
+      <div className="rounded-xl border border-vp-border bg-vp-surface px-4 py-3 text-xs text-vp-muted">
         {isRunning
           ? "Collecting live CPU & RAM metrics..."
           : `Server is ${runtimeState.replace("_", " ")} — no live CPU/RAM usage (limit ${configuredMemoryMb} MB).`}
@@ -94,10 +94,10 @@ export function ResourceStatsBar({
 
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
+      <div className="rounded-xl border border-vp-border bg-vp-surface p-3.5">
         <div className="flex items-center justify-between text-xs">
-          <span className="font-medium text-slate-400">Live CPU Usage</span>
-          <span className="font-mono font-semibold text-white">
+          <span className="font-medium text-vp-muted">Live CPU Usage</span>
+          <span className="font-mono font-semibold text-vp-text">
             {cpuPct.toFixed(1)}%
           </span>
         </div>
@@ -107,25 +107,25 @@ export function ResourceStatsBar({
           aria-valuenow={Math.round(cpuPct)}
           aria-valuemin={0}
           aria-valuemax={100}
-          className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-800"
+          className="mt-2 h-2 w-full overflow-hidden rounded-full bg-vp-elevated"
         >
           <div
             className={`h-full transition-all duration-300 ${cpuBarColor(cpuPct)}`}
             style={{ width: `${cpuPct}%` }}
           />
         </div>
-        <p className="mt-1.5 text-[11px] text-slate-500">
+        <p className="mt-1.5 text-[11px] text-vp-subtle">
           {coresUsed.toFixed(2)} / {stats.online_cpus} CPU{" "}
           {stats.online_cpus === 1 ? "core" : "cores"} used
         </p>
       </div>
 
-      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
+      <div className="rounded-xl border border-vp-border bg-vp-surface p-3.5">
         <div className="flex items-center justify-between text-xs">
-          <span className="font-medium text-slate-400">
+          <span className="font-medium text-vp-muted">
             {useAikarFlags ? "Live RAM (Aikar Pre-Allocated)" : "Live RAM Usage"}
           </span>
-          <span className="font-mono font-semibold text-white">
+          <span className="font-mono font-semibold text-vp-text">
             {formatBytesMb(stats.memory_usage_bytes)} / {formatBytesMb(stats.memory_limit_bytes)} (
             {memPct.toFixed(1)}%)
           </span>
@@ -136,7 +136,7 @@ export function ResourceStatsBar({
           aria-valuenow={Math.round(memPct)}
           aria-valuemin={0}
           aria-valuemax={100}
-          className="relative mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-800"
+          className="relative mt-2 h-2 w-full overflow-hidden rounded-full bg-vp-elevated"
         >
           <div
             className={`h-full transition-all duration-300 ${ramBarColor(memPct, useAikarFlags)}`}
@@ -149,12 +149,12 @@ export function ResourceStatsBar({
               <div
                 aria-hidden="true"
                 title={`JVM heap limit (${configuredMemoryMb} MB)`}
-                className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-white/75"
+                className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-vp-text/75"
                 style={{ left: `${heapMarkerPct}%` }}
               />
             )}
         </div>
-        <p className="mt-1.5 text-[11px] text-slate-500">
+        <p className="mt-1.5 text-[11px] text-vp-subtle">
           {useAikarFlags
             ? `Pre-allocated by Aikar's Flags (${configuredMemoryMb} MB fixed heap + ${headroomMb} MB headroom). High OS usage is normal.`
             : `Configured heap: ${configuredMemoryMb} MB (+${headroomMb} MB container headroom)`}

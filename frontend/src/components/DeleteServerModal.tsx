@@ -61,32 +61,32 @@ export function DeleteServerModal({
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={onClose}
-      className="m-auto max-h-[90vh] w-full max-w-[95vw] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900 p-4 text-slate-100 shadow-2xl sm:w-[90vw] sm:max-w-2xl sm:p-6"
+      className="m-auto max-h-[90vh] w-full max-w-[95vw] overflow-y-auto rounded-2xl border border-vp-border bg-vp-surface p-4 text-vp-text shadow-2xl open:flex open:flex-col sm:w-[90vw] sm:max-w-2xl sm:p-6"
     >
-      <h1 id={titleId} className="text-lg font-semibold text-white">
+      <h1 id={titleId} className="text-lg font-semibold text-vp-text">
         Delete Server &ldquo;{server.name}&rdquo;?
       </h1>
-      <p className="mt-2 text-sm text-slate-300">
+      <p className="mt-2 text-sm text-vp-text-secondary">
         This stops and removes the Docker container and deletes the server entry{" "}
-        <span className="font-mono text-xs text-slate-400">({server.id})</span> from VoxelPod.
+        <span className="font-mono text-xs text-vp-muted">({server.id})</span> from VoxelPod.
       </p>
 
       {error && (
         <div
           role="alert"
-          className="mt-4 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-200"
+          className="mt-4 rounded-lg border border-rose-500/35 bg-rose-500/10 p-3 text-sm text-rose-700 dark:text-rose-200"
         >
           {error}
         </div>
       )}
 
-      <div className="mt-5 rounded-xl border-2 border-rose-500/70 bg-rose-950/50 p-4">
-        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-rose-300">
+      <div className="mt-5 rounded-xl border-2 border-rose-500/70 bg-rose-500/10 p-4 dark:bg-rose-950/50">
+        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300">
           <svg
             aria-hidden="true"
             viewBox="0 0 20 20"
             fill="currentColor"
-            className="h-4 w-4 shrink-0 text-rose-400"
+            className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400"
           >
             <path
               fillRule="evenodd"
@@ -99,7 +99,7 @@ export function DeleteServerModal({
 
         <label
           htmlFor={checkboxId}
-          className="mt-2.5 flex cursor-pointer items-start gap-3 text-sm text-rose-100"
+          className="mt-2.5 flex cursor-pointer items-start gap-3 text-sm text-rose-900 dark:text-rose-100"
         >
           <input
             id={checkboxId}
@@ -109,10 +109,10 @@ export function DeleteServerModal({
             className="mt-0.5 h-4 w-4 shrink-0 rounded accent-rose-600"
           />
           <span>
-            <strong className="font-semibold text-white">
+            <strong className="font-semibold text-rose-950 dark:text-white">
               Permanently delete world files and server data on disk
             </strong>
-            <span className="mt-1 block text-xs text-rose-200/90">
+            <span className="mt-1 block text-xs text-rose-800 dark:text-rose-200/90">
               Removes <span className="font-mono">servers/{server.id}/</span> forever. Leave
               unchecked to keep your world saves safe on the host.
             </span>
@@ -125,7 +125,7 @@ export function DeleteServerModal({
           type="button"
           autoFocus
           onClick={onClose}
-          className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
+          className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
         >
           Cancel
         </button>

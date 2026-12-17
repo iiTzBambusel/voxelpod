@@ -223,25 +223,25 @@ export function ConsolePanel({
   }
 
   return (
-    <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 shadow-xl">
+    <section className="rounded-2xl border border-vp-border bg-vp-surface p-4 shadow-xl">
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
         <div className="flex items-center gap-3">
-          <h2 className="text-sm font-semibold text-white">Live Console</h2>
+          <h2 className="text-sm font-semibold text-vp-text">Live Console</h2>
           <span
             className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ${
               wsState === "connected"
-                ? "bg-emerald-500/15 text-emerald-300"
+                ? "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
                 : wsState === "connecting"
-                  ? "bg-amber-500/15 text-amber-300"
-                  : "bg-slate-700 text-slate-300"
+                  ? "bg-amber-500/12 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
+                  : "bg-vp-elevated text-vp-text-secondary"
             }`}
           >
             <span
               className={`h-1.5 w-1.5 rounded-full ${
                 wsState === "connected"
-                  ? "bg-emerald-400"
+                  ? "bg-emerald-500 dark:bg-emerald-400"
                   : wsState === "connecting"
-                    ? "animate-pulse bg-amber-400"
+                    ? "animate-pulse bg-amber-500 dark:bg-amber-400"
                     : "bg-slate-400"
               }`}
             />
@@ -258,7 +258,7 @@ export function ConsolePanel({
             <button
               type="button"
               onClick={jumpToBottom}
-              className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
+              className="rounded-lg border border-vp-accent/40 bg-vp-accent-soft px-2.5 py-1 text-xs font-medium text-vp-accent hover:bg-vp-accent/25"
             >
               Jump to bottom
             </button>
@@ -266,20 +266,21 @@ export function ConsolePanel({
           <button
             type="button"
             onClick={() => setEntries([])}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-700"
+            className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-2.5 py-1 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
           >
             Clear
           </button>
         </div>
       </div>
 
+      {/* Terminal viewport intentionally stays dark in both Light and Dark themes for Minecraft log legibility */}
       <div
         ref={logContainerRef}
         onScroll={handleScroll}
-        className="h-96 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950 p-3 font-mono text-xs leading-5"
+        className="vp-terminal-scroll h-96 overflow-y-auto rounded-xl border border-slate-800 bg-[#0B0F19] p-3 font-mono text-xs leading-5 text-slate-100"
       >
         {entries.length === 0 ? (
-          <p className="text-slate-500">Waiting for console output...</p>
+          <p className="text-slate-400">Waiting for console output...</p>
         ) : (
           entries.map((entry) => (
             <div
@@ -314,7 +315,7 @@ export function ConsolePanel({
       {commandError && (
         <div
           role="alert"
-          className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
+          className="mt-3 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-200"
         >
           {commandError}
         </div>
@@ -333,12 +334,12 @@ export function ConsolePanel({
               ? "Enter RCON command (e.g. list, say Hello)..."
               : "Start the server to send RCON commands"
           }
-          className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none disabled:opacity-50"
+          className="flex-1 rounded-lg border border-slate-700 bg-[#0B0F19] px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-vp-accent focus:outline-none disabled:opacity-50"
         />
         <button
           type="submit"
           disabled={!canSendRcon || sending || !command.trim()}
-          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+          className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
         >
           {sending ? "Sending..." : "Send"}
         </button>

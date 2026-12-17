@@ -158,17 +158,17 @@ export function CreateServerModal({
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={onClose}
-      className="m-auto max-h-[90vh] w-full max-w-[95vw] overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 text-slate-100 shadow-2xl open:flex open:flex-col sm:w-[90vw] sm:max-w-5xl"
+      className="m-auto max-h-[90vh] w-full max-w-[95vw] overflow-hidden rounded-2xl border border-vp-border bg-vp-surface text-vp-text shadow-2xl open:flex open:flex-col sm:w-[90vw] sm:max-w-5xl"
     >
       <div className="shrink-0 px-4 pt-4 sm:px-6 sm:pt-6">
-        <div className="flex items-center justify-between gap-4 border-b border-slate-800 pb-4">
-          <h1 id={titleId} className="text-lg font-semibold text-white">
+        <div className="flex items-center justify-between gap-4 border-b border-vp-border pb-4">
+          <h1 id={titleId} className="text-lg font-semibold text-vp-text">
             Create Minecraft Server
           </h1>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg px-2.5 py-1 text-sm text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded-lg px-2.5 py-1 text-sm text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
           >
             Close
           </button>
@@ -177,7 +177,7 @@ export function CreateServerModal({
         <div
           role="tablist"
           aria-label="Server creation mode"
-          className="mt-4 inline-flex w-full rounded-xl border border-slate-800 bg-slate-950/70 p-1 sm:w-auto"
+          className="mt-4 inline-flex w-full rounded-xl border border-vp-border bg-vp-surface-muted p-1 sm:w-auto"
         >
           <button
             type="button"
@@ -186,8 +186,8 @@ export function CreateServerModal({
             onClick={() => setModeTab("base")}
             className={`flex-1 rounded-lg px-4 py-1.5 text-sm font-medium transition sm:flex-initial ${
               modeTab === "base"
-                ? "bg-emerald-600 text-white shadow"
-                : "text-slate-300 hover:text-white"
+                ? "bg-vp-accent text-white shadow"
+                : "text-vp-muted hover:text-vp-text"
             }`}
           >
             Base Server
@@ -199,8 +199,8 @@ export function CreateServerModal({
             onClick={() => setModeTab("modpacks")}
             className={`flex-1 rounded-lg px-4 py-1.5 text-sm font-medium transition sm:flex-initial ${
               modeTab === "modpacks"
-                ? "bg-emerald-600 text-white shadow"
-                : "text-slate-300 hover:text-white"
+                ? "bg-vp-accent text-white shadow"
+                : "text-vp-muted hover:text-vp-text"
             }`}
           >
             Modpacks
@@ -222,7 +222,7 @@ export function CreateServerModal({
           {error && (
             <div
               role="alert"
-              className="mt-4 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-200"
+              className="mt-4 rounded-lg border border-rose-500/35 bg-rose-500/10 p-3 text-sm text-rose-700 dark:text-rose-200"
             >
               {error}
             </div>
@@ -240,7 +240,7 @@ export function CreateServerModal({
             ) : (
               <>
             <div>
-              <label htmlFor="create-name" className="block text-sm font-medium text-slate-200">
+              <label htmlFor="create-name" className="block text-sm font-medium text-vp-text-secondary">
                 Server Name
               </label>
               <input
@@ -255,27 +255,27 @@ export function CreateServerModal({
                   setFieldErrors((prev) => ({ ...prev, name: "" }));
                 }}
                 aria-invalid={Boolean(fieldErrors.name)}
-                className={`mt-1.5 block w-full rounded-lg border bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-1 ${
+                className={`mt-1.5 block w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text placeholder-vp-subtle focus:outline-none focus:ring-1 ${
                   fieldErrors.name
                     ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500"
-                    : "border-slate-700 focus:border-emerald-500 focus:ring-emerald-500"
+                    : "border-vp-border-strong focus:border-vp-accent focus:ring-vp-accent"
                 }`}
               />
               {fieldErrors.name && (
-                <p className="mt-1 text-xs text-rose-400">{fieldErrors.name}</p>
+                <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{fieldErrors.name}</p>
               )}
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label htmlFor="create-type" className="block text-sm font-medium text-slate-200">
+                <label htmlFor="create-type" className="block text-sm font-medium text-vp-text-secondary">
                   Server Type
                 </label>
                 <select
                   id="create-type"
                   value={mcType}
                   onChange={(e) => setMcType(e.target.value as ServerType)}
-                  className="mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  className="mt-1.5 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none focus:ring-1 focus:ring-vp-accent"
                 >
                   {supportedTypes.map((typeOption) => (
                     <option key={typeOption} value={typeOption}>
@@ -288,7 +288,7 @@ export function CreateServerModal({
               <div>
                 <label
                   htmlFor="create-version"
-                  className="block text-sm font-medium text-slate-200"
+                  className="block text-sm font-medium text-vp-text-secondary"
                 >
                   Minecraft Version
                 </label>
@@ -302,7 +302,7 @@ export function CreateServerModal({
             </div>
 
             <div>
-              <span className="block text-sm font-medium text-slate-200">Memory (RAM)</span>
+              <span className="block text-sm font-medium text-vp-text-secondary">Memory (RAM)</span>
               <div className="mt-1.5 flex flex-wrap items-center gap-2">
                 {RAM_PRESETS.map((preset) => (
                   <button
@@ -314,8 +314,8 @@ export function CreateServerModal({
                     }}
                     className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                       memoryMb === preset
-                        ? "bg-emerald-600 text-white"
-                        : "border border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800"
+                        ? "bg-vp-accent text-white"
+                        : "border border-vp-border-strong bg-vp-surface-muted text-vp-text-secondary hover:bg-vp-elevated"
                     }`}
                   >
                     {preset >= 1024 ? `${preset / 1024} GB` : `${preset} MB`}
@@ -332,30 +332,32 @@ export function CreateServerModal({
                     setMemoryMb(Number.parseInt(e.target.value, 10) || 0);
                     setFieldErrors((prev) => ({ ...prev, memoryMb: "" }));
                   }}
-                  className={`w-28 rounded-lg border bg-slate-950 px-2.5 py-1.5 text-xs text-white focus:outline-none ${
+                  className={`w-28 rounded-lg border bg-vp-input px-2.5 py-1.5 text-xs text-vp-text focus:outline-none ${
                     fieldErrors.memoryMb
                       ? "border-rose-500 focus:border-rose-500"
-                      : "border-slate-700 focus:border-emerald-500"
+                      : "border-vp-border-strong focus:border-vp-accent"
                   }`}
                 />
-                <span className="text-xs text-slate-400">MB</span>
+                <span className="text-xs text-vp-muted">MB</span>
               </div>
               {fieldErrors.memoryMb && (
-                <p className="mt-1 text-xs text-rose-400">{fieldErrors.memoryMb}</p>
+                <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                  {fieldErrors.memoryMb}
+                </p>
               )}
 
-              <label className="mt-2.5 flex items-start gap-2.5 text-xs text-slate-300">
+              <label className="mt-2.5 flex items-start gap-2.5 text-xs text-vp-text-secondary">
                 <input
                   type="checkbox"
                   checked={useAikarFlags}
                   onChange={(e) => setUseAikarFlags(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded accent-emerald-500"
+                  className="mt-0.5 h-4 w-4 rounded accent-vp-accent"
                 />
                 <span>
-                  <span className="font-medium text-slate-200">
+                  <span className="font-medium text-vp-text">
                     Enable Aikar&apos;s JVM Flags (G1GC optimization)
                   </span>
-                  <span className="block text-slate-400">
+                  <span className="block text-vp-muted">
                     Recommended for servers with 4 GB RAM or more.
                   </span>
                 </span>
@@ -365,9 +367,9 @@ export function CreateServerModal({
             <RamOvercommitNotice hostMemory={meta?.host_memory} additionalMemoryMb={memoryMb} />
 
             <div>
-              <span className="block text-sm font-medium text-slate-200">Game Port</span>
+              <span className="block text-sm font-medium text-vp-text-secondary">Game Port</span>
               <div className="mt-1.5 flex flex-wrap items-center gap-4 text-sm">
-                <label className="inline-flex items-center gap-2 text-slate-300">
+                <label className="inline-flex items-center gap-2 text-vp-text-secondary">
                   <input
                     type="radio"
                     name="portMode"
@@ -376,17 +378,17 @@ export function CreateServerModal({
                       setPortMode("auto");
                       setFieldErrors((prev) => ({ ...prev, manualPort: "" }));
                     }}
-                    className="accent-emerald-500"
+                    className="accent-vp-accent"
                   />
                   Auto ({meta?.next_available_port ?? "next free"})
                 </label>
-                <label className="inline-flex items-center gap-2 text-slate-300">
+                <label className="inline-flex items-center gap-2 text-vp-text-secondary">
                   <input
                     type="radio"
                     name="portMode"
                     checked={portMode === "manual"}
                     onChange={() => setPortMode("manual")}
-                    className="accent-emerald-500"
+                    className="accent-vp-accent"
                   />
                   Manual
                 </label>
@@ -399,37 +401,39 @@ export function CreateServerModal({
                       setManualPort(e.target.value);
                       setFieldErrors((prev) => ({ ...prev, manualPort: "" }));
                     }}
-                    className={`w-28 rounded-lg border bg-slate-950 px-2.5 py-1.5 text-sm text-white focus:outline-none ${
+                    className={`w-28 rounded-lg border bg-vp-input px-2.5 py-1.5 text-sm text-vp-text focus:outline-none ${
                       fieldErrors.manualPort
                         ? "border-rose-500 focus:border-rose-500"
-                        : "border-slate-700 focus:border-emerald-500"
+                        : "border-vp-border-strong focus:border-vp-accent"
                     }`}
                   />
                 )}
               </div>
               {fieldErrors.manualPort && (
-                <p className="mt-1 text-xs text-rose-400">{fieldErrors.manualPort}</p>
+                <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                  {fieldErrors.manualPort}
+                </p>
               )}
               {meta && (
-                <p className="mt-1 text-xs text-slate-400">
+                <p className="mt-1 text-xs text-vp-muted">
                   Auto range: {meta.port_range} · Bind: {meta.mc_bind_address}
                 </p>
               )}
             </div>
 
-            <details className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
-              <summary className="cursor-pointer text-xs font-medium text-slate-300">
+            <details className="rounded-lg border border-vp-border bg-vp-surface-muted p-3">
+              <summary className="cursor-pointer text-xs font-medium text-vp-text-secondary">
                 Advanced: Java Runtime
               </summary>
               <div className="mt-2.5">
-                <label htmlFor="create-image" className="block text-xs text-slate-400">
+                <label htmlFor="create-image" className="block text-xs text-vp-muted">
                   Java version (uses official itzg/minecraft-server runtime)
                 </label>
                 <select
                   id="create-image"
                   value={image}
                   onChange={(e) => setImage(e.target.value)}
-                  className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
+                  className="mt-1 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 text-xs text-vp-text focus:border-vp-accent focus:outline-none"
                 >
                   {JAVA_IMAGE_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -440,12 +444,12 @@ export function CreateServerModal({
               </div>
             </details>
 
-            <label className="flex items-center gap-2.5 text-sm text-slate-300">
+            <label className="flex items-center gap-2.5 text-sm text-vp-text-secondary">
               <input
                 type="checkbox"
                 checked={autoStart}
                 onChange={(e) => setAutoStart(e.target.checked)}
-                className="h-4 w-4 rounded accent-emerald-500"
+                className="h-4 w-4 rounded accent-vp-accent"
               />
               Start server immediately after creation
             </label>
@@ -455,10 +459,10 @@ export function CreateServerModal({
                 className={`rounded-xl border p-3.5 ${
                   fieldErrors.acceptEula
                     ? "border-rose-500 bg-rose-500/10"
-                    : "border-amber-500/30 bg-amber-500/10"
+                    : "border-amber-500/35 bg-amber-500/10"
                 }`}
               >
-                <label className="flex items-start gap-2.5 text-sm text-amber-100">
+                <label className="flex items-start gap-2.5 text-sm text-amber-900 dark:text-amber-100">
                   <input
                     type="checkbox"
                     checked={acceptEula}
@@ -466,7 +470,7 @@ export function CreateServerModal({
                       setAcceptEula(e.target.checked);
                       setFieldErrors((prev) => ({ ...prev, acceptEula: "" }));
                     }}
-                    className="mt-0.5 h-4 w-4 rounded accent-emerald-500"
+                    className="mt-0.5 h-4 w-4 rounded accent-vp-accent"
                   />
                   <span>
                     I agree to the{" "}
@@ -474,7 +478,7 @@ export function CreateServerModal({
                       href="https://aka.ms/MinecraftEULA"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="font-semibold text-amber-300 underline hover:text-amber-200"
+                      className="font-semibold text-amber-700 underline hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200"
                     >
                       Minecraft End User License Agreement (EULA)
                     </a>
@@ -483,26 +487,28 @@ export function CreateServerModal({
                 </label>
               </div>
               {fieldErrors.acceptEula && (
-                <p className="mt-1 text-xs text-rose-400">{fieldErrors.acceptEula}</p>
+                <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                  {fieldErrors.acceptEula}
+                </p>
               )}
             </div>
               </>
             )}
 
-            <div className="flex flex-col-reverse gap-2 border-t border-slate-800 pt-4 sm:flex-row sm:justify-between">
+            <div className="flex flex-col-reverse gap-2 border-t border-vp-border pt-4 sm:flex-row sm:justify-between">
               {step === 2 ? (
                 <>
                   <button
                     type="button"
                     onClick={() => setStep(1)}
-                    className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
+                    className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
                   >
                     &larr; Back
                   </button>
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                    className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
                   >
                     {submitting ? "Creating..." : "Create Server"}
                   </button>
@@ -512,7 +518,7 @@ export function CreateServerModal({
                   <button
                     type="button"
                     onClick={onClose}
-                    className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
+                    className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
                   >
                     Cancel
                   </button>
@@ -520,14 +526,14 @@ export function CreateServerModal({
                     <button
                       type="button"
                       onClick={handleNextStep}
-                      className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
+                      className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
                     >
                       Next: Game Settings &rarr;
                     </button>
                     <button
                       type="submit"
                       disabled={submitting}
-                      className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                      className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
                     >
                       {submitting ? "Creating..." : "Create Server"}
                     </button>

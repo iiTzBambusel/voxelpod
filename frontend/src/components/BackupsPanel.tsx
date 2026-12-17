@@ -193,7 +193,7 @@ export function BackupsPanel({
 
   if (loading && backups.length === 0 && configs.length === 0) {
     return (
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-8 text-center text-sm text-slate-400">
+      <div className="rounded-2xl border border-vp-border bg-vp-surface p-8 text-center text-sm text-vp-muted">
         Loading backups...
       </div>
     );
@@ -204,21 +204,21 @@ export function BackupsPanel({
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-sm text-rose-200"
+          className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-sm text-rose-700 dark:text-rose-200"
         >
           {error}
         </div>
       )}
 
       {(activeOperation === "backing_up" || activeOperation === "restoring") && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-sm text-amber-200">
+        <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3.5 text-sm text-amber-800 dark:text-amber-200">
           {activeOperation === "backing_up"
             ? "Backup in progress. Other server lifecycle actions are paused until it finishes."
             : "Restore in progress. Server files are being safely verified and swapped."}
         </div>
       )}
 
-      <div className="flex flex-col gap-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 rounded-2xl border border-vp-border bg-vp-surface p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
           <input
             type="text"
@@ -226,18 +226,18 @@ export function BackupsPanel({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="Optional note (e.g. Before Nether reset)"
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none sm:w-64"
+            className="w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none sm:w-64"
           />
           <button
             type="button"
             disabled={locked}
             onClick={() => void handleQuickBackup()}
-            className="rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-40"
+            className="rounded-lg bg-vp-accent px-3.5 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-40"
           >
             Quick Backup
           </button>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400 sm:justify-end">
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-vp-muted sm:justify-end">
           <span>Free disk space: {formatBytes(freeDiskBytes)}</span>
           <button
             type="button"
@@ -245,7 +245,7 @@ export function BackupsPanel({
               setEditingConfig(null);
               setConfigModalOpen(true);
             }}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+            className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-2 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
           >
             + New Backup Config
           </button>
@@ -254,14 +254,14 @@ export function BackupsPanel({
 
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-white">Backup Configurations</h2>
-          <span className="text-xs text-slate-400">
+          <h2 className="text-sm font-semibold text-vp-text">Backup Configurations</h2>
+          <span className="text-xs text-vp-muted">
             Profiles define mode, retention, exclusions, and RCON hooks.
           </span>
         </div>
 
         {configs.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-5 text-sm text-slate-400">
+          <div className="rounded-2xl border border-dashed border-vp-border-strong bg-vp-surface p-5 text-sm text-vp-muted">
             No backup configurations yet. Create one to configure Live/Cold backups, retention,
             exclusions, or scheduled backups.
           </div>
@@ -270,22 +270,22 @@ export function BackupsPanel({
             {configs.map((cfg) => (
               <div
                 key={cfg.id}
-                className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-4"
+                className="flex flex-col justify-between gap-3 rounded-2xl border border-vp-border bg-vp-surface p-4"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-medium text-white">{cfg.name}</h3>
+                    <h3 className="font-medium text-vp-text">{cfg.name}</h3>
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
                         cfg.mode === "cold"
-                          ? "bg-amber-500/15 text-amber-200"
-                          : "bg-emerald-500/15 text-emerald-200"
+                          ? "bg-amber-500/12 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200"
+                          : "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-200"
                       }`}
                     >
                       {formatModeLabel(cfg.mode)} Backup
                     </span>
                   </div>
-                  <p className="mt-1.5 text-xs text-slate-400">
+                  <p className="mt-1.5 text-xs text-vp-muted">
                     Keep last {cfg.max_backups} · {cfg.exclude_paths.length} exclusions ·{" "}
                     {cfg.before_commands.length} before / {cfg.after_commands.length} after commands
                   </p>
@@ -296,7 +296,7 @@ export function BackupsPanel({
                     type="button"
                     disabled={locked}
                     onClick={() => void handleRunConfig(cfg.id, false)}
-                    className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-700 disabled:opacity-40"
+                    className="rounded-lg bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text hover:bg-vp-elevated disabled:opacity-40"
                   >
                     Run Now
                   </button>
@@ -305,7 +305,7 @@ export function BackupsPanel({
                       type="button"
                       disabled={locked}
                       onClick={() => void handleRunConfig(cfg.id, true)}
-                      className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-500/20 disabled:opacity-40"
+                      className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-500/20 disabled:opacity-40 dark:text-amber-200"
                     >
                       Run (Skip Countdown)
                     </button>
@@ -317,7 +317,7 @@ export function BackupsPanel({
                       setEditingConfig(cfg);
                       setConfigModalOpen(true);
                     }}
-                    className="rounded-lg border border-slate-700 bg-slate-800/70 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                    className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
                   >
                     Edit
                   </button>
@@ -325,7 +325,7 @@ export function BackupsPanel({
                     type="button"
                     disabled={locked}
                     onClick={() => void handleDeleteConfig(cfg)}
-                    className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/20 disabled:opacity-40"
+                    className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-500/20 disabled:opacity-40 dark:text-rose-200"
                   >
                     Delete
                   </button>
@@ -337,16 +337,16 @@ export function BackupsPanel({
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-white">Backup History</h2>
+        <h2 className="text-sm font-semibold text-vp-text">Backup History</h2>
         {backups.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-6 text-center text-sm text-slate-400">
+          <div className="rounded-2xl border border-dashed border-vp-border-strong bg-vp-surface p-6 text-center text-sm text-vp-muted">
             No backups recorded for this server yet.
           </div>
         ) : (
           <>
-            <div className="hidden overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/60 md:block">
+            <div className="hidden overflow-x-auto rounded-2xl border border-vp-border bg-vp-surface md:block">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-800 text-xs text-slate-400">
+                <thead className="border-b border-vp-border bg-vp-surface-muted text-xs text-vp-muted">
                   <tr>
                     <th className="px-4 py-3 font-medium">Created</th>
                     <th className="px-4 py-3 font-medium">Profile / Trigger</th>
@@ -357,33 +357,33 @@ export function BackupsPanel({
                     <th className="px-4 py-3 text-right font-medium">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/80 text-slate-200">
+                <tbody className="divide-y divide-vp-border text-vp-text-secondary">
                   {backups.map((bkp) => (
-                    <tr key={bkp.id} className="hover:bg-slate-800/30">
-                      <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-300">
+                    <tr key={bkp.id} className="hover:bg-vp-surface-muted/60">
+                      <td className="whitespace-nowrap px-4 py-3 text-xs text-vp-text-secondary">
                         {new Date(bkp.created_at).toLocaleString()}
                       </td>
                       <td className="px-4 py-3 text-xs">
-                        <span className="font-medium text-white">
+                        <span className="font-medium text-vp-text">
                           {bkp.config_name ?? formatTriggerLabel(bkp.trigger)}
                         </span>
                         {bkp.config_name && (
-                          <span className="ml-1.5 text-slate-400">
+                          <span className="ml-1.5 text-vp-muted">
                             ({formatTriggerLabel(bkp.trigger)})
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-xs text-slate-300">
+                      <td className="px-4 py-3 text-xs text-vp-text-secondary">
                         {formatModeLabel(bkp.mode)}
                       </td>
                       <td className="px-4 py-3 text-xs">
                         <span
                           className={`inline-flex rounded-full px-2 py-0.5 font-medium ${
                             bkp.status === "completed"
-                              ? "bg-emerald-500/15 text-emerald-200"
+                              ? "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-200"
                               : bkp.status === "running"
-                                ? "bg-amber-500/15 text-amber-200"
-                                : "bg-rose-500/15 text-rose-200"
+                                ? "bg-amber-500/12 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200"
+                                : "bg-rose-500/12 text-rose-700 dark:bg-rose-500/15 dark:text-rose-200"
                           }`}
                         >
                           {bkp.status === "completed"
@@ -393,15 +393,15 @@ export function BackupsPanel({
                               : "Failed"}
                         </span>
                         {bkp.error_message && (
-                          <div className="mt-1 max-w-xs truncate text-[11px] text-rose-300">
+                          <div className="mt-1 max-w-xs truncate text-[11px] text-rose-600 dark:text-rose-300">
                             {bkp.error_message}
                           </div>
                         )}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-300">
+                      <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-vp-text-secondary">
                         {formatBytes(bkp.size_bytes)}
                       </td>
-                      <td className="max-w-xs truncate px-4 py-3 text-xs text-slate-400">
+                      <td className="max-w-xs truncate px-4 py-3 text-xs text-vp-muted">
                         {bkp.note ?? "—"}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-right">
@@ -412,14 +412,14 @@ export function BackupsPanel({
                                 type="button"
                                 disabled={locked}
                                 onClick={() => setRestoreTarget(bkp)}
-                                className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-200 hover:bg-amber-500/20 disabled:opacity-40"
+                                className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-800 hover:bg-amber-500/20 disabled:opacity-40 dark:text-amber-200"
                               >
                                 Restore
                               </button>
                               <a
                                 href={getBackupDownloadUrl(serverId, bkp.id)}
                                 download={bkp.filename}
-                                className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                                className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-2.5 py-1 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
                               >
                                 Download
                               </a>
@@ -430,7 +430,7 @@ export function BackupsPanel({
                               type="button"
                               disabled={locked}
                               onClick={() => void handleDeleteBackup(bkp)}
-                              className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-200 hover:bg-rose-500/20 disabled:opacity-40"
+                              className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-500/20 disabled:opacity-40 dark:text-rose-200"
                             >
                               Delete
                             </button>
@@ -447,14 +447,14 @@ export function BackupsPanel({
               {backups.map((bkp) => (
                 <div
                   key={bkp.id}
-                  className="space-y-2.5 rounded-2xl border border-slate-800 bg-slate-900/60 p-4"
+                  className="space-y-2.5 rounded-2xl border border-vp-border bg-vp-surface p-4"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-white">
+                      <p className="text-sm font-medium text-vp-text">
                         {bkp.config_name ?? formatTriggerLabel(bkp.trigger)}
                       </p>
-                      <p className="text-xs text-slate-400">
+                      <p className="text-xs text-vp-muted">
                         {new Date(bkp.created_at).toLocaleString()} · {formatModeLabel(bkp.mode)} ·{" "}
                         {formatBytes(bkp.size_bytes)}
                       </p>
@@ -462,10 +462,10 @@ export function BackupsPanel({
                     <span
                       className={`inline-flex shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${
                         bkp.status === "completed"
-                          ? "bg-emerald-500/15 text-emerald-200"
+                          ? "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-200"
                           : bkp.status === "running"
-                            ? "bg-amber-500/15 text-amber-200"
-                            : "bg-rose-500/15 text-rose-200"
+                            ? "bg-amber-500/12 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200"
+                            : "bg-rose-500/12 text-rose-700 dark:bg-rose-500/15 dark:text-rose-200"
                       }`}
                     >
                       {bkp.status === "completed"
@@ -475,9 +475,9 @@ export function BackupsPanel({
                           : "Failed"}
                     </span>
                   </div>
-                  {bkp.note && <p className="text-xs text-slate-300">{bkp.note}</p>}
+                  {bkp.note && <p className="text-xs text-vp-text-secondary">{bkp.note}</p>}
                   {bkp.error_message && (
-                    <p className="text-xs text-rose-300">{bkp.error_message}</p>
+                    <p className="text-xs text-rose-600 dark:text-rose-300">{bkp.error_message}</p>
                   )}
                   <div className="flex flex-wrap gap-2 pt-1">
                     {bkp.status === "completed" && (
@@ -486,14 +486,14 @@ export function BackupsPanel({
                           type="button"
                           disabled={locked}
                           onClick={() => setRestoreTarget(bkp)}
-                          className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 disabled:opacity-40"
+                          className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-800 disabled:opacity-40 dark:text-amber-200"
                         >
                           Restore
                         </button>
                         <a
                           href={getBackupDownloadUrl(serverId, bkp.id)}
                           download={bkp.filename}
-                          className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200"
+                          className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary"
                         >
                           Download
                         </a>
@@ -504,7 +504,7 @@ export function BackupsPanel({
                         type="button"
                         disabled={locked}
                         onClick={() => void handleDeleteBackup(bkp)}
-                        className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-200 disabled:opacity-40"
+                        className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-700 disabled:opacity-40 dark:text-rose-200"
                       >
                         Delete
                       </button>

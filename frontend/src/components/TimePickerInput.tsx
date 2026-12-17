@@ -61,10 +61,10 @@ export function TimePickerInput({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           aria-invalid={hasError}
-          className={`w-full rounded-lg border bg-slate-950 py-2 pl-3 pr-10 font-mono text-sm text-white placeholder-slate-500 focus:outline-none ${
+          className={`w-full rounded-lg border bg-vp-input py-2 pl-3 pr-10 font-mono text-sm text-vp-text placeholder-vp-subtle focus:outline-none ${
             hasError
               ? "border-rose-500 focus:border-rose-500"
-              : "border-slate-700 focus:border-indigo-500"
+              : "border-vp-border-strong focus:border-vp-accent"
           }`}
         />
         <button
@@ -72,7 +72,7 @@ export function TimePickerInput({
           aria-label="Toggle time picker"
           aria-expanded={open}
           onClick={() => setOpen((prev) => !prev)}
-          className="absolute right-2 rounded p-1 text-slate-300 hover:bg-slate-800 hover:text-white"
+          className="absolute right-2 rounded p-1 text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
         >
           <svg
             aria-hidden="true"
@@ -93,9 +93,9 @@ export function TimePickerInput({
         <div
           role="dialog"
           aria-label="Choose time (UTC)"
-          className="absolute right-0 z-30 mt-1.5 w-48 rounded-xl border border-slate-700 bg-slate-900 p-2.5 shadow-2xl"
+          className="absolute right-0 z-30 mt-1.5 w-48 rounded-xl border border-vp-border-strong bg-vp-surface p-2.5 shadow-2xl"
         >
-          <div className="mb-1.5 flex items-center justify-between px-1 text-[11px] font-medium text-slate-400">
+          <div className="mb-1.5 flex items-center justify-between px-1 text-[11px] font-medium text-vp-muted">
             <span>Hour</span>
             <span>Minute</span>
           </div>
@@ -108,8 +108,8 @@ export function TimePickerInput({
                   onClick={() => handleSelect(hour, selectedMinute)}
                   className={`block w-full rounded px-2 py-1 text-center font-mono text-xs ${
                     selectedHour === hour
-                      ? "bg-indigo-600 font-semibold text-white"
-                      : "text-slate-300 hover:bg-slate-800"
+                      ? "bg-vp-accent font-semibold text-white"
+                      : "text-vp-text-secondary hover:bg-vp-elevated"
                   }`}
                 >
                   {hour}
@@ -127,8 +127,8 @@ export function TimePickerInput({
                   }}
                   className={`block w-full rounded px-2 py-1 text-center font-mono text-xs ${
                     selectedMinute === minute
-                      ? "bg-indigo-600 font-semibold text-white"
-                      : "text-slate-300 hover:bg-slate-800"
+                      ? "bg-vp-accent font-semibold text-white"
+                      : "text-vp-text-secondary hover:bg-vp-elevated"
                   }`}
                 >
                   {minute}
