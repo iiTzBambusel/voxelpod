@@ -12,6 +12,7 @@ import { ConfigEditorPanel } from "../components/ConfigEditorPanel";
 import { ConsolePanel } from "../components/ConsolePanel";
 import { DeleteServerModal } from "../components/DeleteServerModal";
 import { EditServerModal } from "../components/EditServerModal";
+import { PlayersPanel } from "../components/PlayersPanel";
 import { ResourceStatsBar } from "../components/ResourceStatsBar";
 import { SchedulesPanel } from "../components/SchedulesPanel";
 import { OperationBadge, RuntimeStateBadge } from "../components/ServerBadges";
@@ -38,9 +39,11 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
     hostTotalMb: number;
     projectedPercent: number;
   } | null>(null);
-  const [activeTab, setActiveTab] = useState<"console" | "config" | "backups" | "schedules">(
-    "console",
-  );
+  const [activeTab, setActiveTab] = useState<
+    "console" | "players" | "config" | "backups" | "schedules"
+  >("console");
+  const [focusConfigKey, setFocusConfigKey] = useState<string | null>(null);
+  const [configReturnTab, setConfigReturnTab] = useState<"players" | null>(null);
 
   const loadServer = useCallback(
     async (silent = false) => {
@@ -321,6 +324,7 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
         {(
           [
             { id: "console", label: "Console" },
+            { id: "players", label: "Players" },
             { id: "config", label: "Config" },
             { id: "backups", label: "Backups" },
             { id: "schedules", label: "Schedules" },
@@ -331,7 +335,12 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
             type="button"
             role="tab"
             aria-selected={activeTab === tab.id}
-            onClick={() => setActiveTab(tab.id)}
+            onClick={() => {
+              setActiveTab(tab.id);
+              if (tab.id !== "config") {
+                setConfigReturnTab(null);
+              }
+            }}
             className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors ${
               activeTab === tab.id
                 ? "bg-indigo-600 text-white"
@@ -371,12 +380,38 @@ export function ServerDetailPage({ serverId, onBack }: ServerDetailPageProps) {
         </div>
       )}
 
+      {activeTab === "players" && (
+        <div role="tabpanel">
+          <PlayersPanel
+            serverId={server.id}
+            runtimeState={server.runtime_state}
+            activeOperation={server.active_operation}
+            onNavigateToConfigKey={(propertyKey) => {
+              setFocusConfigKey(propertyKey);
+              setConfigReturnTab("players");
+              setActiveTab("config");
+            }}
+          />
+        </div>
+      )}
+
       {activeTab === "config" && (
         <div role="tabpanel">
           <ConfigEditorPanel
             serverId={server.id}
             runtimeState={server.runtime_state}
             onServerRestarted={() => void loadServer(true)}
+            focusPropertyKey={focusConfigKey}
+            onFocusPropertyHandled={() => setFocusConfigKey(null)}
+            returnToLabel={configReturnTab === "players" ? "Players" : null}
+            onReturn={
+              configReturnTab === "players"
+                ? () => {
+                    setConfigReturnTab(null);
+                    setActiveTab("players");
+                  }
+                : undefined
+            }
           />
         </div>
       )}
