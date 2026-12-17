@@ -16,6 +16,7 @@ from app.api.auth import router as auth_router
 from app.api.backups import router as backups_router
 from app.api.health import router as health_router
 from app.api.modpacks import router as modpacks_router
+from app.api.players import router as players_router
 from app.api.schedules import router as schedules_router
 from app.api.servers import router as servers_router
 from app.api.settings import router as settings_router
@@ -29,6 +30,8 @@ from app.security.paths import PathSecurityError, ensure_data_directories, resol
 from app.security.rate_limit import AuthRateLimiter
 from app.services.backups import BackupManager
 from app.services.modpacks import ModpackHubService
+from app.services.mojang import MojangProfileService
+from app.services.players import PlayerManager
 from app.services.rcon import send_rcon_command
 from app.services.reconciler import reconcile_servers, run_event_watcher
 from app.services.resources import HostResourceMonitor
@@ -46,6 +49,7 @@ def create_app(
     version_catalog: VersionCatalogService | None = None,
     modpack_hub: ModpackHubService | None = None,
     host_resources: HostResourceMonitor | None = None,
+    mojang_service: MojangProfileService | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application instance."""
     resolved_settings = settings or Settings()
@@ -87,6 +91,8 @@ def create_app(
 
         owns_modpack_hub = modpack_hub is None
         active_modpack_hub = modpack_hub or ModpackHubService()
+        owns_mojang = mojang_service is None
+        active_mojang = mojang_service or MojangProfileService()
         active_host_resources = host_resources or HostResourceMonitor()
 
         server_manager = ServerManager(
@@ -113,6 +119,13 @@ def create_app(
         )
         backup_manager.set_on_config_deleted(schedule_manager.remove_schedule_jobs)
         server_manager.set_on_server_deleted(schedule_manager.remove_server_jobs)
+        player_manager = PlayerManager(
+            session_factory=session_factory,
+            server_manager=server_manager,
+            mojang_service=active_mojang,
+            cipher=cipher,
+            settings=resolved_settings,
+        )
 
         application.state.settings = resolved_settings
         application.state.db_engine = engine
@@ -126,6 +139,8 @@ def create_app(
         application.state.schedule_manager = schedule_manager
         application.state.version_catalog = active_catalog
         application.state.modpack_hub = active_modpack_hub
+        application.state.mojang_service = active_mojang
+        application.state.player_manager = player_manager
         application.state.host_resources = active_host_resources
 
         await reconcile_servers(
@@ -160,6 +175,8 @@ def create_app(
             await schedule_manager.shutdown()
             await backup_manager.shutdown()
             await server_manager.shutdown()
+            if owns_mojang:
+                await active_mojang.aclose()
             if owns_modpack_hub:
                 await active_modpack_hub.aclose()
             if owns_catalog:
@@ -189,7 +206,11 @@ def create_app(
             or request.url.path.startswith("/api/settings/")
             or (
                 request.url.path.startswith("/api/servers/")
-                and request.url.path.endswith("/config")
+                and (
+                    request.url.path.endswith("/config")
+                    or request.url.path.endswith("/players")
+                    or "/players/" in request.url.path
+                )
             )
         ):
             response.headers["Cache-Control"] = "no-store"
@@ -199,6 +220,7 @@ def create_app(
     app.include_router(setup_router)
     app.include_router(auth_router)
     app.include_router(servers_router)
+    app.include_router(players_router)
     app.include_router(backups_router)
     app.include_router(schedules_router)
     app.include_router(modpacks_router)

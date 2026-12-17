@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../api/client";
 import { fetchServerConfig, restartServer, updateServerConfig } from "../api/servers";
 import type { RuntimeState, ServerConfigResponse } from "../types/server";
@@ -7,6 +7,10 @@ interface ConfigEditorPanelProps {
   serverId: string;
   runtimeState: RuntimeState;
   onServerRestarted?: () => void;
+  focusPropertyKey?: string | null;
+  onFocusPropertyHandled?: () => void;
+  returnToLabel?: string | null;
+  onReturn?: () => void;
 }
 
 interface CuratedFieldDef {
@@ -196,7 +200,13 @@ export function ConfigEditorPanel({
   serverId,
   runtimeState,
   onServerRestarted,
+  focusPropertyKey = null,
+  onFocusPropertyHandled,
+  returnToLabel = null,
+  onReturn,
 }: ConfigEditorPanelProps) {
+  const formRef = useRef<HTMLFormElement>(null);
+  const [highlightedKey, setHighlightedKey] = useState<string | null>(null);
   const [config, setConfig] = useState<ServerConfigResponse | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -230,6 +240,32 @@ export function ConfigEditorPanel({
   useEffect(() => {
     void loadConfig();
   }, [loadConfig]);
+
+  useEffect(() => {
+    if (!focusPropertyKey || loading || !config) {
+      return;
+    }
+    const root = formRef.current;
+    if (!root) {
+      return;
+    }
+    const target = Array.from(root.querySelectorAll<HTMLElement>("[data-config-key]")).find(
+      (el) => el.dataset.configKey === focusPropertyKey,
+    );
+    if (!target) {
+      onFocusPropertyHandled?.();
+      return;
+    }
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    const control = target.querySelector<HTMLElement>("input, select");
+    control?.focus({ preventScroll: true });
+    setHighlightedKey(focusPropertyKey);
+    onFocusPropertyHandled?.();
+    const timer = window.setTimeout(() => {
+      setHighlightedKey((prev) => (prev === focusPropertyKey ? null : prev));
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [focusPropertyKey, loading, config, onFocusPropertyHandled]);
 
   const hasChanges = useMemo(() => {
     if (!config) {
@@ -356,7 +392,20 @@ export function ConfigEditorPanel({
   }
 
   return (
-    <form noValidate onSubmit={(e) => void handleSave(e)} className="space-y-5">
+    <form ref={formRef} noValidate onSubmit={(e) => void handleSave(e)} className="space-y-5">
+      {returnToLabel && onReturn && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2.5 text-xs text-indigo-100">
+          <span>Opened from {returnToLabel} settings.</span>
+          <button
+            type="button"
+            onClick={onReturn}
+            className="rounded-lg border border-indigo-400/40 bg-indigo-500/20 px-3 py-1 text-xs font-medium text-indigo-100 hover:bg-indigo-500/30"
+          >
+            &larr; Back to {returnToLabel}
+          </button>
+        </div>
+      )}
+
       {error && (
         <div
           role="alert"
@@ -411,11 +460,17 @@ export function ConfigEditorPanel({
           <div className="mt-3.5 grid grid-cols-1 gap-4 sm:grid-cols-2">
             {CURATED_FIELDS.filter((f) => f.section === section).map((field) => {
               const current = draft[field.key] ?? field.defaultValue;
+              const isHighlighted = highlightedKey === field.key;
               if (field.type === "boolean") {
                 return (
                   <label
                     key={field.key}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2.5 text-sm text-slate-200"
+                    data-config-key={field.key}
+                    className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-sm text-slate-200 transition-all ${
+                      isHighlighted
+                        ? "border-indigo-400/70 bg-indigo-950/40 ring-2 ring-indigo-400/80"
+                        : "border-slate-800 bg-slate-950/60"
+                    }`}
                   >
                     <span>{field.label}</span>
                     <input
@@ -558,28 +613,70 @@ export function ConfigEditorPanel({
         </p>
       </div>
 
-      <div className="flex flex-wrap items-center justify-end gap-2.5">
-        <button
-          type="button"
-          disabled={!hasChanges || saving}
-          onClick={() => {
-            if (config) {
-              setDraft({ ...config.properties });
-              setFieldErrors({});
-              setSaveSuccess(false);
-            }
-          }}
-          className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+      {returnToLabel && onReturn && saveSuccess && (
+        <div
+          role="status"
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3 text-xs ${
+            restartRequired
+              ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
+              : "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+          }`}
         >
-          Reset
-        </button>
-        <button
-          type="submit"
-          disabled={saving}
-          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-        >
-          {saving ? "Saving..." : "Save Changes"}
-        </button>
+          <span>
+            {restartRequired
+              ? "Saved — restart server to apply changes."
+              : "Saved server.properties."}
+          </span>
+          {restartRequired && (runtimeState === "running" || runtimeState === "starting") && (
+            <button
+              type="button"
+              disabled={restarting}
+              onClick={() => void handleRestartAfterSave()}
+              className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
+            >
+              {restarting ? "Restarting..." : "Restart Server"}
+            </button>
+          )}
+        </div>
+      )}
+
+      <div
+        className={`flex flex-wrap items-center gap-2.5 ${
+          returnToLabel && onReturn ? "justify-between" : "justify-end"
+        }`}
+      >
+        {returnToLabel && onReturn && (
+          <button
+            type="button"
+            onClick={onReturn}
+            className="rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-4 py-2 text-sm font-medium text-indigo-200 hover:bg-indigo-500/20"
+          >
+            &larr; Back to {returnToLabel}
+          </button>
+        )}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={!hasChanges || saving}
+            onClick={() => {
+              if (config) {
+                setDraft({ ...config.properties });
+                setFieldErrors({});
+                setSaveSuccess(false);
+              }
+            }}
+            className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+          >
+            Reset
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+          >
+            {saving ? "Saving..." : "Save Changes"}
+          </button>
+        </div>
       </div>
     </form>
   );
