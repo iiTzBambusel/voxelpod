@@ -1,5 +1,5 @@
 import type { ThemePreference } from "../utils/theme";
-import { useTheme } from "./ThemeProvider";
+import { useTheme } from "../utils/themeContext";
 
 interface ThemeSwitcherProps {
   compact?: boolean;
