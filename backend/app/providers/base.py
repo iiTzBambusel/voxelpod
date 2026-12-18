@@ -13,11 +13,19 @@ from app.security.paths import validate_server_id
 _IMAGE_WHITELIST_RE = re.compile(r"^itzg/minecraft-server:[A-Za-z0-9_.-]{1,64}$")
 MIN_JVM_HEADROOM_MB = 512
 MAX_JVM_HEADROOM_MB = 2048
+MIN_INIT_MEMORY_MB = 512
+MAX_INIT_MEMORY_MB = 2048
 
 
 def calculate_container_headroom_mb(memory_mb: int) -> int:
     """Return scaled container memory headroom (25% of heap, clamped to 512..2048 MB)."""
     return min(MAX_JVM_HEADROOM_MB, max(MIN_JVM_HEADROOM_MB, memory_mb // 4))
+
+
+def calculate_init_memory_mb(memory_mb: int) -> int:
+    """Return scaled initial JVM heap (-Xms) for non-Aikar servers (25%, 512..2048 MB)."""
+    scaled = min(MAX_INIT_MEMORY_MB, max(MIN_INIT_MEMORY_MB, memory_mb // 4))
+    return min(memory_mb, scaled)
 
 
 MANAGED_ENV_KEYS: frozenset[str] = frozenset(
@@ -26,6 +34,8 @@ MANAGED_ENV_KEYS: frozenset[str] = frozenset(
         "TYPE",
         "VERSION",
         "MEMORY",
+        "INIT_MEMORY",
+        "MAX_MEMORY",
         "UID",
         "GID",
         "ENABLE_RCON",

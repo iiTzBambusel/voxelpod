@@ -1,9 +1,13 @@
 import {
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
   type KeyboardEvent,
+  type TouchEvent,
+  type WheelEvent,
 } from "react";
 import { ApiError } from "../api/client";
 import { buildConsoleWsUrl, sendServerCommand } from "../api/servers";
@@ -57,6 +61,11 @@ export function ConsolePanel({
 
   const nextIdRef = useRef(1);
   const logContainerRef = useRef<HTMLDivElement>(null);
+  const autoScrollRef = useRef(true);
+  const programmaticScrollRef = useRef(false);
+  const programmaticRafRef = useRef<number | null>(null);
+  const lastScrollTopRef = useRef(0);
+  const lastTouchYRef = useRef<number | null>(null);
   const historyRef = useRef<string[]>([]);
   const historyIndexRef = useRef(-1);
 
@@ -64,6 +73,36 @@ export function ConsolePanel({
   const onServerDeletedRef = useRef(onServerDeleted);
   onStatusPushRef.current = onStatusPush;
   onServerDeletedRef.current = onServerDeleted;
+
+  const setAutoScrollState = useCallback((next: boolean) => {
+    autoScrollRef.current = next;
+    setAutoScroll(next);
+  }, []);
+
+  const scrollToBottomProgrammatically = useCallback(() => {
+    const container = logContainerRef.current;
+    if (!container) {
+      return;
+    }
+    programmaticScrollRef.current = true;
+    container.scrollTop = container.scrollHeight;
+    lastScrollTopRef.current = container.scrollTop;
+    if (programmaticRafRef.current !== null) {
+      window.cancelAnimationFrame(programmaticRafRef.current);
+    }
+    programmaticRafRef.current = window.requestAnimationFrame(() => {
+      programmaticScrollRef.current = false;
+      programmaticRafRef.current = null;
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (programmaticRafRef.current !== null) {
+        window.cancelAnimationFrame(programmaticRafRef.current);
+      }
+    };
+  }, []);
 
   function appendEntry(kind: ConsoleEntry["kind"], text: string) {
     setEntries((prev) => {
@@ -80,6 +119,7 @@ export function ConsolePanel({
 
     setEntries([]);
     setWsState("connecting");
+    setAutoScrollState(true);
 
     function connect() {
       if (closedByEffect) {
@@ -137,31 +177,76 @@ export function ConsolePanel({
         socket.close();
       }
     };
-  }, [serverId]);
+  }, [serverId, setAutoScrollState]);
 
-  useEffect(() => {
-    const container = logContainerRef.current;
-    if (container && autoScroll) {
-      container.scrollTop = container.scrollHeight;
+  useLayoutEffect(() => {
+    if (autoScrollRef.current) {
+      scrollToBottomProgrammatically();
     }
-  }, [entries, autoScroll]);
+  }, [entries, autoScroll, scrollToBottomProgrammatically]);
 
   function handleScroll() {
     const container = logContainerRef.current;
     if (!container) {
       return;
     }
+    const currentTop = container.scrollTop;
     const distanceFromBottom =
-      container.scrollHeight - container.scrollTop - container.clientHeight;
-    setAutoScroll(distanceFromBottom < 36);
+      container.scrollHeight - currentTop - container.clientHeight;
+
+    if (programmaticScrollRef.current) {
+      lastScrollTopRef.current = currentTop;
+      return;
+    }
+
+    if (autoScrollRef.current) {
+      if (currentTop < lastScrollTopRef.current - 2 && distanceFromBottom > 20) {
+        setAutoScrollState(false);
+      }
+    } else if (distanceFromBottom <= 16) {
+      setAutoScrollState(true);
+    }
+
+    lastScrollTopRef.current = currentTop;
+  }
+
+  function handleWheel(event: WheelEvent<HTMLDivElement>) {
+    const container = logContainerRef.current;
+    if (
+      event.deltaY < 0 &&
+      autoScrollRef.current &&
+      container &&
+      container.scrollHeight > container.clientHeight
+    ) {
+      setAutoScrollState(false);
+    }
+  }
+
+  function handleTouchStart(event: TouchEvent<HTMLDivElement>) {
+    lastTouchYRef.current = event.touches[0]?.clientY ?? null;
+  }
+
+  function handleTouchMove(event: TouchEvent<HTMLDivElement>) {
+    const container = logContainerRef.current;
+    const currentY = event.touches[0]?.clientY;
+    if (
+      currentY !== undefined &&
+      lastTouchYRef.current !== null &&
+      currentY > lastTouchYRef.current + 6 &&
+      autoScrollRef.current &&
+      container &&
+      container.scrollHeight > container.clientHeight
+    ) {
+      setAutoScrollState(false);
+    }
+    if (currentY !== undefined) {
+      lastTouchYRef.current = currentY;
+    }
   }
 
   function jumpToBottom() {
-    const container = logContainerRef.current;
-    if (container) {
-      container.scrollTop = container.scrollHeight;
-      setAutoScroll(true);
-    }
+    setAutoScrollState(true);
+    scrollToBottomProgrammatically();
   }
 
   const canSendRcon =
@@ -254,13 +339,21 @@ export function ConsolePanel({
         </div>
 
         <div className="flex items-center gap-2">
-          {!autoScroll && (
+          {autoScroll ? (
+            <button
+              type="button"
+              onClick={() => setAutoScrollState(false)}
+              className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-2.5 py-1 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
+            >
+              Auto-scroll: On
+            </button>
+          ) : (
             <button
               type="button"
               onClick={jumpToBottom}
               className="rounded-lg border border-vp-accent/40 bg-vp-accent-soft px-2.5 py-1 text-xs font-medium text-vp-accent hover:bg-vp-accent/25"
             >
-              Jump to bottom
+              Auto-scroll: Off · Jump to bottom
             </button>
           )}
           <button
@@ -277,6 +370,9 @@ export function ConsolePanel({
       <div
         ref={logContainerRef}
         onScroll={handleScroll}
+        onWheel={handleWheel}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
         className="vp-terminal-scroll h-96 overflow-y-auto rounded-xl border border-slate-800 bg-[#0B0F19] p-3 font-mono text-xs leading-5 text-slate-100"
       >
         {entries.length === 0 ? (

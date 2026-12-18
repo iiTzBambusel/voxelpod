@@ -33,10 +33,10 @@ function ramBarColor(percent: number, useAikarFlags: boolean): string {
     }
     return "bg-sky-500";
   }
-  if (percent >= 90) {
+  if (percent >= 96) {
     return "bg-rose-500";
   }
-  if (percent >= 75) {
+  if (percent >= 92) {
     return "bg-amber-500";
   }
   return "bg-emerald-500";
@@ -142,22 +142,19 @@ export function ResourceStatsBar({
             className={`h-full transition-all duration-300 ${ramBarColor(memPct, useAikarFlags)}`}
             style={{ width: `${memPct}%` }}
           />
-          {useAikarFlags &&
-            heapMarkerPct !== null &&
-            heapMarkerPct > 0 &&
-            heapMarkerPct < 100 && (
-              <div
-                aria-hidden="true"
-                title={`JVM heap limit (${configuredMemoryMb} MB)`}
-                className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-vp-text/75"
-                style={{ left: `${heapMarkerPct}%` }}
-              />
-            )}
+          {heapMarkerPct !== null && heapMarkerPct > 0 && heapMarkerPct < 100 && (
+            <div
+              aria-hidden="true"
+              title={`JVM heap limit (${configuredMemoryMb} MB)`}
+              className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-vp-text/75"
+              style={{ left: `${heapMarkerPct}%` }}
+            />
+          )}
         </div>
         <p className="mt-1.5 text-[11px] text-vp-subtle">
           {useAikarFlags
             ? `Pre-allocated by Aikar's Flags (${configuredMemoryMb} MB fixed heap + ${headroomMb} MB headroom). High OS usage is normal.`
-            : `Configured heap: ${configuredMemoryMb} MB (+${headroomMb} MB container headroom)`}
+            : `JVM heap: up to ${configuredMemoryMb} MB (+${headroomMb} MB container headroom · Java retains allocated heap)`}
         </p>
       </div>
     </div>

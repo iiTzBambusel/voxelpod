@@ -10,7 +10,12 @@ from pathlib import Path
 import httpx
 import pytest
 
-from app.providers.base import ModpackSpec, ProviderError, ServerCreateSpec
+from app.providers.base import (
+    ModpackSpec,
+    ProviderError,
+    ServerCreateSpec,
+    calculate_init_memory_mb,
+)
 from app.providers.docker_itzg import DockerItzgProvider
 
 
@@ -385,3 +390,73 @@ async def test_create_server_auto_detects_bind_mount(
     host_cfg = payload["HostConfig"]
     assert "Mounts" not in host_cfg
     assert host_cfg["Binds"] == ["/srv/voxelpod/servers/srv-bind:/data"]
+
+
+def test_calculate_init_memory_mb_scales_and_clamps() -> None:
+    assert calculate_init_memory_mb(256) == 256
+    assert calculate_init_memory_mb(512) == 512
+    assert calculate_init_memory_mb(1024) == 512
+    assert calculate_init_memory_mb(2048) == 512
+    assert calculate_init_memory_mb(4096) == 1024
+    assert calculate_init_memory_mb(8192) == 2048
+    assert calculate_init_memory_mb(12288) == 2048
+
+    for key in ("INIT_MEMORY", "MAX_MEMORY"):
+        with pytest.raises(ValueError):
+            ServerCreateSpec(
+                server_id="srv_01",
+                host_port=25565,
+                rcon_password="a" * 32,
+                accept_eula=True,
+                extra_env={key: "512M"},
+            )
+
+
+async def test_create_server_sets_init_and_max_memory_for_non_aikar_and_memory_for_aikar(
+    tmp_path: Path,
+) -> None:
+    captured_envs: list[list[str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/v1.47/containers/create":
+            body = json.loads(request.content.decode("utf-8"))
+            captured_envs.append(body["Env"])
+            return httpx.Response(201, json={"Id": f"cid-{len(captured_envs)}"})
+        return httpx.Response(404)
+
+    provider = _make_provider(tmp_path, handler)
+    try:
+        await provider.create_server(
+            ServerCreateSpec(
+                server_id="srv-non-aikar",
+                host_port=25565,
+                rcon_password="a" * 32,
+                accept_eula=True,
+                memory_mb=4096,
+                use_aikar_flags=False,
+            )
+        )
+        await provider.create_server(
+            ServerCreateSpec(
+                server_id="srv-aikar",
+                host_port=25566,
+                rcon_password="b" * 32,
+                accept_eula=True,
+                memory_mb=4096,
+                use_aikar_flags=True,
+            )
+        )
+    finally:
+        await provider.aclose()
+
+    non_aikar_env = captured_envs[0]
+    assert "INIT_MEMORY=1024M" in non_aikar_env
+    assert "MAX_MEMORY=4096M" in non_aikar_env
+    assert not any(item.startswith("MEMORY=") for item in non_aikar_env)
+    assert "USE_AIKAR_FLAGS=true" not in non_aikar_env
+
+    aikar_env = captured_envs[1]
+    assert "MEMORY=4096M" in aikar_env
+    assert "USE_AIKAR_FLAGS=true" in aikar_env
+    assert not any(item.startswith("INIT_MEMORY=") for item in aikar_env)
+    assert not any(item.startswith("MAX_MEMORY=") for item in aikar_env)

@@ -27,6 +27,7 @@ from app.providers.base import (
     RuntimeState,
     ServerCreateSpec,
     calculate_container_headroom_mb,
+    calculate_init_memory_mb,
     image_requires_cf_api_key,
     validate_allowed_image,
 )
@@ -428,7 +429,6 @@ class DockerItzgProvider:
         env_map: dict[str, str] = {
             **spec.extra_env,
             "EULA": "TRUE",
-            "MEMORY": f"{spec.memory_mb}M",
             "UID": str(self._uid),
             "GID": str(self._gid),
             "ENABLE_RCON": "true",
@@ -437,7 +437,11 @@ class DockerItzgProvider:
             "OVERRIDE_SERVER_PROPERTIES": "false",
         }
         if spec.use_aikar_flags:
+            env_map["MEMORY"] = f"{spec.memory_mb}M"
             env_map["USE_AIKAR_FLAGS"] = "true"
+        else:
+            env_map["INIT_MEMORY"] = f"{calculate_init_memory_mb(spec.memory_mb)}M"
+            env_map["MAX_MEMORY"] = f"{spec.memory_mb}M"
         if spec.modpack is None:
             env_map["TYPE"] = spec.mc_type
             env_map["VERSION"] = spec.mc_version
