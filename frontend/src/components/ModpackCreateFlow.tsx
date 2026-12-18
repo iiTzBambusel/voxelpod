@@ -74,7 +74,7 @@ export function ModpackCreateFlow({
   const [manualPort, setManualPort] = useState(String(meta?.next_available_port ?? 25565));
   const [image, setImage] = useState("itzg/minecraft-server:latest");
   const [acceptEula, setAcceptEula] = useState(false);
-  const [autoStart, setAutoStart] = useState(true);
+  const [autoStart, setAutoStart] = useState(false);
   const [gameSettings, setGameSettings] = useState<InitialGameSettings>({
     ...DEFAULT_GAME_SETTINGS,
   });

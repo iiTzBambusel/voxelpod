@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import secrets
@@ -25,6 +26,7 @@ from app.schemas.backup import (
 )
 from app.services.audit import AuditService, sanitize_rcon_command
 from app.services.backups import BackupManager
+from app.services.server_import import cleanup_expired_imports
 from app.services.server_manager import (
     ServerConflictError,
     ServerManager,
@@ -127,6 +129,15 @@ class ScheduleManager:
                 max_instances=1,
             )
 
+        self._scheduler.add_job(
+            self._prune_expired_imports,
+            trigger=CronTrigger(hour=3, minute=30, timezone=UTC),
+            id="system:imports_prune",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+        )
+
         async with self._session_factory() as db:
             schedules = list(
                 (await db.execute(select(ServerSchedule).where(ServerSchedule.enabled.is_(True))))
@@ -135,6 +146,13 @@ class ScheduleManager:
             )
         for schedule in schedules:
             self._register_job(schedule)
+
+    async def _prune_expired_imports(self) -> None:
+        await asyncio.to_thread(
+            cleanup_expired_imports,
+            self._settings.data_dir,
+            self._settings.import_staging_ttl_minutes,
+        )
 
     async def shutdown(self) -> None:
         """Shut down APScheduler cleanly without waiting for long jobs."""

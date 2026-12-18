@@ -10,6 +10,7 @@ import {
 } from "../api/servers";
 import { CreateServerModal } from "../components/CreateServerModal";
 import { HostResourcesBar } from "../components/HostResourcesBar";
+import { ImportServerModal } from "../components/ImportServerModal";
 import { OperationBadge, RuntimeStateBadge } from "../components/ServerBadges";
 import { StartOvercommitModal } from "../components/StartOvercommitModal";
 import type {
@@ -58,6 +59,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
   const [pageSize, setPageSize] = useState(20);
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
 
   const loadServers = useCallback(
     async (silent = false) => {
@@ -190,16 +192,28 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            void loadMeta();
-            setCreateOpen(true);
-          }}
-          className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white shadow hover:bg-vp-accent-hover"
-        >
-          + New Server
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              void loadMeta();
+              setImportOpen(true);
+            }}
+            className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-semibold text-vp-text-secondary hover:bg-vp-elevated"
+          >
+            Import Server
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void loadMeta();
+              setCreateOpen(true);
+            }}
+            className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white shadow hover:bg-vp-accent-hover"
+          >
+            + New Server
+          </button>
+        </div>
       </div>
 
       {/* Status filter pills */}
@@ -604,6 +618,18 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
         onClose={() => setCreateOpen(false)}
         onOpenSettings={onOpenSettings}
         onCreated={() => {
+          void loadServers(true);
+          void loadMeta();
+          void loadHostResources();
+        }}
+      />
+
+      <ImportServerModal
+        open={importOpen}
+        meta={meta}
+        onClose={() => setImportOpen(false)}
+        onOpenSettings={onOpenSettings}
+        onImported={() => {
           void loadServers(true);
           void loadMeta();
           void loadHostResources();

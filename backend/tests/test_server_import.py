@@ -1,0 +1,422 @@
+"""Unit, conversion, modpack-prune, and security tests for Stage 5b server/world import."""
+
+from __future__ import annotations
+
+import io
+import os
+import re
+import stat
+import tarfile
+import time
+import zipfile
+
+import pytest
+import zstandard as zstd
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.main import create_app
+from app.providers.fake import FakeServerProvider
+from app.services.server_import import cleanup_expired_imports
+
+BASE_URL = "http://localhost:8000"
+ORIGIN = {"Origin": BASE_URL}
+
+
+def _bootstrap_client(client: TestClient, caplog: pytest.LogCaptureFixture) -> str:
+    setup_token = ""
+    for record in caplog.records:
+        match = re.search(r"One-Time Setup Token:\s*([A-Za-z0-9_-]+)", record.getMessage())
+        if match:
+            setup_token = match.group(1)
+            break
+    assert setup_token
+
+    resp = client.post(
+        "/api/setup",
+        headers=ORIGIN,
+        json={
+            "setup_token": setup_token,
+            "username": "AdminUser",
+            "password": "correct-horse-battery-staple",
+        },
+    )
+    assert resp.status_code == 201
+    return str(resp.json()["csrf_token"])
+
+
+def _wait_server_idle(client: TestClient, server_id: str) -> None:
+    for _ in range(50):
+        detail = client.get(f"/api/servers/{server_id}")
+        assert detail.status_code == 200
+        if detail.json()["active_operation"] == "none":
+            return
+        time.sleep(0.02)
+    raise AssertionError("Server did not finish creating in time.")
+
+
+def _make_zip_bytes(entries: dict[str, bytes]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for name, data in entries.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+def _make_tar_bytes(entries: dict[str, bytes], *, compress: str) -> bytes:
+    tar_buf = io.BytesIO()
+    mode = "w:gz" if compress == "gz" else "w"
+    with tarfile.open(fileobj=tar_buf, mode=mode) as tf:
+        for name, data in entries.items():
+            info = tarfile.TarInfo(name=name)
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+    raw = tar_buf.getvalue()
+    if compress == "zst":
+        return zstd.ZstdCompressor(level=3).compress(raw)
+    return raw
+
+
+def test_world_only_zip_import_with_wrapper_dir_and_auto_start_false(
+    tmp_settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    archive = _make_zip_bytes(
+        {
+            "MySingleplayerWorld/level.dat": b"\x1f\x8b\x08\x00level",
+            "MySingleplayerWorld/region/r.0.0.mca": b"region-data",
+            "MySingleplayerWorld/DIM-1/region/r.0.0.mca": b"nether-data",
+            "MySingleplayerWorld/DIM1/region/r.0.0.mca": b"end-data",
+            "MySingleplayerWorld/datapacks/dp/pack.mcmeta": b"{}",
+        }
+    )
+
+    app = create_app(settings=tmp_settings, provider=FakeServerProvider())
+    with TestClient(app, base_url=BASE_URL) as client:
+        csrf = _bootstrap_client(client, caplog)
+
+        up_resp = client.post(
+            "/api/servers/import/upload",
+            headers={**ORIGIN, "X-CSRF-Token": csrf, "Content-Type": "application/octet-stream"},
+            params={"filename": "MySingleplayerWorld.zip"},
+            content=archive,
+        )
+        assert up_resp.status_code == 201
+        assert up_resp.headers.get("Cache-Control") == "no-store"
+        analysis = up_resp.json()
+        assert analysis["import_kind"] == "world_only"
+        assert analysis["source_world_layout"] == "vanilla_integrated"
+        assert analysis["datapacks_count"] == 1
+        assert analysis["suggested_name"] == "MySingleplayerWorld"
+
+        fin_resp = client.post(
+            f"/api/servers/import/{analysis['import_id']}/finalize",
+            headers={**ORIGIN, "X-CSRF-Token": csrf},
+            json={
+                "name": "SP Import",
+                "target_mode": "base",
+                "mc_type": "PAPER",
+                "mc_version": "1.21.4",
+                "memory_mb": 2048,
+                "auto_start": False,
+                "accept_eula": True,
+            },
+        )
+        assert fin_resp.status_code == 201
+        server = fin_resp.json()
+        server_id = server["id"]
+        _wait_server_idle(client, server_id)
+
+        server_dir = tmp_settings.data_dir / "servers" / server_id
+        # Vanilla integrated world converted losslessly to Paper split layout!
+        assert (server_dir / "world" / "level.dat").is_file()
+        assert (server_dir / "world_nether" / "DIM-1" / "region" / "r.0.0.mca").is_file()
+        assert (server_dir / "world_the_end" / "DIM1" / "region" / "r.0.0.mca").is_file()
+        assert not (server_dir / "world" / "DIM-1").exists()
+        assert not (server_dir / "world" / "DIM1").exists()
+        assert (server_dir / "world" / "datapacks" / "dp" / "pack.mcmeta").is_file()
+
+        props = (server_dir / "server.properties").read_text(encoding="utf-8")
+        assert "level-name=world" in props
+        assert "enable-rcon=true" in props
+        assert "rcon.port=25575" in props
+        assert "server-port=25565" in props
+        assert not (tmp_settings.data_dir / "imports" / analysis["import_id"]).exists()
+
+
+def test_full_server_tar_zst_paper_to_vanilla_and_hygiene_filtering(
+    tmp_settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    archive = _make_tar_bytes(
+        {
+            "server.properties": (
+                b"motd=Imported Paper\n"
+                b"level-name=survival\n"
+                b"difficulty=hard\n"
+                b"server-port=12345\n"
+                b"rcon.password=old-leaked-password\n"
+                b"management-server-secret=old-secret\n"
+            ),
+            "server.jar": b"malicious-jar",
+            "start.sh": b"#!/bin/sh\nrm -rf /\n",
+            "survival/level.dat": b"level",
+            "survival/session.lock": b"lock",
+            "survival_nether/DIM-1/region/r.0.0.mca": b"nether",
+            "survival_the_end/DIM1/region/r.0.0.mca": b"end",
+            "mods/custom-mod.jar": b"mod-bytes",
+            "plugins/essentials.jar": b"plugin-bytes",
+        },
+        compress="zst",
+    )
+
+    app = create_app(settings=tmp_settings, provider=FakeServerProvider())
+    with TestClient(app, base_url=BASE_URL) as client:
+        csrf = _bootstrap_client(client, caplog)
+
+        up_resp = client.post(
+            "/api/servers/import/upload",
+            headers={**ORIGIN, "X-CSRF-Token": csrf, "Content-Type": "application/octet-stream"},
+            params={"filename": "old-paper.tar.zst"},
+            content=archive,
+        )
+        assert up_resp.status_code == 201
+        analysis = up_resp.json()
+        assert analysis["import_kind"] == "full_server"
+        assert analysis["world_name"] == "survival"
+        assert analysis["source_world_layout"] == "paper_split"
+        assert analysis["mods_count"] == 1
+        assert analysis["plugins_count"] == 1
+        assert set(analysis["ignored_files"]) == {"server.jar", "start.sh"}
+        assert analysis["detected_properties"]["motd"] == "Imported Paper"
+        assert analysis["detected_properties"]["difficulty"] == "hard"
+        assert "rcon.password" not in analysis["detected_properties"]
+
+        fin_resp = client.post(
+            f"/api/servers/import/{analysis['import_id']}/finalize",
+            headers={**ORIGIN, "X-CSRF-Token": csrf},
+            json={
+                "name": "Vanilla Converted",
+                "target_mode": "base",
+                "mc_type": "VANILLA",
+                "mc_version": "1.21.4",
+                "memory_mb": 4096,
+                "auto_start": False,
+                "accept_eula": True,
+            },
+        )
+        assert fin_resp.status_code == 201
+        server_id = fin_resp.json()["id"]
+        _wait_server_idle(client, server_id)
+
+        server_dir = tmp_settings.data_dir / "servers" / server_id
+        # Paper split world converted losslessly to Vanilla integrated layout!
+        assert (server_dir / "survival" / "DIM-1" / "region" / "r.0.0.mca").is_file()
+        assert (server_dir / "survival" / "DIM1" / "region" / "r.0.0.mca").is_file()
+        assert not (server_dir / "survival_nether").exists()
+        assert not (server_dir / "survival_the_end").exists()
+        # Unsafe root binaries/scripts & session.lock removed, mods/plugins preserved.
+        assert not (server_dir / "server.jar").exists()
+        assert not (server_dir / "start.sh").exists()
+        assert not (server_dir / "survival" / "session.lock").exists()
+        assert (server_dir / "mods" / "custom-mod.jar").is_file()
+        assert (server_dir / "plugins" / "essentials.jar").is_file()
+
+        props = (server_dir / "server.properties").read_text(encoding="utf-8")
+        assert "motd=Imported Paper" in props
+        assert "difficulty=hard" in props
+        assert "server-port=25565" in props
+        assert "old-leaked-password" not in props
+        assert "old-secret" not in props
+
+
+def test_modpack_target_mode_keeps_world_and_player_lists_and_prunes_old_mods(
+    tmp_settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    archive = _make_tar_bytes(
+        {
+            "server.properties": b"motd=ATM10 World\ndifficulty=normal\nlevel-name=world\n",
+            "whitelist.json": b'[{"uuid":"123","name":"Steve"}]',
+            "ops.json": b"[]",
+            "world/level.dat": b"level",
+            "world/DIM-1/region/r.0.0.mca": b"nether",
+            "mods/old-mod.jar": b"old-mod",
+            "kubejs/server_scripts/script.js": b"old-script",
+            "config/custom.toml": b"custom = true\n",
+        },
+        compress="gz",
+    )
+
+    app = create_app(settings=tmp_settings, provider=FakeServerProvider())
+    with TestClient(app, base_url=BASE_URL) as client:
+        csrf = _bootstrap_client(client, caplog)
+
+        up_resp = client.post(
+            "/api/servers/import/upload",
+            headers={**ORIGIN, "X-CSRF-Token": csrf, "Content-Type": "application/octet-stream"},
+            params={"filename": "atm10-backup.tar.gz"},
+            content=archive,
+        )
+        assert up_resp.status_code == 201
+        import_id = up_resp.json()["import_id"]
+
+        fin_resp = client.post(
+            f"/api/servers/import/{import_id}/finalize",
+            headers={**ORIGIN, "X-CSRF-Token": csrf},
+            json={
+                "name": "ATM10 Imported",
+                "target_mode": "modpack",
+                "mc_version": "1.21.1",
+                "modpack_platform": "modrinth",
+                "modpack_project_id": "abc123",
+                "modpack_name": "All the Mods",
+                "modpack_version_id": "v1.0",
+                "modpack_version_name": "1.0.0",
+                "keep_config_overrides": False,
+                "memory_mb": 6144,
+                "auto_start": False,
+                "accept_eula": True,
+            },
+        )
+        assert fin_resp.status_code == 201
+        server = fin_resp.json()
+        assert server["mc_type"] == "MODRINTH"
+        assert server["modpack_platform"] == "modrinth"
+        assert server["modpack_project_id"] == "abc123"
+        _wait_server_idle(client, server["id"])
+
+        server_dir = tmp_settings.data_dir / "servers" / server["id"]
+        assert (server_dir / "world" / "level.dat").is_file()
+        assert (server_dir / "whitelist.json").is_file()
+        assert (server_dir / "ops.json").is_file()
+        assert not (server_dir / "mods").exists()
+        assert not (server_dir / "kubejs").exists()
+        assert not (server_dir / "config").exists()
+
+        audit_resp = client.get("/api/audit", params={"category": "server"})
+        assert "server.imported" in audit_resp.text
+
+
+def test_import_security_guards_zip_slip_symlinks_zip_bomb_csrf_and_ttl(
+    tmp_settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    tiny_extract_settings = tmp_settings.model_copy(update={"import_max_extract_mb": 1})
+    app = create_app(settings=tiny_extract_settings, provider=FakeServerProvider())
+    with TestClient(app, base_url=BASE_URL) as client:
+        csrf = _bootstrap_client(client, caplog)
+
+        # CSRF required.
+        assert (
+            client.post(
+                "/api/servers/import/upload",
+                headers={**ORIGIN, "Content-Type": "application/octet-stream"},
+                params={"filename": "world.zip"},
+                content=b"abc",
+            ).status_code
+            == 403
+        )
+
+        # Zip-slip blocked.
+        zip_slip = _make_zip_bytes({"../../etc/passwd": b"root:x:0:0:"})
+        assert (
+            client.post(
+                "/api/servers/import/upload",
+                headers={
+                    **ORIGIN,
+                    "X-CSRF-Token": csrf,
+                    "Content-Type": "application/octet-stream",
+                },
+                params={"filename": "evil.zip"},
+                content=zip_slip,
+            ).status_code
+            == 400
+        )
+
+        # ZIP symlink blocked.
+        sym_buf = io.BytesIO()
+        with zipfile.ZipFile(sym_buf, "w") as zf:
+            zi = zipfile.ZipInfo("link.txt")
+            zi.create_system = 3
+            zi.external_attr = (stat.S_IFLNK | 0o777) << 16
+            zf.writestr(zi, "/etc/passwd")
+        assert (
+            client.post(
+                "/api/servers/import/upload",
+                headers={
+                    **ORIGIN,
+                    "X-CSRF-Token": csrf,
+                    "Content-Type": "application/octet-stream",
+                },
+                params={"filename": "symlink.zip"},
+                content=sym_buf.getvalue(),
+            ).status_code
+            == 400
+        )
+
+        # TAR symlink blocked.
+        tar_sym_buf = io.BytesIO()
+        with tarfile.open(fileobj=tar_sym_buf, mode="w:gz") as tf:
+            info = tarfile.TarInfo("evil-link")
+            info.type = tarfile.SYMTYPE
+            info.linkname = "/etc/passwd"
+            tf.addfile(info)
+        assert (
+            client.post(
+                "/api/servers/import/upload",
+                headers={
+                    **ORIGIN,
+                    "X-CSRF-Token": csrf,
+                    "Content-Type": "application/octet-stream",
+                },
+                params={"filename": "symlink.tar.gz"},
+                content=tar_sym_buf.getvalue(),
+            ).status_code
+            == 400
+        )
+
+        # Zip-bomb (> 1 MB extracted) triggers 413 and cleans up staging.
+        bomb = _make_zip_bytes({"level.dat": b"a", "big.bin": b"0" * (1024 * 1024 + 4096)})
+        assert (
+            client.post(
+                "/api/servers/import/upload",
+                headers={
+                    **ORIGIN,
+                    "X-CSRF-Token": csrf,
+                    "Content-Type": "application/octet-stream",
+                },
+                params={"filename": "bomb.zip"},
+                content=bomb,
+            ).status_code
+            == 413
+        )
+        imports_dir = tiny_extract_settings.data_dir / "imports"
+        assert list(imports_dir.iterdir()) == []
+
+        # Valid upload + explicit discard cleans up staging.
+        valid = _make_zip_bytes({"level.dat": b"ok"})
+        ok_up = client.post(
+            "/api/servers/import/upload",
+            headers={**ORIGIN, "X-CSRF-Token": csrf, "Content-Type": "application/octet-stream"},
+            params={"filename": "valid.zip"},
+            content=valid,
+        )
+        assert ok_up.status_code == 201
+        imp_id = ok_up.json()["import_id"]
+        assert (imports_dir / imp_id).is_dir()
+
+        del_resp = client.delete(
+            f"/api/servers/import/{imp_id}",
+            headers={**ORIGIN, "X-CSRF-Token": csrf},
+        )
+        assert del_resp.status_code == 204
+        assert not (imports_dir / imp_id).exists()
+
+        # TTL cleanup removes expired orphaned staging directories.
+        stale = imports_dir / "imp_0123456789abcdef"
+        stale.mkdir(parents=True, exist_ok=True)
+        old_ts = time.time() - (180 * 60)
+        os.utime(stale, (old_ts, old_ts))
+        assert cleanup_expired_imports(tiny_extract_settings.data_dir, 120) == 1
+        assert not stale.exists()

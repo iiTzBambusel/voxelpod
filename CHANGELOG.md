@@ -5,6 +5,25 @@ All notable changes to VoxelPod are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-18
+
+### Added
+
+- **Per-Server File Explorer (`Files` Tab):** Browse `servers/<id>/` directories, drag-and-drop multi-file and whole-folder uploads (with folder-hover merge, empty folder creation, and `Overwrite` / `Skip` / `Overwrite All` / `Skip All` conflict handling), select multiple entries with a floating bottom-right bulk action bar for ZIP64 downloads and bulk deletes, and edit mod/plugin configs (`<= 1 MiB`) in a full-width inline code editor with line numbers, `Tab`, `Ctrl+S`, unsaved-changes guard, and a deep link to the `Config` tab.
+- **Server & World Archive Import (`Import Server`):** Stream-upload `.zip`, `.tar.gz`, `.tgz`, or `.tar.zst` worlds or full server archives to create new **Base Server** or **Modpack** instances, with automatic lossless conversion between Paper/Spigot (`world_nether`, `world_the_end`) and Vanilla/Fabric/Forge (`world/DIM-1`, `world/DIM1`) dimension layouts, compatible `server.properties` import with fresh port and RCON assignment, and automatic TTL cleanup of abandoned `imports/` staging folders.
+- **Audit Log Coverage:** Added `"files"` audit category and server import audit events without recording file contents.
+
+### Changed
+
+- **Dynamic Java Heap & Headroom Telemetry:** Non-Aikar servers now receive a dynamic `INIT_MEMORY` (`25%` of heap, clamped `512–2048 MB`) alongside `MAX_MEMORY` (while Aikar servers continue pre-allocating `INIT_MEMORY=MAX_MEMORY`), and `ResourceStatsBar` uses headroom-oriented thresholds (`92%` / `96%`) with heap markers for all servers.
+- **Burst-Safe Console Auto-Scroll:** `ConsolePanel` now keeps auto-scrolling reliably across rapid log bursts using `useLayoutEffect` and disables auto-scroll only on intentional user scroll-up (`wheel` / `touchstart`) until scrolled back to the bottom or clicked.
+- **Auto-Start Default:** Disabled `Start server automatically` by default across all server creation and import flows (`CreateServerModal`, `ModpackCreateFlow`, `ImportServerModal`).
+
+### Security
+
+- **File Explorer Guards:** Enforced central path-traversal, symlink, and `O_NOFOLLOW` guards, hard invisibility and API lock for `.voxelpod-*` secrets, secret-stripped read-only `server.properties`, and strict `409 Conflict` read-only enforcement while a server is running or busy.
+- **Archive Import Guards:** Enforced Zip-/Tar-Slip, symlink, hardlink, device-node, nesting-depth (`<= 32`), file-count (`250,000`), live decompression byte-counter, and free-disk-space guards, plus automatic removal of foreign root server `.jar` binaries, executable startup scripts, and foreign secrets in `server.properties`.
+
 ## [0.1.0] - 2026-12-17
 
 Initial public release of VoxelPod.

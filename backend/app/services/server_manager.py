@@ -25,6 +25,7 @@ from app.providers.base import (
     ServerProvider,
     image_requires_cf_api_key,
 )
+from app.schemas.imports import ImportFinalizeRequest
 from app.schemas.modpack import ModpackDeployRequest
 from app.schemas.server import (
     ServerConfigResponse,
@@ -45,6 +46,7 @@ from app.services.secrets import (
     get_encrypted_secret,
     set_encrypted_secret,
 )
+from app.services.server_import import finalize_staging_to_server_dir
 from app.services.server_properties import (
     HIDDEN_MANAGED_KEYS,
     LOCKED_MANAGED_KEYS,
@@ -488,6 +490,141 @@ class ServerManager:
                 payload.game_settings,
                 rcon_password=rcon_password,
             )
+
+        self._track_task(self._provision_container(server_id, auto_start=payload.auto_start))
+        return server
+
+    async def create_imported_server(
+        self,
+        import_id: str,
+        payload: ImportFinalizeRequest,
+    ) -> Server:
+        """Finalize a staged import directory into a new managed server and provision it."""
+        modpack_spec: ModpackSpec | None = None
+        mc_type: str = payload.mc_type
+        mc_version = payload.mc_version
+        detected_mc_version: str | None = None
+
+        if payload.target_mode == "modpack":
+            if payload.modpack_platform is None or payload.modpack_project_id is None:
+                raise ServerOperationError(
+                    "Modpack platform and project_id are required in modpack mode."
+                )
+            try:
+                modpack_spec = ModpackSpec(
+                    platform=payload.modpack_platform,
+                    project_id=payload.modpack_project_id,
+                    slug=payload.modpack_slug,
+                    version_id=payload.modpack_version_id,
+                )
+            except ValueError as exc:
+                raise ServerOperationError(str(exc)) from exc
+            mc_type_map: dict[ModpackPlatform, str] = {
+                "modrinth": "MODRINTH",
+                "curseforge": "AUTO_CURSEFORGE",
+                "ftb": "FTBA",
+            }
+            mc_type = mc_type_map[payload.modpack_platform]
+            mc_version = payload.mc_version or "LATEST"
+            detected_mc_version = payload.mc_version
+        else:
+            detected_mc_version = await self._resolve_initial_version(mc_type, mc_version)
+
+        server_id = f"srv_{secrets.token_hex(6)}"
+        rcon_password = secrets.token_urlsafe(24)
+        now = datetime.now(UTC)
+
+        for attempt in range(2):
+            async with self._session_factory() as db:
+                if (
+                    modpack_spec is not None
+                    and modpack_spec.platform == "curseforge"
+                    and image_requires_cf_api_key(payload.image)
+                ):
+                    cf_key = await get_encrypted_secret(
+                        db,
+                        self._cipher,
+                        CURSEFORGE_API_KEY_SECRET,
+                    )
+                    if not cf_key:
+                        raise ServerOperationError(
+                            "A CurseForge API key must be configured in Settings "
+                            "to run Java 8 CurseForge modpacks."
+                        )
+
+                host_port = await allocate_port(
+                    db,
+                    self._provider,
+                    self._settings,
+                    payload.host_port,
+                )
+                server = Server(
+                    id=server_id,
+                    name=payload.name,
+                    mc_type=mc_type,
+                    mc_version=mc_version,
+                    detected_mc_version=detected_mc_version,
+                    modpack_platform=modpack_spec.platform if modpack_spec else None,
+                    modpack_project_id=modpack_spec.project_id if modpack_spec else None,
+                    modpack_slug=modpack_spec.slug if modpack_spec else None,
+                    modpack_name=payload.modpack_name if modpack_spec else None,
+                    modpack_version_id=modpack_spec.version_id if modpack_spec else None,
+                    modpack_version_name=payload.modpack_version_name if modpack_spec else None,
+                    image=payload.image,
+                    memory_mb=payload.memory_mb,
+                    use_aikar_flags=payload.use_aikar_flags,
+                    host_port=host_port,
+                    container_id=None,
+                    runtime_state="not_created",
+                    runtime_health=None,
+                    last_exit_code=None,
+                    last_error=None,
+                    active_operation="creating",
+                    operation_started_at=now,
+                    eula_accepted_at=now,
+                )
+                db.add(server)
+                await set_encrypted_secret(
+                    db,
+                    self._cipher,
+                    rcon_secret_key(server_id),
+                    rcon_password,
+                )
+                try:
+                    await db.commit()
+                    await db.refresh(server)
+                    break
+                except IntegrityError as exc:
+                    await db.rollback()
+                    if payload.host_port is None and attempt == 0:
+                        continue
+                    raise ServerConflictError("Host port is already allocated.") from exc
+
+        try:
+            await asyncio.to_thread(
+                finalize_staging_to_server_dir,
+                self._settings.data_dir,
+                import_id=import_id,
+                server_id=server_id,
+                target_mode=payload.target_mode,
+                mc_type=payload.mc_type,
+                keep_config_overrides=payload.keep_config_overrides,
+                rcon_password=rcon_password,
+            )
+        except Exception:
+            async with self._session_factory() as db:
+                row = await db.get(Server, server_id)
+                if row is not None:
+                    await db.delete(row)
+                await delete_encrypted_secret(db, rcon_secret_key(server_id))
+                await db.commit()
+            try:
+                servers_root = self._settings.data_dir.resolve() / "servers"
+                if servers_root.is_dir():
+                    safe_remove_tree(servers_root, server_id)
+            except (OSError, PathSecurityError):
+                pass
+            raise
 
         self._track_task(self._provision_container(server_id, auto_start=payload.auto_start))
         return server

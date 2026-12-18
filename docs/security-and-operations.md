@@ -12,10 +12,10 @@ All application settings (except `DOCKER_PROXY_URL`) use the `VOXELPOD_` prefix.
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `VOXELPOD_DATA_DIR` | `/data` | Application data directory inside the runtime environment (`app/`, `servers/`, `backups/`). |
+| `VOXELPOD_DATA_DIR` | `/data` | Application data directory inside the runtime environment (`app/`, `servers/`, `backups/`, `imports/`). |
 | `VOXELPOD_HOST_DATA_DIR` | `None` (auto-detected; `./data` in Compose) | Optional host path for Docker bind mounts (`./data` in `docker-compose.yml`). When unset in Docker, VoxelPod auto-detects the `/data` bind path or Docker volume (`VolumeOptions.Subpath`) via `socket-proxy`. System roots (`/`, `/etc`, `/var`, `/usr`, etc.) are rejected. |
 | `VOXELPOD_SECRETS_DIR` | `./secrets` (Compose) | Host directory mounted to `/secrets` for `master.key` in `docker-compose.yml`. |
-| `VOXELPOD_VERSION` | `0.1.0` (Compose) | Container image tag used by `docker-compose.yml`. |
+| `VOXELPOD_VERSION` | `0.2.0` (Compose) | Container image tag used by `docker-compose.yml`. |
 | `VOXELPOD_UID` | `1000` | Non-root UID (`1`–`65534`) shared with managed Minecraft containers. |
 | `VOXELPOD_GID` | `1000` | Non-root GID (`1`–`65534`) shared with managed Minecraft containers. |
 | `VOXELPOD_STATIC_DIR` | `None` | Path to the built frontend `dist` directory (set to `/app/static` in Docker). |
@@ -62,6 +62,17 @@ All application settings (except `DOCKER_PROXY_URL`) use the `VOXELPOD_` prefix.
 | `VOXELPOD_RAM_CONFIRM_THRESHOLD_PERCENT` | `95` | Host RAM confirmation modal threshold (`50`–`100`, `>= warning`). |
 | `VOXELPOD_AUDIT_RETENTION_DAYS` | `90` | Default audit log retention in days (`1`–`3650`, overridable in UI Settings). |
 | `VOXELPOD_AUDIT_MAX_ROWS` | `50000` | Maximum retained audit log rows (`1000`–`500000`). |
+
+### File Explorer & Archive Import
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `VOXELPOD_FILE_MAX_UPLOAD_MB` | `1024` | Per-file upload limit in MiB for the server File Explorer (`0` = unlimited). |
+| `VOXELPOD_FILE_MAX_ZIP_DOWNLOAD_MB` | `0` | Optional ZIP64 download limit in MiB (`0` = unlimited). |
+| `VOXELPOD_FILE_ZIP_MAX_CONCURRENCY` | `2` | Max concurrent ZIP64 download streams (`1`–`8`). |
+| `VOXELPOD_IMPORT_MAX_UPLOAD_MB` | `16384` | Max archive upload size in MiB for server/world imports (`0` = unlimited). |
+| `VOXELPOD_IMPORT_MAX_EXTRACT_MB` | `32768` | Max uncompressed extraction size in MiB for server/world imports (`0` = unlimited). |
+| `VOXELPOD_IMPORT_STAGING_TTL_MINUTES` | `120` | TTL in minutes before abandoned import staging folders under `imports/` are cleaned up. |
 
 ---
 
@@ -117,6 +128,7 @@ Minimum password length is 12 characters.
 - **Keep key and database backups separate:** Store `data/app/voxelpod.db` separately from `secrets/master.key` in Docker (or `/srv/voxelpod/app/voxelpod.db` separately from `/etc/voxelpod/master.key` on native Linux).
 - **Crash recovery:** On startup, VoxelPod automatically reconciles container states, sends `save-on` and removes `.tar.zst.tmp` if a live backup was interrupted, and recovers interrupted rollback swaps (`.old` / `.staging-*`).
 - **Audit log pruning:** Runs at startup and daily at `03:15 UTC` via `APScheduler`, trimming entries older than the configured retention period or exceeding `VOXELPOD_AUDIT_MAX_ROWS`.
+- **Import staging cleanup:** Abandoned archive import staging directories under `imports/` are cleaned up automatically at startup and daily at `03:30 UTC` after `VOXELPOD_IMPORT_STAGING_TTL_MINUTES`.
 
 ---
 

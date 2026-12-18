@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VOXELPOD_VERSION="${VOXELPOD_VERSION:-0.1.0}"
+VOXELPOD_VERSION="${VOXELPOD_VERSION:-0.2.0}"
 VOXELPOD_REF="${VOXELPOD_REF:-v${VOXELPOD_VERSION}}"
 RAW_BASE_URL="https://raw.githubusercontent.com/iiTzBambusel/voxelpod/${VOXELPOD_REF}"
 
