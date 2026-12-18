@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **`playit.gg` Agent Startup (`playitd >= 2.1.0`):** Added `cap_add: [CHOWN]` alongside `cap_drop: [ALL]` in `docs/examples/docker-compose.playit.yml` so `playitd` can assign `/run/playit/playitd.sock` to the `playit` group instead of failing with `Operation not permitted`.
+- **Server Archive Import Error Handling:** Added pre-upload and pre-extraction free-disk-space checks and `ENOSPC` handling (`HTTP 507 Insufficient Storage` instead of `HTTP 500`), as well as clean `HTTP 400` errors for unsupported ZIP compression methods or encrypted/corrupted archives.
 
 ### Documentation
 

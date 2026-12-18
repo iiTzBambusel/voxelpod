@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import io
 import os
 import re
@@ -420,3 +421,67 @@ def test_import_security_guards_zip_slip_symlinks_zip_bomb_csrf_and_ttl(
         os.utime(stale, (old_ts, old_ts))
         assert cleanup_expired_imports(tiny_extract_settings.data_dir, 120) == 1
         assert not stale.exists()
+
+
+def test_import_insufficient_disk_space_and_zip_errors_return_clean_status(
+    tmp_settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services import server_import
+    from app.services.backup_archive import InsufficientSpaceError
+
+    app = create_app(settings=tmp_settings, provider=FakeServerProvider())
+    archive = _make_zip_bytes({"world/level.dat": b"level"})
+
+    with TestClient(app, base_url=BASE_URL) as client:
+        csrf = _bootstrap_client(client, caplog)
+        imports_dir = tmp_settings.data_dir / "imports"
+
+        # 1. Pre-upload / pre-extraction insufficient free space -> HTTP 507 with clear detail.
+        def _fake_check_free_space(*_args: object, **_kwargs: object) -> int:
+            raise InsufficientSpaceError("Insufficient disk space")
+
+        monkeypatch.setattr(server_import, "check_free_space", _fake_check_free_space)
+        monkeypatch.setattr(server_import, "get_free_disk_bytes", lambda _path: 512 * 1024 * 1024)
+        low_space_resp = client.post(
+            "/api/servers/import/upload",
+            headers={**ORIGIN, "X-CSRF-Token": csrf, "Content-Type": "application/octet-stream"},
+            params={"filename": "atm10.zip"},
+            content=archive,
+        )
+        assert low_space_resp.status_code == 507
+        assert "Insufficient disk space" in low_space_resp.json()["detail"]
+        assert list(imports_dir.iterdir()) == []
+
+        monkeypatch.undo()
+
+        # 2. Mid-extraction ENOSPC -> HTTP 507 and clean staging/temp removal.
+        def _raise_enospc(*_args: object, **_kwargs: object) -> object:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        monkeypatch.setattr(zipfile.ZipFile, "open", _raise_enospc)
+        enospc_resp = client.post(
+            "/api/servers/import/upload",
+            headers={**ORIGIN, "X-CSRF-Token": csrf, "Content-Type": "application/octet-stream"},
+            params={"filename": "atm10.zip"},
+            content=archive,
+        )
+        assert enospc_resp.status_code == 507
+        assert "Insufficient disk space" in enospc_resp.json()["detail"]
+        assert list(imports_dir.iterdir()) == []
+
+        # 3. Unsupported ZIP compression method -> HTTP 400 (never HTTP 500).
+        def _raise_unsupported(*_args: object, **_kwargs: object) -> object:
+            raise NotImplementedError("That compression method is not supported")
+
+        monkeypatch.setattr(zipfile.ZipFile, "open", _raise_unsupported)
+        unsupported_resp = client.post(
+            "/api/servers/import/upload",
+            headers={**ORIGIN, "X-CSRF-Token": csrf, "Content-Type": "application/octet-stream"},
+            params={"filename": "atm10.zip"},
+            content=archive,
+        )
+        assert unsupported_resp.status_code == 400
+        assert "unsupported compression" in unsupported_resp.json()["detail"].lower()
+        assert list(imports_dir.iterdir()) == []

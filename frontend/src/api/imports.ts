@@ -42,7 +42,9 @@ export function uploadImportArchive(
       let message =
         xhr.status === 413
           ? "Archive exceeds the upload or extraction limit (check VoxelPod or reverse proxy body limit)."
-          : `Upload failed with HTTP ${xhr.status}`;
+          : xhr.status === 507
+            ? "Insufficient disk space on the server to store or extract this archive."
+            : `Upload failed with HTTP ${xhr.status}`;
       try {
         const parsed = JSON.parse(xhr.responseText) as { detail?: string };
         if (typeof parsed.detail === "string" && parsed.detail.trim()) {
