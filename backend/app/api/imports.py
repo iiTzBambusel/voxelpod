@@ -16,6 +16,7 @@ from app.services.audit import AuditService
 from app.services.ports import PortConflictError
 from app.services.server_import import (
     ImportErrorBase,
+    ImportInsufficientSpaceError,
     ImportNotFoundError,
     ImportSecurityError,
     ImportTooLargeError,
@@ -86,6 +87,11 @@ async def upload_import_archive(
             summary=f"Rejected unsafe import archive '{filename}': {exc}",
         )
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except ImportInsufficientSpaceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_507_INSUFFICIENT_STORAGE,
+            detail=str(exc),
+        ) from exc
     except ImportTooLargeError as exc:
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
@@ -137,6 +143,11 @@ async def finalize_server_import(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except (PortConflictError, ServerConflictError) as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except ImportInsufficientSpaceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_507_INSUFFICIENT_STORAGE,
+            detail=str(exc),
+        ) from exc
     except ImportTooLargeError as exc:
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,

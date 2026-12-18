@@ -5,6 +5,18 @@ All notable changes to VoxelPod are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-18
+
+### Fixed
+
+- **`playit.gg` Agent Startup (`playitd >= 2.1.0`):** Added `cap_add: [CHOWN]` alongside `cap_drop: [ALL]` in `docs/examples/docker-compose.playit.yml` so `playitd` can assign `/run/playit/playitd.sock` to the `playit` group instead of failing with `Operation not permitted`.
+- **Server Archive Import Error Handling:** Added pre-upload and pre-extraction free-disk-space checks and `ENOSPC` handling (`HTTP 507 Insufficient Storage` instead of `HTTP 500`), as well as clean `HTTP 400` errors for unsupported ZIP compression methods or encrypted/corrupted archives.
+
+### Documentation
+
+- Added `playit.gg` troubleshooting guidance in `docs/deployment-playit.md` for hosts hitting `SessionNotSetup` reconnect loops on IPv6-incomplete networks (`Only IPv4` agent setting) and for avoiding duplicate `SECRET_KEY` usage across multiple agent containers.
+- Updated installer and deployment references to `v0.2.1` and documented the `CHOWN` capability trade-off in `docs/security-and-operations.md`.
+
 ## [0.2.0] - 2026-12-18
 
 ### Added

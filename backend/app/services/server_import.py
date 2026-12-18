@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import json
 import os
 import re
@@ -12,6 +13,7 @@ import shutil
 import stat
 import tarfile
 import zipfile
+import zlib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -38,6 +40,7 @@ from app.services.backup_archive import (
     InsufficientSpaceError,
     _validate_archive_member_path,
     check_free_space,
+    get_free_disk_bytes,
 )
 from app.services.server_properties import (
     ALL_MANAGED_PROPERTY_KEYS,
@@ -95,6 +98,10 @@ class ImportTooLargeError(ImportErrorBase):
     """Raised when an archive exceeds upload, extraction, or free disk space limits."""
 
 
+class ImportInsufficientSpaceError(ImportErrorBase):
+    """Raised when the host filesystem lacks free disk space for upload or extraction."""
+
+
 class ImportSecurityError(ImportErrorBase):
     """Raised when an archive contains path traversal, symlinks, or unsafe entries."""
 
@@ -124,6 +131,32 @@ def _validate_member_depth(rel_posix: str) -> None:
         )
 
 
+def _format_storage_size(num_bytes: int) -> str:
+    if num_bytes >= 1024**3:
+        return f"{num_bytes / (1024**3):.2f} GiB"
+    return f"{num_bytes / (1024**2):.1f} MiB"
+
+
+def _ensure_import_free_space(
+    target_dir: Path,
+    required_bytes: int,
+    min_free_bytes: int,
+    *,
+    stage: str,
+) -> None:
+    try:
+        check_free_space(target_dir, required_bytes, min_free_bytes)
+    except InsufficientSpaceError as exc:
+        free_bytes = get_free_disk_bytes(target_dir)
+        needed_bytes = max(0, required_bytes) + max(0, min_free_bytes)
+        raise ImportInsufficientSpaceError(
+            f"Insufficient disk space to {stage} archive: "
+            f"{_format_storage_size(free_bytes)} free, "
+            f"at least {_format_storage_size(needed_bytes)} required "
+            "(temporary upload and extracted files coexist during import)."
+        ) from exc
+
+
 def _open_temp_upload_fd(tmp_path: Path) -> int:
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
     if hasattr(os, "O_NOFOLLOW"):
@@ -136,6 +169,7 @@ def _extract_zip_to_staging(
     payload_dir: Path,
     *,
     max_extract_bytes: int | None,
+    min_free_bytes: int = 0,
 ) -> tuple[int, int]:
     total_bytes = 0
     file_count = 0
@@ -145,42 +179,79 @@ def _extract_zip_to_staging(
         raise ImportValidationError("Uploaded .zip archive is corrupted or invalid.") from exc
 
     with zf_ctx as zf:
-        for info in zf.infolist():
-            mode = info.external_attr >> 16
-            if stat.S_ISLNK(mode):
-                raise ImportSecurityError(
-                    f"Symlinks are forbidden in import archives: {info.filename}"
-                )
+        entries = zf.infolist()
+        declared_uncompressed = sum(max(0, info.file_size) for info in entries if not info.is_dir())
+        effective_required = (
+            min(declared_uncompressed, max_extract_bytes)
+            if max_extract_bytes is not None
+            else declared_uncompressed
+        )
+        _ensure_import_free_space(
+            payload_dir,
+            effective_required,
+            min_free_bytes,
+            stage="extract",
+        )
 
-            try:
-                rel_posix = _validate_archive_member_path(info.filename)
-            except ArchiveIntegrityError as exc:
-                raise ImportSecurityError(str(exc)) from exc
-            if not rel_posix or _should_skip_os_junk(rel_posix):
-                continue
+        try:
+            for info in entries:
+                mode = info.external_attr >> 16
+                if stat.S_ISLNK(mode):
+                    raise ImportSecurityError(
+                        f"Symlinks are forbidden in import archives: {info.filename}"
+                    )
 
-            _validate_member_depth(rel_posix)
-            target = resolve_within_root(payload_dir, rel_posix, allow_symlinks=False)
+                try:
+                    rel_posix = _validate_archive_member_path(info.filename)
+                except ArchiveIntegrityError as exc:
+                    raise ImportSecurityError(str(exc)) from exc
+                if not rel_posix or _should_skip_os_junk(rel_posix):
+                    continue
 
-            if info.is_dir():
-                target.mkdir(parents=True, exist_ok=True)
-                continue
+                _validate_member_depth(rel_posix)
+                target = resolve_within_root(payload_dir, rel_posix, allow_symlinks=False)
 
-            file_count += 1
-            if file_count > MAX_IMPORT_FILES:
-                raise ImportTooLargeError(
-                    f"Archive exceeds maximum entry count ({MAX_IMPORT_FILES})."
-                )
+                if info.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                    continue
 
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with zf.open(info, mode="r") as src, open(target, "wb") as dst:
-                while chunk := src.read(_CHUNK_SIZE):
-                    total_bytes += len(chunk)
-                    if max_extract_bytes is not None and total_bytes > max_extract_bytes:
-                        raise ImportTooLargeError(
-                            "Archive exceeds the maximum allowed extracted size."
-                        )
-                    dst.write(chunk)
+                file_count += 1
+                if file_count > MAX_IMPORT_FILES:
+                    raise ImportTooLargeError(
+                        f"Archive exceeds maximum entry count ({MAX_IMPORT_FILES})."
+                    )
+
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(info, mode="r") as src, open(target, "wb") as dst:
+                    while chunk := src.read(_CHUNK_SIZE):
+                        total_bytes += len(chunk)
+                        if max_extract_bytes is not None and total_bytes > max_extract_bytes:
+                            raise ImportTooLargeError(
+                                "Archive exceeds the maximum allowed extracted size."
+                            )
+                        dst.write(chunk)
+        except (ImportErrorBase, PathSecurityError):
+            raise
+        except OSError as exc:
+            if exc.errno == errno.ENOSPC:
+                raise ImportInsufficientSpaceError(
+                    "Insufficient disk space on the host while extracting this archive. "
+                    "Free up disk space and try again."
+                ) from exc
+            raise ImportValidationError(
+                f"Failed to extract .zip archive: {exc.strerror or exc}"
+            ) from exc
+        except (zipfile.BadZipFile, zlib.error, EOFError) as exc:
+            raise ImportValidationError("Uploaded .zip archive is corrupted or invalid.") from exc
+        except NotImplementedError as exc:
+            raise ImportValidationError(
+                "Uploaded .zip archive uses an unsupported compression method. "
+                "Re-pack using standard Deflate (.zip), .tar.gz, or .tar.zst."
+            ) from exc
+        except RuntimeError as exc:
+            raise ImportValidationError(
+                "Uploaded .zip archive is encrypted or cannot be extracted."
+            ) from exc
     return file_count, total_bytes
 
 
@@ -239,17 +310,20 @@ def _extract_archive_to_staging(
     max_extract_bytes: int | None,
     min_free_bytes: int,
 ) -> tuple[int, int]:
-    try:
-        check_free_space(payload_dir, 0, min_free_bytes)
-    except InsufficientSpaceError as exc:
-        raise ImportTooLargeError(str(exc)) from exc
-
     if archive_kind == "zip":
         return _extract_zip_to_staging(
             archive_path,
             payload_dir,
             max_extract_bytes=max_extract_bytes,
+            min_free_bytes=min_free_bytes,
         )
+
+    _ensure_import_free_space(
+        payload_dir,
+        archive_path.stat().st_size,
+        min_free_bytes,
+        stage="extract",
+    )
 
     if archive_kind == "tar_gz":
         try:
@@ -260,6 +334,11 @@ def _extract_archive_to_staging(
                     max_extract_bytes=max_extract_bytes,
                 )
         except (tarfile.TarError, EOFError, OSError) as exc:
+            if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+                raise ImportInsufficientSpaceError(
+                    "Insufficient disk space on the host while extracting this archive. "
+                    "Free up disk space and try again."
+                ) from exc
             raise ImportValidationError(
                 "Uploaded .tar.gz archive is corrupted or invalid."
             ) from exc
@@ -275,6 +354,11 @@ def _extract_archive_to_staging(
                         max_extract_bytes=max_extract_bytes,
                     )
     except (tarfile.TarError, zstd.ZstdError, EOFError, OSError) as exc:
+        if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+            raise ImportInsufficientSpaceError(
+                "Insufficient disk space on the host while extracting this archive. "
+                "Free up disk space and try again."
+            ) from exc
         raise ImportValidationError("Uploaded .tar.zst archive is corrupted or invalid.") from exc
 
 
@@ -490,13 +574,21 @@ async def save_and_extract_import_upload(
     imports_root.mkdir(parents=True, exist_ok=True)
 
     raw_content_length = request.headers.get("content-length")
-    if raw_content_length is not None and max_upload_bytes is not None:
+    content_length: int | None = None
+    if raw_content_length is not None:
         try:
             content_length = int(raw_content_length)
-            if content_length > max_upload_bytes:
+            if max_upload_bytes is not None and content_length > max_upload_bytes:
                 raise ImportTooLargeError("Uploaded archive exceeds the maximum upload size.")
         except ValueError:
-            pass
+            content_length = None
+
+    _ensure_import_free_space(
+        imports_root,
+        content_length if content_length is not None and content_length > 0 else 0,
+        min_free_bytes,
+        stage="upload",
+    )
 
     import_id = f"imp_{secrets.token_hex(8)}"
     tmp_archive = resolve_within_root(
@@ -510,16 +602,26 @@ async def save_and_extract_import_upload(
     total_uploaded = 0
     fd = await asyncio.to_thread(_open_temp_upload_fd, tmp_archive)
     try:
-        with os.fdopen(fd, "wb") as handle:
-            async for chunk in request.stream():
-                if not chunk:
-                    continue
-                total_uploaded += len(chunk)
-                if max_upload_bytes is not None and total_uploaded > max_upload_bytes:
-                    raise ImportTooLargeError("Uploaded archive exceeds the maximum upload size.")
-                await asyncio.to_thread(handle.write, chunk)
-            await asyncio.to_thread(handle.flush)
-            await asyncio.to_thread(os.fsync, handle.fileno())
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                async for chunk in request.stream():
+                    if not chunk:
+                        continue
+                    total_uploaded += len(chunk)
+                    if max_upload_bytes is not None and total_uploaded > max_upload_bytes:
+                        raise ImportTooLargeError(
+                            "Uploaded archive exceeds the maximum upload size."
+                        )
+                    await asyncio.to_thread(handle.write, chunk)
+                await asyncio.to_thread(handle.flush)
+                await asyncio.to_thread(os.fsync, handle.fileno())
+        except OSError as exc:
+            if exc.errno == errno.ENOSPC:
+                raise ImportInsufficientSpaceError(
+                    "Insufficient disk space on the host while uploading this archive. "
+                    "Free up disk space and try again."
+                ) from exc
+            raise
 
         def _extract_and_analyze() -> ImportAnalysisResponse:
             file_count, extracted_bytes = _extract_archive_to_staging(
