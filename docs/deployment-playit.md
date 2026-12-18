@@ -19,7 +19,7 @@ In [`docs/examples/docker-compose.playit.yml`](examples/docker-compose.playit.ym
 Run the installer with `--playit`:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.2.0/scripts/install.sh && bash install.sh --playit
+curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.2.1/scripts/install.sh && bash install.sh --playit
 ```
 
 The script asks for your `PLAYIT_SECRET_KEY` without echoing it to the terminal, stores it in `.env` with `chmod 600`, starts VoxelPod and `playit-agent`, and prints your dashboard URL and setup token.
@@ -43,7 +43,7 @@ If you deploy via Portainer or Dockge, add `PLAYIT_SECRET_KEY` under **Environme
 ### 2. Download the Compose file and start the stack
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.2.0/docs/examples/docker-compose.playit.yml -o docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.2.1/docs/examples/docker-compose.playit.yml -o docker-compose.yml
 docker compose up -d
 docker compose logs voxelpod 2>&1 | grep "One-Time Setup Token"
 ```
@@ -59,6 +59,26 @@ docker compose logs voxelpod 2>&1 | grep "One-Time Setup Token"
    - **Local Address:** `127.0.0.1`
    - **Local Port:** the port shown in VoxelPod (for example `25565`)
 5. Join the server in Minecraft using the public `*.playit.gg` address shown in your `playit.gg` dashboard.
+
+---
+
+## Troubleshooting
+
+### Agent shows offline (`control session expired; reconnecting reason=SessionNotSetup`)
+
+Because `playit-agent` runs with `network_mode: host`, hosts that have an IPv6 interface enabled without a working global IPv6 route can get stuck in an IPv6 reconnect loop on UDP port `5525`.
+
+1. Open the agent settings in your `playit.gg` web dashboard.
+2. Switch the IP setting from **Allow IPv6** to **Only IPv4**.
+3. Restart the agent container:
+
+```bash
+docker compose restart playit-agent
+```
+
+### Running alongside another `playit-agent` container
+
+Do not share the same `PLAYIT_SECRET_KEY` across two running `playit-agent` containers — they will kick each other out of the control session (`SessionNotSetup`). Either create a dedicated agent in the `playit.gg` dashboard for VoxelPod, or remove the `playit-agent` service from `docker-compose.yml` and point a tunnel on your existing host-networked agent to `127.0.0.1:<server_port>`.
 
 ---
 

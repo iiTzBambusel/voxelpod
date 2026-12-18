@@ -14,7 +14,7 @@ A lightweight, security-focused web dashboard for deploying and managing Dockeri
 
 VoxelPod runs each Minecraft instance as an isolated sibling container (`itzg/minecraft-server`) behind an allowlisted Docker socket proxy (`wollomatic/socket-proxy`), combining a clean, straightforward web UI with native modpack deployment, RCON-synchronized backups, and strong security defaults.
 
-## Features (v0.2.0)
+## Features (v0.2.1)
 
 - **Container-per-Server Isolation:** Manages each Minecraft server in a dedicated non-root sibling container (`CapDrop: ALL`, `no-new-privileges:true`, dynamic memory headroom) behind a restricted `wollomatic/socket-proxy`.
 - **Server Lifecycle & Wizard:** Create, start, stop, restart, edit, and recreate **Vanilla**, **Paper**, **Fabric**, **NeoForge**, and **Forge** servers with searchable version selection (including offline fallback), automatic port allocation (no manual Compose port-range mapping required), explicit EULA confirmation, an optional 2-step Game Settings wizard, and optional Aikar's JVM flags.
@@ -34,7 +34,7 @@ VoxelPod runs each Minecraft instance as an isolated sibling container (`itzg/mi
 Run the installer, press Enter once to accept the detected defaults, and open the printed URL:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.2.0/scripts/install.sh && bash install.sh
+curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.2.1/scripts/install.sh && bash install.sh
 ```
 
 ### Option 2: Docker Compose
@@ -43,7 +43,7 @@ Create the host folders (`./data` and `./secrets`), download `docker-compose.yml
 
 ```bash
 mkdir -p voxelpod/data voxelpod/secrets && chmod 700 voxelpod/secrets && cd voxelpod
-curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.2.0/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.2.1/docker-compose.yml
 docker compose up -d
 docker compose logs voxelpod 2>&1 | grep "One-Time Setup Token"
 ```
