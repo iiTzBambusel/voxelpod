@@ -98,6 +98,9 @@ class Settings(BaseSettings):
     import_max_extract_mb: int = Field(default=32768, ge=0, le=1048576)
     import_staging_ttl_minutes: int = Field(default=120, ge=5, le=1440)
 
+    # Update notifications
+    update_check_enabled: bool = True
+
     @field_validator("host_data_dir", mode="before")
     @classmethod
     def _validate_host_data_dir(cls, value: object) -> str | None:

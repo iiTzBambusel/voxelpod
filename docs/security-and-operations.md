@@ -73,6 +73,7 @@ All application settings (except `DOCKER_PROXY_URL`) use the `VOXELPOD_` prefix.
 | `VOXELPOD_IMPORT_MAX_UPLOAD_MB` | `16384` | Max archive upload size in MiB for server/world imports (`0` = unlimited). |
 | `VOXELPOD_IMPORT_MAX_EXTRACT_MB` | `32768` | Max uncompressed extraction size in MiB for server/world imports (`0` = unlimited). |
 | `VOXELPOD_IMPORT_STAGING_TTL_MINUTES` | `120` | TTL in minutes before abandoned import staging folders under `imports/` are cleaned up. |
+| `VOXELPOD_UPDATE_CHECK_ENABLED` | `true` | Checks GitHub Releases every 10 minutes (using ETag caching) for newer VoxelPod versions; set `false` for offline/air-gapped hosts. |
 
 ---
 

@@ -183,8 +183,13 @@ class _StreamingQueueWriter:
 
 
 def is_hidden_internal_name(name: str) -> bool:
-    """Return True for VoxelPod internal secret or temporary files."""
-    return name.startswith(".voxelpod-") or name.startswith(".server.properties.tmp.")
+    """Return True for VoxelPod or container internal secret or temporary files."""
+    lowered = name.lower()
+    return (
+        lowered.startswith(".voxelpod-")
+        or lowered.startswith(".server.properties.tmp.")
+        or lowered.startswith(".rcon-cli.")
+    )
 
 
 def is_protected_server_properties(rel_posix: str) -> bool:

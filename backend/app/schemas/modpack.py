@@ -115,7 +115,7 @@ class ModpackDeployRequest(BaseModel):
     host_port: int | None = Field(default=None, ge=1024, le=65535)
     image: str = Field(default="itzg/minecraft-server:latest", min_length=1, max_length=128)
     accept_eula: Literal[True]
-    auto_start: bool = True
+    auto_start: bool = False
     game_settings: InitialGameSettings | None = None
 
     @field_validator("project_id", "modpack_name", "server_name")

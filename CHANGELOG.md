@@ -7,10 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.2.1] - 2026-12-18
 
+### Added
+
+- **Update Notification & Commands Modal:** Added backend-cached GitHub Releases check (`GET /api/system/updates`, 10-minute `ETag`-cached polling with `VOXELPOD_UPDATE_CHECK_ENABLED` opt-out), a header `Update Available! Version: ...` indicator when a newer version is available, and an update modal that automatically detects Docker vs. Native Linux and shows copyable upgrade commands plus release notes.
+
+### Changed
+
+- **Streamlined Header & User Menu:** Replaced standalone header sign-out buttons and the header theme switcher with a click-triggered avatar dropdown menu (`Settings`, `Sign out`, `Sign out all devices`), and moved the Docker Proxy / SQLite system status from the header into **Settings → System Status & Updates** alongside a compact footer indicator.
+
 ### Fixed
 
 - **`playit.gg` Agent Startup (`playitd >= 2.1.0`):** Added `cap_add: [CHOWN]` alongside `cap_drop: [ALL]` in `docs/examples/docker-compose.playit.yml` so `playitd` can assign `/run/playit/playitd.sock` to the `playit` group instead of failing with `Operation not permitted`.
 - **Server Archive Import Error Handling:** Added pre-upload and pre-extraction free-disk-space checks and `ENOSPC` handling (`HTTP 507 Insufficient Storage` instead of `HTTP 500`), as well as clean `HTTP 400` errors for unsupported ZIP compression methods or encrypted/corrupted archives.
+- **Modpack Creation Auto-Start Default:** Fixed `ModpackCreateFlow` and `ModpackDeployRequest` resetting `Start server immediately after creation` to `true` when selecting a modpack so all server creation and import flows consistently default to `false`.
+- **Crashed Server File Access & Mojang Timeouts:** Allowed File Explorer write operations when a server is in the `crashed` state (so broken mods or configs can be fixed without deleting the server) and increased Mojang skin lookup timeouts (`10s` read / `6s` connect) for transient CDN/IPv6-fallback delays.
+
+### Security
+
+- **Container RCON Secret Protection:** Hidden and blocked `.rcon-cli.*` files (`.rcon-cli.env`, `.rcon-cli.yaml` created by `itzg/minecraft-server`) from the File Explorer, ZIP downloads, `.tar.zst` backups, and archive imports.
 
 ### Documentation
 

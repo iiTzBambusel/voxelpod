@@ -195,7 +195,8 @@ export function FilesPanel({
 
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
-  const canWrite = runtimeState === "stopped" && activeOperation === "none";
+  const canWrite =
+    (runtimeState === "stopped" || runtimeState === "crashed") && activeOperation === "none";
 
   const loadDirectory = useCallback(
     async (targetPath: string, silent = false) => {

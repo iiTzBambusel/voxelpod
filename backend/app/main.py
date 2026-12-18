@@ -25,6 +25,7 @@ from app.api.schedules import router as schedules_router
 from app.api.servers import router as servers_router
 from app.api.settings import router as settings_router
 from app.api.setup import router as setup_router
+from app.api.updates import router as updates_router
 from app.config import Settings
 from app.db.session import create_db_engine, create_session_factory, run_migrations
 from app.providers.base import ProviderError, ServerProvider
@@ -43,6 +44,7 @@ from app.services.resources import HostResourceMonitor
 from app.services.schedules import ScheduleManager
 from app.services.server_manager import RconSender, ServerManager
 from app.services.setup import SetupManager
+from app.services.updates import UpdateCheckService
 from app.services.versions import VersionCatalogService
 
 
@@ -55,6 +57,7 @@ def create_app(
     modpack_hub: ModpackHubService | None = None,
     host_resources: HostResourceMonitor | None = None,
     mojang_service: MojangProfileService | None = None,
+    update_service: UpdateCheckService | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application instance."""
     resolved_settings = settings or Settings()
@@ -111,6 +114,11 @@ def create_app(
         active_modpack_hub = modpack_hub or ModpackHubService()
         owns_mojang = mojang_service is None
         active_mojang = mojang_service or MojangProfileService()
+        owns_update_service = update_service is None
+        active_update_service = update_service or UpdateCheckService(
+            current_version=__version__,
+            enabled=resolved_settings.update_check_enabled,
+        )
         active_host_resources = host_resources or HostResourceMonitor()
 
         server_manager = ServerManager(
@@ -160,6 +168,7 @@ def create_app(
         application.state.version_catalog = active_catalog
         application.state.modpack_hub = active_modpack_hub
         application.state.mojang_service = active_mojang
+        application.state.update_service = active_update_service
         application.state.player_manager = player_manager
         application.state.host_resources = active_host_resources
         application.state.file_zip_semaphore = asyncio.Semaphore(
@@ -198,6 +207,8 @@ def create_app(
             await schedule_manager.shutdown()
             await backup_manager.shutdown()
             await server_manager.shutdown()
+            if owns_update_service:
+                await active_update_service.aclose()
             if owns_mojang:
                 await active_mojang.aclose()
             if owns_modpack_hub:
@@ -227,6 +238,7 @@ def create_app(
             request.url.path.startswith("/api/auth/")
             or request.url.path.startswith("/api/setup")
             or request.url.path.startswith("/api/settings/")
+            or request.url.path.startswith("/api/system/")
             or request.url.path.startswith("/api/audit")
             or request.url.path.startswith("/api/servers/import")
             or (
@@ -254,6 +266,7 @@ def create_app(
     app.include_router(schedules_router)
     app.include_router(modpacks_router)
     app.include_router(settings_router)
+    app.include_router(updates_router)
     app.include_router(audit_router)
 
     static_dir = resolved_settings.static_dir

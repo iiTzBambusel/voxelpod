@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { fetchMe, fetchSetupStatus, logout, logoutAll } from "./api/auth";
 import { fetchHealth } from "./api/health";
+import { fetchUpdateStatus } from "./api/updates";
 import { BrandLogo } from "./components/BrandLogo";
 import { ThemeSwitcher } from "./components/ThemeSwitcher";
+import { UpdateModal } from "./components/UpdateModal";
+import { UserMenu } from "./components/UserMenu";
 import { AuditLogPage } from "./pages/AuditLogPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -11,6 +14,7 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { SetupPage } from "./pages/SetupPage";
 import type { AuthResponse, User } from "./types/auth";
 import type { HealthResponse } from "./types/health";
+import type { UpdateCheckResponse } from "./types/updates";
 
 type ViewState = "loading" | "setup" | "login" | "authenticated";
 type AppRoute =
@@ -35,27 +39,15 @@ function parseRoute(pathname: string, search = ""): AppRoute {
   return { page: "dashboard" };
 }
 
-function StatusBadge({ ok, label }: { ok: boolean; label: string }) {
-  return (
-    <span
-      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
-        ok
-          ? "bg-emerald-500/12 text-emerald-700 ring-1 ring-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30"
-          : "bg-amber-500/12 text-amber-800 ring-1 ring-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30"
-      }`}
-    >
-      {label}
-    </span>
-  );
-}
-
 export default function App() {
   const [view, setView] = useState<ViewState>("loading");
   const [user, setUser] = useState<User | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [healthOpen, setHealthOpen] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState<UpdateCheckResponse | null>(null);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [route, setRoute] = useState(() =>
     parseRoute(window.location.pathname, window.location.search),
@@ -87,6 +79,18 @@ export default function App() {
     }
   }, []);
 
+  const loadUpdates = useCallback(async (refresh = false) => {
+    setCheckingUpdates(true);
+    try {
+      const data = await fetchUpdateStatus(refresh);
+      setUpdateStatus(data);
+    } catch {
+      // Keep previous update status silently when offline
+    } finally {
+      setCheckingUpdates(false);
+    }
+  }, []);
+
   const bootstrapAuth = useCallback(async () => {
     setBootError(null);
     try {
@@ -115,10 +119,16 @@ export default function App() {
   }, [bootstrapAuth]);
 
   useEffect(() => {
-    if (view === "authenticated") {
-      void loadHealth();
+    if (view !== "authenticated") {
+      return;
     }
-  }, [view, loadHealth]);
+    void loadHealth();
+    void loadUpdates(false);
+    const intervalId = window.setInterval(() => {
+      void loadUpdates(false);
+    }, 10 * 60 * 1000);
+    return () => window.clearInterval(intervalId);
+  }, [view, loadHealth, loadUpdates]);
 
   function handleAuthenticated(auth: AuthResponse) {
     setUser(auth.user);
@@ -137,6 +147,8 @@ export default function App() {
     } finally {
       setUser(null);
       setHealth(null);
+      setUpdateStatus(null);
+      setUpdateModalOpen(false);
       setSigningOut(false);
       setView("login");
     }
@@ -187,10 +199,10 @@ export default function App() {
     );
   }
 
-  const systemOk = Boolean(health?.status === "ok" && health?.docker_proxy_ok && health?.database.ok);
+  const hasUpdate = Boolean(updateStatus?.update_available && updateStatus.latest_version);
 
   return (
-    <div className="min-h-screen bg-vp-bg text-vp-text">
+    <div className="flex min-h-screen flex-col bg-vp-bg text-vp-text">
       <header className="border-b border-vp-border bg-vp-surface/90 backdrop-blur-sm">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex flex-wrap items-center gap-3 sm:gap-4">
@@ -236,64 +248,35 @@ export default function App() {
                 Settings
               </button>
             </nav>
-            {health && (
+          </div>
+
+          <div className="flex items-center gap-3">
+            {hasUpdate && updateStatus?.latest_version && (
               <button
                 type="button"
-                onClick={() => setHealthOpen((prev) => !prev)}
-                className="inline-flex items-center gap-2 rounded-full border border-vp-border-strong bg-vp-surface-muted px-2.5 py-1 text-xs text-vp-text-secondary hover:border-vp-accent/50"
+                onClick={() => setUpdateModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs transition hover:bg-rose-500/10"
               >
-                <StatusBadge
-                  ok={systemOk}
-                  label={
-                    health.docker_proxy_ok
-                      ? "Docker Proxy OK"
-                      : "Docker Proxy Unreachable"
-                  }
-                />
-                <span className="text-vp-muted">v{health.version}</span>
+                <span className="font-semibold text-rose-600 dark:text-rose-400">
+                  Update Available!
+                </span>
+                <span className="font-mono text-vp-text-secondary">
+                  Version: {updateStatus.latest_version}
+                </span>
               </button>
             )}
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <ThemeSwitcher compact />
-            <span className="text-xs text-vp-muted">
-              Signed in as <strong className="text-vp-text">{user?.username}</strong>
-            </span>
-            <button
-              type="button"
-              onClick={() => void handleLogout(false)}
-              disabled={signingOut}
-              className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-50"
-            >
-              Sign out
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleLogout(true)}
-              disabled={signingOut}
-              className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-500/20 disabled:opacity-50 dark:text-rose-200"
-            >
-              Sign out all devices
-            </button>
+            <UserMenu
+              username={user?.username ?? "Admin"}
+              signingOut={signingOut}
+              onOpenSettings={() => navigate("/settings")}
+              onLogout={(allDevices) => void handleLogout(allDevices)}
+            />
           </div>
         </div>
-
-        {healthOpen && health && (
-          <div className="border-t border-vp-border bg-vp-surface-muted/70 px-4 py-2.5 sm:px-6">
-            <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 text-xs text-vp-text-secondary">
-              <span>Backend: {health.status}</span>
-              <span>Docker Proxy: {health.docker_proxy_ok ? "connected" : "unreachable"}</span>
-              <span>
-                SQLite: {health.database.ok ? "ready" : "error"} (journal=
-                {health.database.journal_mode}, fk={String(health.database.foreign_keys)})
-              </span>
-            </div>
-          </div>
-        )}
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
         {route.page === "dashboard" ? (
           <DashboardPage
             onOpenServer={(id) => navigate(`/servers/${id}`)}
@@ -306,7 +289,14 @@ export default function App() {
             onOpenSettings={() => navigate("/settings")}
           />
         ) : route.page === "settings" ? (
-          <SettingsPage />
+          <SettingsPage
+            health={health}
+            updateStatus={updateStatus}
+            checkingUpdates={checkingUpdates}
+            onRefreshHealth={() => void loadHealth()}
+            onCheckUpdates={() => void loadUpdates(true)}
+            onOpenUpdateModal={() => setUpdateModalOpen(true)}
+          />
         ) : (
           <ServerDetailPage
             serverId={route.serverId}
@@ -315,6 +305,49 @@ export default function App() {
           />
         )}
       </main>
+
+      <footer className="mt-auto border-t border-vp-border/70 bg-vp-surface/50 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 text-xs text-vp-muted">
+          <div className="flex flex-wrap items-center gap-3">
+            <span>VoxelPod {health ? `v${health.version}` : ""}</span>
+            {hasUpdate && updateStatus?.latest_version && (
+              <button
+                type="button"
+                onClick={() => setUpdateModalOpen(true)}
+                className="font-medium text-vp-accent underline hover:text-vp-accent-hover"
+              >
+                Update available (v{updateStatus.latest_version})
+              </button>
+            )}
+          </div>
+
+          {health && (
+            <button
+              type="button"
+              onClick={() => navigate("/settings")}
+              className="inline-flex items-center gap-2 rounded-full px-2 py-0.5 text-xs text-vp-text-secondary transition hover:bg-vp-elevated"
+            >
+              <span
+                aria-hidden="true"
+                className={`h-2 w-2 rounded-full ${
+                  health.docker_proxy_ok ? "bg-emerald-500" : "bg-amber-500"
+                }`}
+              />
+              <span>
+                {health.docker_proxy_ok ? "Docker Proxy OK" : "Docker Proxy Unreachable"}
+              </span>
+            </button>
+          )}
+        </div>
+      </footer>
+
+      {updateStatus && (
+        <UpdateModal
+          open={updateModalOpen}
+          updateStatus={updateStatus}
+          onClose={() => setUpdateModalOpen(false)}
+        />
+      )}
     </div>
   );
 }
