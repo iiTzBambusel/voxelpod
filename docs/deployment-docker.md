@@ -18,7 +18,7 @@ If you want to publish your Minecraft servers through `playit.gg` without openin
 Run the installer and press Enter once to confirm the detected defaults:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.1.0/scripts/install.sh && bash install.sh
+curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.2.0/scripts/install.sh && bash install.sh
 ```
 
 The installer creates `./voxelpod/data` and `./voxelpod/secrets`, detects your user and Docker group IDs, starts VoxelPod, and prints your setup token. Pass `--yes` to skip the prompt or `--custom` to change the directory, port, or data path.
@@ -31,12 +31,12 @@ Create `./data` and `./secrets`, download [`docker-compose.yml`](../docker-compo
 
 ```bash
 mkdir -p voxelpod/data voxelpod/secrets && chmod 700 voxelpod/secrets && cd voxelpod
-curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.1.0/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.2.0/docker-compose.yml
 docker compose up -d
 docker compose logs voxelpod 2>&1 | grep "One-Time Setup Token"
 ```
 
-On first startup, VoxelPod creates `data/app/`, `data/servers/`, and `data/backups/`, generates a 256-bit master encryption key at `secrets/master.key`, and prints a **One-Time Setup Token** in the logs.
+On first startup, VoxelPod creates `data/app/`, `data/servers/`, `data/backups/`, and `data/imports/`, generates a 256-bit master encryption key at `secrets/master.key`, and prints a **One-Time Setup Token** in the logs.
 
 Open `http://<server-ip>:8000` in your browser to create your admin account. When you create a Minecraft server in the dashboard, VoxelPod automatically assigns a free port starting at `25565`.
 

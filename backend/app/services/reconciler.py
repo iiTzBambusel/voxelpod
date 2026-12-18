@@ -38,6 +38,7 @@ from app.services.secrets import (
     delete_encrypted_secret,
     get_encrypted_secret,
 )
+from app.services.server_import import cleanup_expired_imports
 from app.services.versions import extract_mc_version_from_log
 
 logger = logging.getLogger("voxelpod.reconciler")
@@ -362,6 +363,12 @@ async def reconcile_servers(
     if on_state_change is not None:
         for server_id, payload in updates:
             await on_state_change(server_id, payload)
+
+    await asyncio.to_thread(
+        cleanup_expired_imports,
+        settings.data_dir,
+        settings.import_staging_ttl_minutes,
+    )
 
     return {
         "reconciled": reconciled_count,

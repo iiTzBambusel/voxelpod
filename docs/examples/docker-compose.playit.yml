@@ -33,7 +33,7 @@ services:
       - voxelpod-docker
 
   voxelpod:
-    image: ghcr.io/iitzbambusel/voxelpod:${VOXELPOD_VERSION:-0.1.0}
+    image: ghcr.io/iitzbambusel/voxelpod:${VOXELPOD_VERSION:-0.2.0}
     restart: unless-stopped
     user: "${VOXELPOD_UID:-1000}:${VOXELPOD_GID:-1000}"
     cap_drop:

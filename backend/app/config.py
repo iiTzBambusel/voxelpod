@@ -93,6 +93,11 @@ class Settings(BaseSettings):
     file_max_zip_download_mb: int = Field(default=0, ge=0, le=1048576)
     file_zip_max_concurrency: int = Field(default=2, ge=1, le=8)
 
+    # Stage 5b: Server & world archive import
+    import_max_upload_mb: int = Field(default=16384, ge=0, le=1048576)
+    import_max_extract_mb: int = Field(default=32768, ge=0, le=1048576)
+    import_staging_ttl_minutes: int = Field(default=120, ge=5, le=1440)
+
     @field_validator("host_data_dir", mode="before")
     @classmethod
     def _validate_host_data_dir(cls, value: object) -> str | None:
@@ -225,3 +230,17 @@ class Settings(BaseSettings):
         if self.file_max_zip_download_mb <= 0:
             return None
         return self.file_max_zip_download_mb * 1024 * 1024
+
+    @property
+    def import_max_upload_bytes(self) -> int | None:
+        """Maximum import archive upload size in bytes, or None if unlimited."""
+        if self.import_max_upload_mb <= 0:
+            return None
+        return self.import_max_upload_mb * 1024 * 1024
+
+    @property
+    def import_max_extract_bytes(self) -> int | None:
+        """Maximum extracted import size in bytes, or None if unlimited."""
+        if self.import_max_extract_mb <= 0:
+            return None
+        return self.import_max_extract_mb * 1024 * 1024

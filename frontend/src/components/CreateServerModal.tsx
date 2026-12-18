@@ -43,7 +43,7 @@ export function CreateServerModal({
   const [portMode, setPortMode] = useState<"auto" | "manual">("auto");
   const [manualPort, setManualPort] = useState("25565");
   const [image, setImage] = useState("itzg/minecraft-server:latest");
-  const [autoStart, setAutoStart] = useState(true);
+  const [autoStart, setAutoStart] = useState(false);
   const [acceptEula, setAcceptEula] = useState(false);
   const [gameSettings, setGameSettings] = useState<InitialGameSettings>({
     ...DEFAULT_GAME_SETTINGS,
@@ -68,7 +68,7 @@ export function CreateServerModal({
       setPortMode("auto");
       setManualPort(String(meta?.next_available_port ?? 25565));
       setImage(meta?.default_image ?? "itzg/minecraft-server:latest");
-      setAutoStart(true);
+      setAutoStart(false);
       setAcceptEula(false);
       setGameSettings({ ...DEFAULT_GAME_SETTINGS });
       setError(null);

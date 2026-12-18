@@ -59,7 +59,7 @@ server {
     ssl_certificate     /etc/letsencrypt/live/panel.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/panel.example.com/privkey.pem;
 
-    # Match VOXELPOD_FILE_MAX_UPLOAD_MB (default 1024 MB per uploaded file)
+    # Match VOXELPOD_FILE_MAX_UPLOAD_MB (1024m) or raise (e.g. 16g or 0) for large world imports
     client_max_body_size 1024m;
 
     location / {

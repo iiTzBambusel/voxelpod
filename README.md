@@ -14,10 +14,12 @@ A lightweight, security-focused web dashboard for deploying and managing Dockeri
 
 VoxelPod runs each Minecraft instance as an isolated sibling container (`itzg/minecraft-server`) behind an allowlisted Docker socket proxy (`wollomatic/socket-proxy`), combining a clean, straightforward web UI with native modpack deployment, RCON-synchronized backups, and strong security defaults.
 
-## Features (v0.1.0)
+## Features (v0.2.0)
 
 - **Container-per-Server Isolation:** Manages each Minecraft server in a dedicated non-root sibling container (`CapDrop: ALL`, `no-new-privileges:true`, dynamic memory headroom) behind a restricted `wollomatic/socket-proxy`.
 - **Server Lifecycle & Wizard:** Create, start, stop, restart, edit, and recreate **Vanilla**, **Paper**, **Fabric**, **NeoForge**, and **Forge** servers with searchable version selection (including offline fallback), automatic port allocation (no manual Compose port-range mapping required), explicit EULA confirmation, an optional 2-step Game Settings wizard, and optional Aikar's JVM flags.
+- **Server & World Archive Import:** Upload existing `.zip`, `.tar.gz`, `.tgz`, or `.tar.zst` worlds or full server archives to create new Base or Modpack servers with automatic lossless Paper/Spigot ↔ Vanilla/Fabric/Forge dimension conversion and hardened `server.properties` import.
+- **Per-Server File Explorer:** Browse server directories, drag-and-drop multi-file and folder uploads (with folder-hover merge and conflict resolution), multi-select bulk ZIP64 downloads and deletes, edit mod/plugin configs in a full-width inline editor, and enforce strict read-only protection while a server is running.
 - **Real-Time Console & RCON:** WebSocket log streaming with ANSI and Minecraft `§` color rendering plus authenticated internal RCON command execution.
 - **Integrated Modpack Hub:** Search, inspect, and deploy modpacks directly from **Modrinth**, **CurseForge** (with AES-256-GCM encrypted API key storage), and **Feed The Beast (FTB)** without manual archive handling.
 - **Automated Backups & One-Click Reroll:** Non-blocking `.tar.zst` world snapshots (`live` via `save-off` / `save-all` / `save-on` or `cold` with RCON countdown), configurable exclusion trees, per-profile retention, `APScheduler` task schedules, and atomic staging rollbacks with pre-rollback safety backups.
@@ -32,7 +34,7 @@ VoxelPod runs each Minecraft instance as an isolated sibling container (`itzg/mi
 Run the installer, press Enter once to accept the detected defaults, and open the printed URL:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.1.0/scripts/install.sh && bash install.sh
+curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.2.0/scripts/install.sh && bash install.sh
 ```
 
 ### Option 2: Docker Compose
@@ -41,7 +43,7 @@ Create the host folders (`./data` and `./secrets`), download `docker-compose.yml
 
 ```bash
 mkdir -p voxelpod/data voxelpod/secrets && chmod 700 voxelpod/secrets && cd voxelpod
-curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.1.0/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.2.0/docker-compose.yml
 docker compose up -d
 docker compose logs voxelpod 2>&1 | grep "One-Time Setup Token"
 ```

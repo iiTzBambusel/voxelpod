@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 import httpx
 
+from app import __version__
 from app.schemas.server import ServerType, VersionCatalogResponse
 
 logger = logging.getLogger("voxelpod.versions")
@@ -201,7 +202,7 @@ class VersionCatalogService:
         ] = {}
         self._client = httpx.AsyncClient(
             timeout=httpx.Timeout(5.0, connect=3.0),
-            headers={"User-Agent": "VoxelPod/0.1.0"},
+            headers={"User-Agent": f"VoxelPod/{__version__}"},
             follow_redirects=True,
             transport=transport,
         )

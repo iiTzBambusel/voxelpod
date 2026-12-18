@@ -18,6 +18,7 @@ from app.api.auth import router as auth_router
 from app.api.backups import router as backups_router
 from app.api.files import router as files_router
 from app.api.health import router as health_router
+from app.api.imports import router as imports_router
 from app.api.modpacks import router as modpacks_router
 from app.api.players import router as players_router
 from app.api.schedules import router as schedules_router
@@ -227,6 +228,7 @@ def create_app(
             or request.url.path.startswith("/api/setup")
             or request.url.path.startswith("/api/settings/")
             or request.url.path.startswith("/api/audit")
+            or request.url.path.startswith("/api/servers/import")
             or (
                 request.url.path.startswith("/api/servers/")
                 and (
@@ -244,6 +246,7 @@ def create_app(
     app.include_router(health_router)
     app.include_router(setup_router)
     app.include_router(auth_router)
+    app.include_router(imports_router)
     app.include_router(servers_router)
     app.include_router(players_router)
     app.include_router(files_router)
