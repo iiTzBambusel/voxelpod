@@ -9,9 +9,27 @@ import {
 } from "../api/settings";
 import { ThemeSwitcher } from "../components/ThemeSwitcher";
 import type { AuditSettingsOut } from "../types/audit";
+import type { HealthResponse } from "../types/health";
 import type { CurseForgeSettingsStatus } from "../types/modpack";
+import type { UpdateCheckResponse } from "../types/updates";
 
-export function SettingsPage() {
+interface SettingsPageProps {
+  health?: HealthResponse | null;
+  updateStatus?: UpdateCheckResponse | null;
+  checkingUpdates?: boolean;
+  onRefreshHealth?: () => void;
+  onCheckUpdates?: () => void;
+  onOpenUpdateModal?: () => void;
+}
+
+export function SettingsPage({
+  health = null,
+  updateStatus = null,
+  checkingUpdates = false,
+  onRefreshHealth,
+  onCheckUpdates,
+  onOpenUpdateModal,
+}: SettingsPageProps) {
   const [status, setStatus] = useState<CurseForgeSettingsStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [apiKey, setApiKey] = useState("");
@@ -340,6 +358,119 @@ export function SettingsPage() {
             )}
           </div>
         </form>
+      </section>
+
+      <section className="rounded-2xl border border-vp-border bg-vp-surface p-4 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-vp-border pb-4">
+          <div>
+            <h2 className="text-base font-semibold text-vp-text">System Status &amp; Updates</h2>
+            <p className="mt-1 text-sm text-vp-muted">
+              Monitor backend, Docker socket proxy, SQLite health, and check for new VoxelPod
+              releases.
+            </p>
+          </div>
+          {health && (
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                health.status === "ok" && health.docker_proxy_ok && health.database.ok
+                  ? "bg-emerald-500/12 text-emerald-700 ring-1 ring-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30"
+                  : "bg-amber-500/12 text-amber-800 ring-1 ring-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30"
+              }`}
+            >
+              {health.docker_proxy_ok ? "Docker Proxy OK" : "Docker Proxy Unreachable"}
+            </span>
+          )}
+        </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <div className="rounded-xl border border-vp-border bg-vp-surface-muted/70 p-3">
+            <p className="text-xs font-medium text-vp-muted">Docker Proxy</p>
+            <p className="mt-1 text-sm font-semibold text-vp-text">
+              {health
+                ? health.docker_proxy_ok
+                  ? "Connected"
+                  : "Unreachable"
+                : "Checking..."}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-vp-border bg-vp-surface-muted/70 p-3">
+            <p className="text-xs font-medium text-vp-muted">Backend</p>
+            <p className="mt-1 text-sm font-semibold text-vp-text">
+              {health ? `${health.status} (v${health.version})` : "Checking..."}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-vp-border bg-vp-surface-muted/70 p-3">
+            <p className="text-xs font-medium text-vp-muted">Database (SQLite)</p>
+            <p className="mt-1 text-sm font-semibold text-vp-text">
+              {health
+                ? `${health.database.ok ? "Ready" : "Error"} (${health.database.journal_mode}, fk=${String(health.database.foreign_keys)})`
+                : "Checking..."}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-vp-border pt-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-medium text-vp-text">
+                VoxelPod {health ? `v${health.version}` : ""}
+              </span>
+              {updateStatus && !updateStatus.enabled && (
+                <span className="rounded-full bg-vp-surface-muted px-2.5 py-0.5 text-xs text-vp-muted ring-1 ring-vp-border-strong">
+                  Update checks disabled
+                </span>
+              )}
+              {updateStatus?.enabled && updateStatus.update_available && updateStatus.latest_version && (
+                <button
+                  type="button"
+                  onClick={onOpenUpdateModal}
+                  className="rounded-full bg-vp-accent-soft px-2.5 py-0.5 text-xs font-semibold text-vp-accent ring-1 ring-vp-accent/35 hover:bg-vp-accent/20"
+                >
+                  Update available: v{updateStatus.latest_version} →
+                </button>
+              )}
+              {updateStatus?.enabled && !updateStatus.update_available && !updateStatus.check_failed && (
+                <span className="rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30">
+                  Up to date
+                </span>
+              )}
+              {updateStatus?.enabled && updateStatus.check_failed && (
+                <span className="rounded-full bg-amber-500/12 px-2.5 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30">
+                  Unable to reach GitHub Releases
+                </span>
+              )}
+            </div>
+            {updateStatus?.checked_at && (
+              <p className="text-xs text-vp-muted">
+                Last checked: {new Date(updateStatus.checked_at).toLocaleString()}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {onRefreshHealth && (
+              <button
+                type="button"
+                onClick={onRefreshHealth}
+                className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
+              >
+                Refresh Status
+              </button>
+            )}
+            {onCheckUpdates && (
+              <button
+                type="button"
+                onClick={onCheckUpdates}
+                disabled={checkingUpdates || updateStatus?.enabled === false}
+                className="rounded-lg bg-vp-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
+              >
+                {checkingUpdates ? "Checking..." : "Check for Updates"}
+              </button>
+            )}
+          </div>
+        </div>
       </section>
     </div>
   );
