@@ -24,6 +24,8 @@ HARD_EXCLUDED_FILENAMES: frozenset[str] = frozenset(
     {
         ".voxelpod-rcon-secret",
         ".voxelpod-cf-api-key",
+        ".rcon-cli.env",
+        ".rcon-cli.yaml",
         "session.lock",
     }
 )
@@ -113,7 +115,8 @@ def validate_exclude_paths(patterns: list[str]) -> list[str]:
 
 
 def _is_hard_excluded(filename: str) -> bool:
-    if filename in HARD_EXCLUDED_FILENAMES:
+    lowered = filename.lower()
+    if filename in HARD_EXCLUDED_FILENAMES or lowered.startswith(".rcon-cli."):
         return True
     return filename.startswith(".voxelpod-") and ".tmp." in filename
 

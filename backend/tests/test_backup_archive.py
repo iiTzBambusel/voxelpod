@@ -47,6 +47,8 @@ def test_archive_roundtrip_excludes_secrets_and_sanitizes_server_properties(
     (server_dir / ".voxelpod-rcon-secret").write_text("top-secret-rcon", encoding="utf-8")
     (server_dir / ".voxelpod-cf-api-key").write_text("top-secret-cf", encoding="utf-8")
     (server_dir / ".voxelpod-rcon-secret.tmp.999").write_text("tmp-secret", encoding="utf-8")
+    (server_dir / ".rcon-cli.env").write_text("RCON_PASSWORD=top-secret-rcon\n", encoding="utf-8")
+    (server_dir / ".rcon-cli.yaml").write_text("password: top-secret-rcon\n", encoding="utf-8")
     (server_dir / "server.properties").write_text(
         "# Minecraft server properties\n"
         "motd=VoxelPod\n"
@@ -84,6 +86,8 @@ def test_archive_roundtrip_excludes_secrets_and_sanitizes_server_properties(
     assert not (staging / ".voxelpod-rcon-secret").exists()
     assert not (staging / ".voxelpod-cf-api-key").exists()
     assert not (staging / ".voxelpod-rcon-secret.tmp.999").exists()
+    assert not (staging / ".rcon-cli.env").exists()
+    assert not (staging / ".rcon-cli.yaml").exists()
 
     extracted_props = (staging / "server.properties").read_text(encoding="utf-8")
     assert "top-secret-rcon" not in extracted_props

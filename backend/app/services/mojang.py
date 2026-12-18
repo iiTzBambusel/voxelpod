@@ -107,7 +107,7 @@ class MojangProfileService:
         self._skin_cache: _BoundedTTLCache[bytes | None] = _BoundedTTLCache(MAX_SKIN_CACHE_ENTRIES)
         self._client = httpx.AsyncClient(
             follow_redirects=False,
-            timeout=httpx.Timeout(5.0, connect=3.0),
+            timeout=httpx.Timeout(10.0, connect=6.0),
             headers={"User-Agent": _SAFE_USER_AGENT},
             transport=transport,
         )

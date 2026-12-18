@@ -213,7 +213,7 @@ export function ModpackCreateFlow({
     setManualPort(String(meta?.next_available_port ?? 25565));
     setImage("itzg/minecraft-server:latest");
     setAcceptEula(false);
-    setAutoStart(true);
+    setAutoStart(false);
     setGameSettings({ ...DEFAULT_GAME_SETTINGS });
     setSubmitError(null);
     setFieldErrors({});

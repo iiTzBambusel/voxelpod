@@ -10,14 +10,23 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 
 from app.config import Settings
 from app.main import create_app
+from app.models.server import Server
 from app.providers.fake import FakeServerProvider
 
 ORIGIN = {"Origin": "http://localhost:8000"}
 BASE_URL = "http://localhost:8000"
+
+
+async def _set_runtime_state(app: FastAPI, server_id: str, state: str) -> None:
+    async with app.state.session_factory() as db:
+        await db.execute(update(Server).where(Server.id == server_id).values(runtime_state=state))
+        await db.commit()
 
 
 def _bootstrap_client(client: TestClient, caplog: pytest.LogCaptureFixture) -> str:
@@ -71,6 +80,8 @@ def _seed_server_files(data_dir: Path, server_id: str) -> Path:
     (server_dir / ".voxelpod-rcon-secret").write_text("super-secret-rcon", encoding="utf-8")
     (server_dir / ".voxelpod-cf-api-key").write_text("super-secret-cf", encoding="utf-8")
     (server_dir / ".voxelpod-upload.tmp.deadbeef").write_text("temp", encoding="utf-8")
+    (server_dir / ".rcon-cli.env").write_text("RCON_PASSWORD=secret\n", encoding="utf-8")
+    (server_dir / ".rcon-cli.yaml").write_text("password: secret\n", encoding="utf-8")
     (server_dir / "server.properties").write_text(
         "motd=Test Server\n"
         "level-name=myworld\n"
@@ -116,8 +127,9 @@ def test_list_sorting_breadcrumbs_world_flags_and_missing_dir(
         assert data["read_only_mode"] is False
 
         names = [entry["name"] for entry in data["entries"]]
-        # Internal .voxelpod-* files must never appear.
+        # Internal .voxelpod-* and .rcon-cli.* files must never appear.
         assert all(not name.startswith(".voxelpod-") for name in names)
+        assert all(not name.startswith(".rcon-cli.") for name in names)
         # Directories sorted before files.
         assert names == ["config", "mods", "myworld", "server.properties"]
 
@@ -249,11 +261,13 @@ def test_internal_secrets_and_server_properties_protection(
         server_id = _create_server(client, csrf)
         _seed_server_files(tmp_settings.data_dir, server_id)
 
-        # Internal .voxelpod-* files are hidden (404 on read, 403 on write).
+        # Internal .voxelpod-* and .rcon-cli.* files are hidden (404 on read, 403 on write).
         for secret_name in (
             ".voxelpod-rcon-secret",
             ".voxelpod-cf-api-key",
             ".voxelpod-upload.tmp.deadbeef",
+            ".rcon-cli.env",
+            ".rcon-cli.yaml",
         ):
             assert (
                 client.get(
@@ -518,6 +532,20 @@ def test_running_server_is_strictly_read_only(
             == 409
         )
 
+        # Crashed servers must remain writable so users can fix broken mods/configs.
+        assert client.portal is not None
+        client.portal.call(_set_runtime_state, app, server_id, "crashed")
+        crashed_listing = client.get(f"/api/servers/{server_id}/files").json()
+        assert crashed_listing["read_only_mode"] is False
+        assert (
+            client.post(
+                f"/api/servers/{server_id}/files/mkdir",
+                headers={**ORIGIN, "X-CSRF-Token": csrf},
+                json={"path": "", "name": "crash-recovery-dir"},
+            ).status_code
+            == 201
+        )
+
 
 def test_streaming_upload_limits_nested_folders_and_overwrite(
     tmp_settings: Settings,
@@ -646,6 +674,8 @@ def test_zip64_folder_and_multiselect_downloads_plus_mkdir_rename_bulk_delete_an
             names = set(zf.namelist())
             assert ".voxelpod-rcon-secret" not in names
             assert ".voxelpod-cf-api-key" not in names
+            assert ".rcon-cli.env" not in names
+            assert ".rcon-cli.yaml" not in names
             assert "config/mod.toml" in names
             assert "server.properties" in names
             props_bytes = zf.read("server.properties")

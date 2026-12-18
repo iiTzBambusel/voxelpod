@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import time
 
 import httpx
 import pytest
@@ -39,6 +40,16 @@ def _bootstrap_client(client: TestClient, caplog: pytest.LogCaptureFixture) -> s
     return str(resp.json()["csrf_token"])
 
 
+def _wait_server_idle(client: TestClient, server_id: str) -> None:
+    for _ in range(50):
+        detail = client.get(f"/api/servers/{server_id}")
+        assert detail.status_code == 200
+        if detail.json()["active_operation"] == "none":
+            return
+        time.sleep(0.02)
+    raise AssertionError("Server did not finish creating in time.")
+
+
 def _create_server(client: TestClient, csrf: str, name: str = "PlayerTestSrv") -> str:
     resp = client.post(
         "/api/servers",
@@ -52,7 +63,9 @@ def _create_server(client: TestClient, csrf: str, name: str = "PlayerTestSrv") -
         },
     )
     assert resp.status_code == 201
-    return str(resp.json()["id"])
+    server_id = str(resp.json()["id"])
+    _wait_server_idle(client, server_id)
+    return server_id
 
 
 def _make_mojang_mock() -> MojangProfileService:

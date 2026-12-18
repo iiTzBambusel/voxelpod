@@ -91,7 +91,7 @@ async def _load_server_or_404(request: Request, clean_server_id: str) -> Server:
 def _resolve_read_only_state(server: Server) -> tuple[bool, ReadOnlyReason | None]:
     if server.active_operation != "none":
         return True, "server_busy"
-    if server.runtime_state != "stopped":
+    if server.runtime_state not in ("stopped", "crashed"):
         return True, "server_running"
     return False, None
 
@@ -104,10 +104,10 @@ def _require_stopped_for_write(server: Server) -> None:
                 f"Server is busy ({server.active_operation}). Wait until the operation finishes."
             ),
         )
-    if server.runtime_state != "stopped":
+    if server.runtime_state not in ("stopped", "crashed"):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Files can only be modified while the server is stopped.",
+            detail="Files can only be modified while the server is stopped or crashed.",
         )
 
 

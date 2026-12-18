@@ -505,6 +505,7 @@ def _analyze_staging(
             lowered.endswith(_UNSAFE_ROOT_EXTENSIONS)
             or lowered == "session.lock"
             or lowered.startswith(".voxelpod-")
+            or lowered.startswith(".rcon-cli.")
         ):
             ignored_files.append(item.name)
 
@@ -716,13 +717,19 @@ def _prune_base_import_unsafe_files(payload_dir: Path) -> None:
                 lowered.endswith(_UNSAFE_ROOT_EXTENSIONS)
                 or lowered == "session.lock"
                 or lowered.startswith(".voxelpod-")
+                or lowered.startswith(".rcon-cli.")
             ):
                 item.unlink(missing_ok=True)
 
     for root, _dirs, files in os.walk(payload_dir, followlinks=False):
         current = Path(root)
         for fname in files:
-            if fname == "session.lock" or fname.startswith(".voxelpod-"):
+            lowered_fname = fname.lower()
+            if (
+                fname == "session.lock"
+                or lowered_fname.startswith(".voxelpod-")
+                or lowered_fname.startswith(".rcon-cli.")
+            ):
                 (current / fname).unlink(missing_ok=True)
 
 
