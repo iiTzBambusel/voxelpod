@@ -6,6 +6,7 @@ export type AuditCategory =
   | "backup"
   | "schedule"
   | "player"
+  | "files"
   | "settings"
   | "security";
 

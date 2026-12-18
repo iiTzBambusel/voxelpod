@@ -12,6 +12,7 @@ import { ConfigEditorPanel } from "../components/ConfigEditorPanel";
 import { ConsolePanel } from "../components/ConsolePanel";
 import { DeleteServerModal } from "../components/DeleteServerModal";
 import { EditServerModal } from "../components/EditServerModal";
+import { FilesPanel } from "../components/FilesPanel";
 import { PlayersPanel } from "../components/PlayersPanel";
 import { ResourceStatsBar } from "../components/ResourceStatsBar";
 import { SchedulesPanel } from "../components/SchedulesPanel";
@@ -41,10 +42,10 @@ export function ServerDetailPage({ serverId, onBack, onOpenAudit }: ServerDetail
     projectedPercent: number;
   } | null>(null);
   const [activeTab, setActiveTab] = useState<
-    "console" | "players" | "config" | "backups" | "schedules"
+    "console" | "players" | "files" | "config" | "backups" | "schedules"
   >("console");
   const [focusConfigKey, setFocusConfigKey] = useState<string | null>(null);
-  const [configReturnTab, setConfigReturnTab] = useState<"players" | null>(null);
+  const [configReturnTab, setConfigReturnTab] = useState<"players" | "files" | null>(null);
 
   const loadServer = useCallback(
     async (silent = false) => {
@@ -335,6 +336,7 @@ export function ServerDetailPage({ serverId, onBack, onOpenAudit }: ServerDetail
           [
             { id: "console", label: "Console" },
             { id: "players", label: "Players" },
+            { id: "files", label: "Files" },
             { id: "config", label: "Config" },
             { id: "backups", label: "Backups" },
             { id: "schedules", label: "Schedules" },
@@ -405,6 +407,21 @@ export function ServerDetailPage({ serverId, onBack, onOpenAudit }: ServerDetail
         </div>
       )}
 
+      {activeTab === "files" && (
+        <div role="tabpanel">
+          <FilesPanel
+            serverId={server.id}
+            runtimeState={server.runtime_state}
+            activeOperation={server.active_operation}
+            onOpenConfigEditor={() => {
+              setFocusConfigKey(null);
+              setConfigReturnTab("files");
+              setActiveTab("config");
+            }}
+          />
+        </div>
+      )}
+
       {activeTab === "config" && (
         <div role="tabpanel">
           <ConfigEditorPanel
@@ -413,12 +430,19 @@ export function ServerDetailPage({ serverId, onBack, onOpenAudit }: ServerDetail
             onServerRestarted={() => void loadServer(true)}
             focusPropertyKey={focusConfigKey}
             onFocusPropertyHandled={() => setFocusConfigKey(null)}
-            returnToLabel={configReturnTab === "players" ? "Players" : null}
-            onReturn={
+            returnToLabel={
               configReturnTab === "players"
+                ? "Players"
+                : configReturnTab === "files"
+                  ? "Files"
+                  : null
+            }
+            onReturn={
+              configReturnTab
                 ? () => {
+                    const target = configReturnTab;
                     setConfigReturnTab(null);
-                    setActiveTab("players");
+                    setActiveTab(target);
                   }
                 : undefined
             }

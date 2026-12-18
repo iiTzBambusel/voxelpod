@@ -16,6 +16,7 @@ AuditCategory = Literal[
     "backup",
     "schedule",
     "player",
+    "files",
     "settings",
     "security",
 ]

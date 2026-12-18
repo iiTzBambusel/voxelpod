@@ -20,6 +20,7 @@ const CATEGORY_OPTIONS: Array<{ value: AuditCategory; label: string }> = [
   { value: "backup", label: "Backup" },
   { value: "schedule", label: "Schedule" },
   { value: "player", label: "Player" },
+  { value: "files", label: "Files" },
   { value: "settings", label: "Settings" },
 ];
 

@@ -16,6 +16,7 @@ from app import __version__
 from app.api.audit import router as audit_router
 from app.api.auth import router as auth_router
 from app.api.backups import router as backups_router
+from app.api.files import router as files_router
 from app.api.health import router as health_router
 from app.api.modpacks import router as modpacks_router
 from app.api.players import router as players_router
@@ -160,6 +161,9 @@ def create_app(
         application.state.mojang_service = active_mojang
         application.state.player_manager = player_manager
         application.state.host_resources = active_host_resources
+        application.state.file_zip_semaphore = asyncio.Semaphore(
+            resolved_settings.file_zip_max_concurrency
+        )
 
         await reconcile_servers(
             session_factory,
@@ -229,6 +233,8 @@ def create_app(
                     request.url.path.endswith("/config")
                     or request.url.path.endswith("/players")
                     or "/players/" in request.url.path
+                    or request.url.path.endswith("/files")
+                    or "/files/" in request.url.path
                 )
             )
         ):
@@ -240,6 +246,7 @@ def create_app(
     app.include_router(auth_router)
     app.include_router(servers_router)
     app.include_router(players_router)
+    app.include_router(files_router)
     app.include_router(backups_router)
     app.include_router(schedules_router)
     app.include_router(modpacks_router)
