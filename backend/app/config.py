@@ -88,6 +88,11 @@ class Settings(BaseSettings):
     audit_retention_days: int = Field(default=90, ge=1, le=3650)
     audit_max_rows: int = Field(default=50000, ge=1000, le=500000)
 
+    # Stage 5a: Per-server file explorer
+    file_max_upload_mb: int = Field(default=1024, ge=1, le=10240)
+    file_max_zip_download_mb: int = Field(default=0, ge=0, le=1048576)
+    file_zip_max_concurrency: int = Field(default=2, ge=1, le=8)
+
     @field_validator("host_data_dir", mode="before")
     @classmethod
     def _validate_host_data_dir(cls, value: object) -> str | None:
@@ -208,3 +213,15 @@ class Settings(BaseSettings):
         """Synchronous SQLite connection URL for Alembic migrations."""
         db_path = self.data_dir.resolve() / "app" / "voxelpod.db"
         return f"sqlite:///{db_path.as_posix()}"
+
+    @property
+    def file_max_upload_bytes(self) -> int:
+        """Maximum allowed upload size per file in bytes."""
+        return self.file_max_upload_mb * 1024 * 1024
+
+    @property
+    def file_max_zip_download_bytes(self) -> int | None:
+        """Optional maximum uncompressed/zipped download cap in bytes, or None if unlimited."""
+        if self.file_max_zip_download_mb <= 0:
+            return None
+        return self.file_max_zip_download_mb * 1024 * 1024

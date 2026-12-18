@@ -59,7 +59,8 @@ server {
     ssl_certificate     /etc/letsencrypt/live/panel.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/panel.example.com/privkey.pem;
 
-    client_max_body_size 32m;
+    # Match VOXELPOD_FILE_MAX_UPLOAD_MB (default 1024 MB per uploaded file)
+    client_max_body_size 1024m;
 
     location / {
         proxy_pass http://127.0.0.1:8000;
