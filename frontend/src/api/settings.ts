@@ -34,3 +34,19 @@ export async function updateAuditSettings(
     body: JSON.stringify({ retention_days: retentionDays }),
   });
 }
+
+export interface SystemLogStatus {
+  available: boolean;
+  file_count: number;
+  total_bytes: number;
+  max_bytes_per_file: number;
+  backup_count: number;
+  max_total_bytes: number;
+  updated_at: string | null;
+}
+
+export const SYSTEM_LOGS_DOWNLOAD_URL = "/api/system/logs/download";
+
+export async function getSystemLogStatus(): Promise<SystemLogStatus> {
+  return apiRequest<SystemLogStatus>("/api/system/logs");
+}

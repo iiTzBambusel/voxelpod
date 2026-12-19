@@ -16,9 +16,6 @@ services:
     read_only: true
     cap_drop:
       - ALL
-    # playitd >= 2.1.0 chowns /run/playit/playitd.sock to the playit group
-    cap_add:
-      - CHOWN
     security_opt:
       - no-new-privileges:true
     group_add:
@@ -34,16 +31,18 @@ services:
       - -allowDELETE=^(/v1\.[0-9]+)?/containers/[a-zA-Z0-9_.-]+$
     networks:
       - voxelpod-docker
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   voxelpod:
-    image: ghcr.io/iitzbambusel/voxelpod:${VOXELPOD_VERSION:-0.2.1}
+    image: ghcr.io/iitzbambusel/voxelpod:${VOXELPOD_VERSION:-0.2.2}
     restart: unless-stopped
     user: "${VOXELPOD_UID:-1000}:${VOXELPOD_GID:-1000}"
     cap_drop:
       - ALL
-    # playitd >= 2.1.0 chowns /run/playit/playitd.sock to the playit group
-    cap_add:
-      - CHOWN
     security_opt:
       - no-new-privileges:true
     depends_on:
@@ -64,6 +63,11 @@ services:
     networks:
       - voxelpod-docker
       - voxelpod-mc
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   playit-agent:
     image: ghcr.io/playit-cloud/playit-agent:${PLAYIT_IMAGE_TAG:-latest}
@@ -78,6 +82,11 @@ services:
       - no-new-privileges:true
     environment:
       SECRET_KEY: "${PLAYIT_SECRET_KEY:?Set PLAYIT_SECRET_KEY in .env}"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 networks:
   voxelpod-docker:

@@ -1,4 +1,5 @@
 import type { HostResourcesResponse } from "../types/server";
+import { formatBytes } from "../utils/format";
 
 interface HostResourcesBarProps {
   resources: HostResourcesResponse | null;
@@ -28,6 +29,9 @@ export function HostResourcesBar({ resources }: HostResourcesBarProps) {
 
   const cpuPct = Math.min(100, Math.max(0, resources.cpu_percent));
   const memPct = Math.min(100, Math.max(0, resources.memory_percent));
+  const diskPct = Math.min(100, Math.max(0, resources.disk_percent ?? 0));
+  const hasDisk =
+    resources.disk_total_bytes !== null && resources.disk_total_bytes > 0;
   const allocPct = Math.max(0, resources.running_allocated_percent ?? 0);
 
   return (
@@ -78,40 +82,37 @@ export function HostResourcesBar({ resources }: HostResourcesBarProps) {
             />
           </div>
           <p className="mt-1.5 text-[11px] text-vp-subtle">
-            {formatGb(resources.memory_available_mb)} available on host
+            {formatGb(resources.memory_available_mb)} available · MC allocated:{" "}
+            {formatGb(resources.allocated_running_memory_mb)} running
           </p>
         </div>
 
         <div className="rounded-xl border border-vp-border bg-vp-surface p-3.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-medium text-vp-muted">MC Allocated RAM (Running)</span>
+            <span className="font-medium text-vp-muted">Host Disk (Data Volume)</span>
             <span className="font-mono font-semibold text-vp-text">
-              {formatGb(resources.allocated_running_memory_mb)} /{" "}
-              {formatGb(resources.memory_total_mb)}
-              {resources.running_allocated_percent !== null
-                ? ` (${resources.running_allocated_percent.toFixed(1)}%)`
-                : ""}
+              {hasDisk
+                ? `${formatBytes(resources.disk_used_bytes)} / ${formatBytes(resources.disk_total_bytes)} (${diskPct.toFixed(1)}%)`
+                : "N/A"}
             </span>
           </div>
           <div
             role="progressbar"
-            aria-label="Running Minecraft RAM allocation"
-            aria-valuenow={Math.min(100, Math.round(allocPct))}
+            aria-label="Host disk utilization"
+            aria-valuenow={Math.round(diskPct)}
             aria-valuemin={0}
             aria-valuemax={100}
             className="mt-2 h-2 w-full overflow-hidden rounded-full bg-vp-elevated"
           >
             <div
-              className={`h-full transition-all duration-300 ${barColor(
-                allocPct,
-                resources.warning_threshold_percent,
-                resources.confirm_threshold_percent,
-              )}`}
-              style={{ width: `${Math.min(100, allocPct)}%` }}
+              className={`h-full transition-all duration-300 ${barColor(diskPct, 80, 90)}`}
+              style={{ width: `${hasDisk ? diskPct : 0}%` }}
             />
           </div>
           <p className="mt-1.5 text-[11px] text-vp-subtle">
-            Total configured across all servers: {formatGb(resources.allocated_total_memory_mb)}
+            {hasDisk
+              ? `${formatBytes(resources.disk_free_bytes)} free for servers & backups`
+              : "Disk metrics unavailable"}
           </p>
         </div>
       </div>

@@ -7,6 +7,7 @@ interface ConfigEditorPanelProps {
   serverId: string;
   runtimeState: RuntimeState;
   onServerRestarted?: () => void;
+  onConfigSaved?: () => void;
   focusPropertyKey?: string | null;
   onFocusPropertyHandled?: () => void;
   returnToLabel?: string | null;
@@ -200,6 +201,7 @@ export function ConfigEditorPanel({
   serverId,
   runtimeState,
   onServerRestarted,
+  onConfigSaved,
   focusPropertyKey = null,
   onFocusPropertyHandled,
   returnToLabel = null,
@@ -362,6 +364,7 @@ export function ConfigEditorPanel({
       setDraft({ ...updated.properties });
       setSaveSuccess(true);
       setRestartRequired(updated.restart_required);
+      onConfigSaved?.();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save server.properties.");
     } finally {

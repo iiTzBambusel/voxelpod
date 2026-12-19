@@ -15,7 +15,7 @@ All application settings (except `DOCKER_PROXY_URL`) use the `VOXELPOD_` prefix.
 | `VOXELPOD_DATA_DIR` | `/data` | Application data directory inside the runtime environment (`app/`, `servers/`, `backups/`, `imports/`). |
 | `VOXELPOD_HOST_DATA_DIR` | `None` (auto-detected; `./data` in Compose) | Optional host path for Docker bind mounts (`./data` in `docker-compose.yml`). When unset in Docker, VoxelPod auto-detects the `/data` bind path or Docker volume (`VolumeOptions.Subpath`) via `socket-proxy`. System roots (`/`, `/etc`, `/var`, `/usr`, etc.) are rejected. |
 | `VOXELPOD_SECRETS_DIR` | `./secrets` (Compose) | Host directory mounted to `/secrets` for `master.key` in `docker-compose.yml`. |
-| `VOXELPOD_VERSION` | `0.2.1` (Compose) | Container image tag used by `docker-compose.yml`. |
+| `VOXELPOD_VERSION` | `0.2.2` (Compose) | Container image tag used by `docker-compose.yml`. |
 | `VOXELPOD_UID` | `1000` | Non-root UID (`1`–`65534`) shared with managed Minecraft containers. |
 | `VOXELPOD_GID` | `1000` | Non-root GID (`1`–`65534`) shared with managed Minecraft containers. |
 | `VOXELPOD_STATIC_DIR` | `None` | Path to the built frontend `dist` directory (set to `/app/static` in Docker). |

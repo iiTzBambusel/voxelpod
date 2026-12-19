@@ -17,6 +17,7 @@ import { PlayersPanel } from "../components/PlayersPanel";
 import { ResourceStatsBar } from "../components/ResourceStatsBar";
 import { SchedulesPanel } from "../components/SchedulesPanel";
 import { OperationBadge, RuntimeStateBadge } from "../components/ServerBadges";
+import { ServerMotdCard } from "../components/ServerMotdCard";
 import { StartOvercommitModal } from "../components/StartOvercommitModal";
 import type { HostMemorySummary, Server } from "../types/server";
 import { formatServerType, resolveDisplayVersion } from "../utils/format";
@@ -45,7 +46,20 @@ export function ServerDetailPage({ serverId, onBack, onOpenAudit }: ServerDetail
     "console" | "players" | "files" | "config" | "backups" | "schedules"
   >("console");
   const [focusConfigKey, setFocusConfigKey] = useState<string | null>(null);
-  const [configReturnTab, setConfigReturnTab] = useState<"players" | "files" | null>(null);
+  const [configReturnTab, setConfigReturnTab] = useState<
+    "console" | "players" | "files" | "backups" | "schedules" | null
+  >(null);
+
+  const RETURN_TAB_LABELS: Record<
+    "console" | "players" | "files" | "backups" | "schedules",
+    string
+  > = {
+    console: "Console",
+    players: "Players",
+    files: "Files",
+    backups: "Backups",
+    schedules: "Schedules",
+  };
 
   const loadServer = useCallback(
     async (silent = false) => {
@@ -320,6 +334,17 @@ export function ServerDetailPage({ serverId, onBack, onOpenAudit }: ServerDetail
         </div>
       </dl>
 
+      <ServerMotdCard
+        motd={server.motd ?? null}
+        onEditMotd={() => {
+          if (activeTab !== "config") {
+            setConfigReturnTab(activeTab);
+          }
+          setFocusConfigKey("motd");
+          setActiveTab("config");
+        }}
+      />
+
       <ResourceStatsBar
         serverId={server.id}
         runtimeState={server.runtime_state}
@@ -428,15 +453,10 @@ export function ServerDetailPage({ serverId, onBack, onOpenAudit }: ServerDetail
             serverId={server.id}
             runtimeState={server.runtime_state}
             onServerRestarted={() => void loadServer(true)}
+            onConfigSaved={() => void loadServer(true)}
             focusPropertyKey={focusConfigKey}
             onFocusPropertyHandled={() => setFocusConfigKey(null)}
-            returnToLabel={
-              configReturnTab === "players"
-                ? "Players"
-                : configReturnTab === "files"
-                  ? "Files"
-                  : null
-            }
+            returnToLabel={configReturnTab ? RETURN_TAB_LABELS[configReturnTab] : null}
             onReturn={
               configReturnTab
                 ? () => {
