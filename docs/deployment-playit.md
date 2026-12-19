@@ -62,6 +62,40 @@ docker compose logs voxelpod 2>&1 | grep "One-Time Setup Token"
 
 ---
 
+## Upgrades & Backups
+
+### Upgrading VoxelPod and `playit.gg`
+
+From your VoxelPod directory (`cd voxelpod`), update VoxelPod without interrupting active player connections:
+
+```bash
+# If your .env pins VOXELPOD_VERSION, update it first (replace <version> with e.g. 0.2.3 or latest):
+sed -i 's/^VOXELPOD_VERSION=.*/VOXELPOD_VERSION=<version>/' .env
+docker compose pull voxelpod
+docker compose up -d
+```
+
+- **Running without `VOXELPOD_VERSION` in `.env`?** Add `VOXELPOD_VERSION=<version>` to `.env`, update the default in `docker-compose.yml`, or run with `VOXELPOD_VERSION=<version> docker compose up -d`. If you already use `VOXELPOD_VERSION=latest`, skip the `sed` command.
+- **Update the full stack (`voxelpod`, `playit-agent`, and `socket-proxy`):**
+  ```bash
+  docker compose pull
+  docker compose up -d
+  ```
+  Updating `playit-agent` briefly disconnects players currently connected through the `playit.gg` tunnel; updating only `voxelpod` (commands above) keeps both Minecraft servers and the tunnel online uninterrupted.
+- **Compose file changes:** Check [`CHANGELOG.md`](../CHANGELOG.md) before upgrading. If [`docs/examples/docker-compose.playit.yml`](examples/docker-compose.playit.yml) changed in a release (for example, `cap_add: [CHOWN]` or log rotation settings), re-download it without overwriting `.env` (which holds your `PLAYIT_SECRET_KEY`), `./data`, or `./secrets`:
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v<version>/docs/examples/docker-compose.playit.yml -o docker-compose.yml
+  ```
+- **Portainer / Dockge:** Update `VOXELPOD_VERSION` under **Environment variables** (or update the stack YAML) and redeploy with image re-pull enabled.
+- Database migrations run automatically on startup. You can also copy the exact commands for the latest release in **Settings → System Status & Updates**.
+
+### Backing up VoxelPod
+
+- **Minecraft worlds:** Use VoxelPod's built-in `.tar.zst` backup profiles and schedules (stored under `data/backups/`).
+- **Control plane, master key & tunnel config:** Back up `data/app/voxelpod.db` (recommended before major upgrades), keep a separate backup of `secrets/master.key`, and keep a secure copy of `.env` (containing `PLAYIT_SECRET_KEY`).
+
+---
+
 ## Troubleshooting
 
 ### Agent shows offline (`control session expired; reconnecting reason=SessionNotSetup`)
