@@ -20,9 +20,14 @@ services:
       - -allowDELETE=^(/v1\.[0-9]+)?/containers/[a-zA-Z0-9_.-]+$
     networks:
       - voxelpod-docker
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   voxelpod:
-    image: ghcr.io/iitzbambusel/voxelpod:${VOXELPOD_VERSION:-0.2.1}
+    image: ghcr.io/iitzbambusel/voxelpod:${VOXELPOD_VERSION:-0.2.2}
     build:
       context: .
       dockerfile: docker/Dockerfile
@@ -50,6 +55,11 @@ services:
     networks:
       - voxelpod-docker
       - voxelpod-mc
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 networks:
   voxelpod-docker:

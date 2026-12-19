@@ -5,6 +5,24 @@ All notable changes to VoxelPod are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-12-19
+
+### Added
+
+- **Host Disk Usage Tile:** Replaced the dashboard's `MC Allocated RAM (Running)` tile with live disk utilization for the VoxelPod data volume (`/data`), coloring the bar amber at `>= 80 %` and red at `>= 90 %`. Running Minecraft RAM allocation now appears in the `Host RAM` card subtitle while the RAM overcommit banner and start confirmation modal remain unchanged.
+- **Rendered Server MOTD Card:** Added an XSS-safe rendered MOTD preview card directly above Live Usage on the server detail page (reading `motd` from `server.properties`, supporting classic `§` color/formatting codes, `\uXXXX` escapes, line breaks, and emojis) with an `Edit MOTD` deep link that focuses `motd` in the Config Editor and provides a return button back to the previous tab.
+- **Categorized Settings with Scroll-Spy:** Organized Settings into four categories (*General*, *Integrations*, *Logs & Audit*, *System & Updates*) with a sticky left sidebar on desktop, a sticky horizontal pill bar on mobile, and scroll-spy active-state tracking.
+- **Downloadable System Logs:** Added a secret-redacting `RotatingFileHandler` under `/data/app/logs/voxelpod.log` (`VOXELPOD_SYSTEM_LOG_MAX_MB=5`, `VOXELPOD_SYSTEM_LOG_BACKUP_COUNT=3`), authenticated status and streaming download endpoints (`GET /api/system/logs`, `GET /api/system/logs/download` with `Cache-Control: no-store` and audit logging), and a **System Logs** card in Settings.
+
+### Changed
+
+- **Cleaner Header Navigation:** Removed the duplicate `Settings` button from the top navigation bar (Settings remains accessible from the user avatar menu with active-state highlighting).
+- **Compose Log Rotation:** Added default Docker `json-file` log rotation (`max-size: "10m"`, `max-file: "3"`) to `voxelpod`, `socket-proxy`, and `playit-agent` across all Compose files.
+
+### Security
+
+- **Playit Compose Least Privilege:** Removed the unintentionally copied `cap_add: [CHOWN]` from `socket-proxy` and `voxelpod` in `docs/examples/docker-compose.playit.yml` (keeping `CHOWN` strictly on `playit-agent` where `playitd >= 2.1.0` requires it).
+
 ## [0.2.1] - 2026-12-18
 
 ### Added

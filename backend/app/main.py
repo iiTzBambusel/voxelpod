@@ -25,6 +25,7 @@ from app.api.schedules import router as schedules_router
 from app.api.servers import router as servers_router
 from app.api.settings import router as settings_router
 from app.api.setup import router as setup_router
+from app.api.system_logs import router as system_logs_router
 from app.api.updates import router as updates_router
 from app.config import Settings
 from app.db.session import create_db_engine, create_session_factory, run_migrations
@@ -44,6 +45,7 @@ from app.services.resources import HostResourceMonitor
 from app.services.schedules import ScheduleManager
 from app.services.server_manager import RconSender, ServerManager
 from app.services.setup import SetupManager
+from app.services.system_logs import SystemLogManager
 from app.services.updates import UpdateCheckService
 from app.services.versions import VersionCatalogService
 
@@ -65,6 +67,12 @@ def create_app(
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         ensure_data_directories(resolved_settings.data_dir)
+        system_logs = SystemLogManager(
+            resolved_settings.data_dir,
+            max_mb=resolved_settings.system_log_max_mb,
+            backup_count=resolved_settings.system_log_backup_count,
+        )
+        system_logs.install()
         master_key = load_master_key(resolved_settings)
         cipher = SecretCipher(master_key)
 
@@ -119,7 +127,9 @@ def create_app(
             current_version=__version__,
             enabled=resolved_settings.update_check_enabled,
         )
-        active_host_resources = host_resources or HostResourceMonitor()
+        active_host_resources = host_resources or HostResourceMonitor(
+            disk_path=resolved_settings.data_dir,
+        )
 
         server_manager = ServerManager(
             session_factory=session_factory,
@@ -171,6 +181,7 @@ def create_app(
         application.state.update_service = active_update_service
         application.state.player_manager = player_manager
         application.state.host_resources = active_host_resources
+        application.state.system_logs = system_logs
         application.state.file_zip_semaphore = asyncio.Semaphore(
             resolved_settings.file_zip_max_concurrency
         )
@@ -218,6 +229,7 @@ def create_app(
             if owns_provider:
                 await active_provider.aclose()
             await engine.dispose()
+            system_logs.uninstall()
 
     app = FastAPI(
         title="VoxelPod",
@@ -266,6 +278,7 @@ def create_app(
     app.include_router(schedules_router)
     app.include_router(modpacks_router)
     app.include_router(settings_router)
+    app.include_router(system_logs_router)
     app.include_router(updates_router)
     app.include_router(audit_router)
 

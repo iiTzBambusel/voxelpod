@@ -19,7 +19,7 @@ In [`docs/examples/docker-compose.playit.yml`](examples/docker-compose.playit.ym
 Run the installer with `--playit`:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.2.1/scripts/install.sh && bash install.sh --playit
+curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.2.2/scripts/install.sh && bash install.sh --playit
 ```
 
 The script asks for your `PLAYIT_SECRET_KEY` without echoing it to the terminal, stores it in `.env` with `chmod 600`, starts VoxelPod and `playit-agent`, and prints your dashboard URL and setup token.
@@ -43,7 +43,7 @@ If you deploy via Portainer or Dockge, add `PLAYIT_SECRET_KEY` under **Environme
 ### 2. Download the Compose file and start the stack
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.2.1/docs/examples/docker-compose.playit.yml -o docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.2.2/docs/examples/docker-compose.playit.yml -o docker-compose.yml
 docker compose up -d
 docker compose logs voxelpod 2>&1 | grep "One-Time Setup Token"
 ```

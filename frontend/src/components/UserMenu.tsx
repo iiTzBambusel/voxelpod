@@ -3,6 +3,7 @@ import { type CSSProperties, type KeyboardEvent, useCallback, useEffect, useId, 
 interface UserMenuProps {
   username: string;
   signingOut: boolean;
+  isSettingsActive?: boolean;
   onOpenSettings: () => void;
   onLogout: (allDevices: boolean) => void;
 }
@@ -20,6 +21,7 @@ function getInitials(username: string): string {
 export function UserMenu({
   username,
   signingOut,
+  isSettingsActive = false,
   onOpenSettings,
   onLogout,
 }: UserMenuProps) {
@@ -308,11 +310,16 @@ export function UserMenu({
 
           <button
             type="button"
+            aria-current={isSettingsActive ? "page" : undefined}
             onClick={() => {
               closeMenu(false);
               onOpenSettings();
             }}
-            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-vp-text-secondary transition hover:bg-vp-elevated hover:text-vp-text focus:bg-vp-elevated focus:text-vp-text focus:outline-none"
+            className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition focus:outline-none ${
+              isSettingsActive
+                ? "bg-vp-accent-soft font-medium text-vp-accent focus:bg-vp-accent-soft"
+                : "text-vp-text-secondary hover:bg-vp-elevated hover:text-vp-text focus:bg-vp-elevated focus:text-vp-text"
+            }`}
           >
             <svg
               aria-hidden="true"
@@ -320,7 +327,7 @@ export function UserMenu({
               fill="none"
               stroke="currentColor"
               strokeWidth="1.75"
-              className="h-4 w-4 shrink-0 text-vp-muted"
+              className={`h-4 w-4 shrink-0 ${isSettingsActive ? "text-vp-accent" : "text-vp-muted"}`}
             >
               <path
                 strokeLinecap="round"

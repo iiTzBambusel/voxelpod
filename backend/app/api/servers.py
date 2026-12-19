@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import math
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import (
@@ -58,7 +59,11 @@ from app.services.server_manager import (
     ServerNotFoundError,
     ServerOperationError,
 )
-from app.services.server_properties import ConfigValidationError, ManagedPropertyError
+from app.services.server_properties import (
+    ConfigValidationError,
+    ManagedPropertyError,
+    read_server_motd,
+)
 from app.services.versions import VersionCatalogService, extract_mc_version_from_log
 
 router = APIRouter(prefix="/api/servers", tags=["servers"])
@@ -70,6 +75,12 @@ def _get_manager(request: Request) -> ServerManager:
 
 def _get_audit(request: Request) -> AuditService:
     return request.app.state.audit_service  # type: ignore[no-any-return]
+
+
+def _serialize_server_detail(server: Server, data_dir: Path) -> ServerOut:
+    """Serialize a single server including its safely read MOTD."""
+    out = ServerOut.model_validate(server)
+    return out.model_copy(update={"motd": read_server_motd(data_dir, server.id)})
 
 
 def _validate_id_or_404(server_id: str) -> str:
@@ -146,6 +157,10 @@ async def get_host_resources(
         memory_used_mb=snapshot.memory_used_mb,
         memory_available_mb=snapshot.memory_available_mb,
         memory_percent=snapshot.memory_percent,
+        disk_total_bytes=snapshot.disk_total_bytes,
+        disk_used_bytes=snapshot.disk_used_bytes,
+        disk_free_bytes=snapshot.disk_free_bytes,
+        disk_percent=snapshot.disk_percent,
         allocated_running_memory_mb=summary.allocated_running_memory_mb,
         allocated_total_memory_mb=summary.allocated_total_memory_mb,
         warning_threshold_percent=summary.warning_threshold_percent,
@@ -249,7 +264,7 @@ async def get_server(
         server = await manager.get_server(clean_id)
     except ServerNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
-    return ServerOut.model_validate(server)
+    return _serialize_server_detail(server, request.app.state.settings.data_dir)
 
 
 @router.patch("/{server_id}", response_model=ServerOut)
@@ -283,7 +298,7 @@ async def update_server(
         summary=f"Updated server '{server.name}'",
         details={"changed_fields": sorted(payload.model_fields_set)},
     )
-    return ServerOut.model_validate(server)
+    return _serialize_server_detail(server, request.app.state.settings.data_dir)
 
 
 @router.delete("/{server_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -360,7 +375,7 @@ async def start_server(
         target_label=server.name,
         summary=f"Started server '{server.name}'",
     )
-    return ServerOut.model_validate(server)
+    return _serialize_server_detail(server, request.app.state.settings.data_dir)
 
 
 @router.post("/{server_id}/stop", response_model=ServerOut)
@@ -394,7 +409,7 @@ async def stop_server(
         target_label=server.name,
         summary=f"Stopped server '{server.name}'",
     )
-    return ServerOut.model_validate(server)
+    return _serialize_server_detail(server, request.app.state.settings.data_dir)
 
 
 @router.post("/{server_id}/restart", response_model=ServerOut)
@@ -428,7 +443,7 @@ async def restart_server(
         target_label=server.name,
         summary=f"Restarted server '{server.name}'",
     )
-    return ServerOut.model_validate(server)
+    return _serialize_server_detail(server, request.app.state.settings.data_dir)
 
 
 @router.post("/{server_id}/command", response_model=CommandResponse)

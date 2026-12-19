@@ -47,6 +47,7 @@ export interface Server {
   eula_accepted_at: string;
   created_at: string;
   updated_at: string;
+  motd?: string | null;
 }
 
 export interface ServerListResponse {
@@ -76,6 +77,10 @@ export interface HostResourcesResponse {
   memory_used_mb: number | null;
   memory_available_mb: number | null;
   memory_percent: number;
+  disk_total_bytes: number | null;
+  disk_used_bytes: number | null;
+  disk_free_bytes: number | null;
+  disk_percent: number;
   allocated_running_memory_mb: number;
   allocated_total_memory_mb: number;
   warning_threshold_percent: number;

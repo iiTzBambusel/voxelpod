@@ -147,6 +147,7 @@ def ensure_data_directories(data_dir: Path) -> dict[str, Path]:
     subdirs = {
         "root": resolved_root,
         "app": resolved_root / "app",
+        "logs": resolved_root / "app" / "logs",
         "servers": resolved_root / "servers",
         "backups": resolved_root / "backups",
         "imports": resolved_root / "imports",

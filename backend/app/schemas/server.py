@@ -186,6 +186,7 @@ class ServerOut(BaseModel):
     eula_accepted_at: datetime
     created_at: datetime
     updated_at: datetime
+    motd: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -214,7 +215,7 @@ class HostMemorySummary(BaseModel):
 
 
 class HostResourcesResponse(BaseModel):
-    """Live host-wide CPU and RAM utilization plus Minecraft memory allocation."""
+    """Live host-wide CPU, RAM, and disk utilization plus Minecraft memory allocation."""
 
     available: bool
     cpu_percent: float
@@ -223,6 +224,10 @@ class HostResourcesResponse(BaseModel):
     memory_used_mb: int | None
     memory_available_mb: int | None
     memory_percent: float
+    disk_total_bytes: int | None = None
+    disk_used_bytes: int | None = None
+    disk_free_bytes: int | None = None
+    disk_percent: float = 0.0
     allocated_running_memory_mb: int
     allocated_total_memory_mb: int
     warning_threshold_percent: int

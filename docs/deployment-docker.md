@@ -18,7 +18,7 @@ If you want to publish your Minecraft servers through `playit.gg` without openin
 Run the installer and press Enter once to confirm the detected defaults:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.2.1/scripts/install.sh && bash install.sh
+curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.2.2/scripts/install.sh && bash install.sh
 ```
 
 The installer creates `./voxelpod/data` and `./voxelpod/secrets`, detects your user and Docker group IDs, starts VoxelPod, and prints your setup token. Pass `--yes` to skip the prompt or `--custom` to change the directory, port, or data path.
@@ -31,7 +31,7 @@ Create `./data` and `./secrets`, download [`docker-compose.yml`](../docker-compo
 
 ```bash
 mkdir -p voxelpod/data voxelpod/secrets && chmod 700 voxelpod/secrets && cd voxelpod
-curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.2.1/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.2.2/docker-compose.yml
 docker compose up -d
 docker compose logs voxelpod 2>&1 | grep "One-Time Setup Token"
 ```

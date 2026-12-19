@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shutil
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -74,7 +75,7 @@ def compute_cpu_percent(prev: tuple[int, int], curr: tuple[int, int]) -> float:
 
 @dataclass(frozen=True, slots=True)
 class HostResourceSnapshot:
-    """Normalized host CPU and memory utilization across all host processes."""
+    """Normalized host CPU, memory, and data-volume disk utilization."""
 
     available: bool
     cpu_percent: float
@@ -84,21 +85,27 @@ class HostResourceSnapshot:
     memory_available_mb: int | None
     memory_percent: float
     recorded_at: datetime
+    disk_total_bytes: int | None = None
+    disk_used_bytes: int | None = None
+    disk_free_bytes: int | None = None
+    disk_percent: float = 0.0
 
 
 class HostResourceMonitor:
-    """Reads host-wide CPU and RAM metrics from /proc with short TTL caching."""
+    """Reads host-wide CPU, RAM, and data-volume disk metrics with short TTL caching."""
 
     def __init__(
         self,
         *,
         meminfo_path: Path = Path("/proc/meminfo"),
         stat_path: Path = Path("/proc/stat"),
+        disk_path: Path | None = None,
         sample_delay_seconds: float = 0.15,
         cache_ttl_seconds: float = 2.0,
     ) -> None:
         self._meminfo_path = meminfo_path
         self._stat_path = stat_path
+        self._disk_path = disk_path
         self._sample_delay_seconds = sample_delay_seconds
         self._cache_ttl_seconds = cache_ttl_seconds
         self._lock = asyncio.Lock()
@@ -128,8 +135,20 @@ class HostResourceMonitor:
             return None
         return parse_proc_meminfo(content)
 
+    def _read_disk_sample(self) -> tuple[int, int, int] | None:
+        if self._disk_path is None:
+            return None
+        try:
+            usage = shutil.disk_usage(self._disk_path)
+        except OSError:
+            return None
+        if usage.total <= 0:
+            return None
+        used = max(0, usage.total - usage.free)
+        return usage.total, used, usage.free
+
     async def sample(self) -> HostResourceSnapshot:
-        """Return a cached or freshly sampled host-wide CPU and RAM snapshot."""
+        """Return a cached or freshly sampled host-wide CPU, RAM, and disk snapshot."""
         now_mono = time.monotonic()
         if self._cached is not None and (now_mono - self._cached[0]) < self._cache_ttl_seconds:
             return self._cached[1]
@@ -140,6 +159,7 @@ class HostResourceMonitor:
                 return self._cached[1]
 
             mem_tuple = await asyncio.to_thread(self._read_mem_sample)
+            disk_tuple = await asyncio.to_thread(self._read_disk_sample)
             cpu_curr = await asyncio.to_thread(self._read_cpu_sample)
             if cpu_curr is not None and self._prev_cpu is None:
                 self._prev_cpu = cpu_curr
@@ -163,8 +183,17 @@ class HostResourceMonitor:
                 available_mb = None
                 memory_percent = 0.0
 
+            if disk_tuple is not None:
+                disk_total_bytes, disk_used_bytes, disk_free_bytes = disk_tuple
+                disk_percent = round((disk_used_bytes / disk_total_bytes) * 100.0, 1)
+            else:
+                disk_total_bytes = None
+                disk_used_bytes = None
+                disk_free_bytes = None
+                disk_percent = 0.0
+
             snapshot = HostResourceSnapshot(
-                available=mem_tuple is not None or cpu_curr is not None,
+                available=mem_tuple is not None or cpu_curr is not None or disk_tuple is not None,
                 cpu_percent=cpu_percent,
                 cpu_cores=cpu_cores,
                 memory_total_mb=total_mb,
@@ -172,6 +201,10 @@ class HostResourceMonitor:
                 memory_available_mb=available_mb,
                 memory_percent=memory_percent,
                 recorded_at=datetime.now(UTC),
+                disk_total_bytes=disk_total_bytes,
+                disk_used_bytes=disk_used_bytes,
+                disk_free_bytes=disk_free_bytes,
+                disk_percent=disk_percent,
             )
             self._cached = (time.monotonic(), snapshot)
             return snapshot

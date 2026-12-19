@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from app.security.paths import resolve_within_root, validate_server_id
+from app.security.paths import PathSecurityError, resolve_within_root, validate_server_id
 
 if TYPE_CHECKING:
     from app.schemas.server import InitialGameSettings
@@ -229,6 +229,28 @@ def read_server_properties(data_dir: Path, server_id: str) -> ServerPropertiesDa
         properties[raw_key] = value
 
     return ServerPropertiesData(exists=True, properties=properties, locked_values=locked_values)
+
+
+def read_server_motd(data_dir: Path, server_id: str) -> str | None:
+    """Safely read only the raw 'motd' property value from server.properties."""
+    try:
+        server_dir = _resolve_server_dir(data_dir, server_id, create=False)
+        target = resolve_within_root(server_dir, "server.properties", allow_symlinks=False)
+        if not target.exists() or not target.is_file():
+            return None
+        text = target.read_text(encoding="utf-8", errors="replace")
+    except (PathSecurityError, OSError):
+        return None
+
+    motd: str | None = None
+    for line in text.splitlines():
+        parsed = _parse_property_line(line)
+        if parsed is None:
+            continue
+        raw_key, _sep, value = parsed
+        if raw_key.lower() == "motd":
+            motd = value
+    return motd
 
 
 def write_server_properties(

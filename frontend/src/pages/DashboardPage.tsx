@@ -184,12 +184,45 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
       {/* Host System Resources */}
       <HostResourcesBar resources={hostResources} />
 
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold text-vp-text">Minecraft Servers</h1>
-          <p className="text-sm text-vp-muted">
-            Manage containers, ports, and live consoles ({totalAll} total).
-          </p>
+      <div>
+        <h1 className="text-xl font-semibold text-vp-text">Minecraft Servers</h1>
+        <p className="text-sm text-vp-muted">
+          Manage containers, ports, and live consoles ({totalAll} total).
+        </p>
+      </div>
+
+      {/* Status filter pills & server actions */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          {STATUS_FILTERS.map((flt) => {
+            const count =
+              flt.key === "" ? totalAll : (data?.counts_by_state[flt.key] ?? 0);
+            const active = statusFilter === flt.key;
+            return (
+              <button
+                key={flt.key || "all"}
+                type="button"
+                onClick={() => {
+                  setStatusFilter(flt.key);
+                  setPage(1);
+                }}
+                className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  active
+                    ? "bg-vp-accent text-white"
+                    : "border border-vp-border bg-vp-surface text-vp-text-secondary hover:bg-vp-elevated"
+                }`}
+              >
+                <span>{flt.label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[11px] ${
+                    active ? "bg-vp-accent-dark text-white" : "bg-vp-surface-muted text-vp-muted"
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -214,39 +247,6 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
             + New Server
           </button>
         </div>
-      </div>
-
-      {/* Status filter pills */}
-      <div className="flex flex-wrap gap-2">
-        {STATUS_FILTERS.map((flt) => {
-          const count =
-            flt.key === "" ? totalAll : (data?.counts_by_state[flt.key] ?? 0);
-          const active = statusFilter === flt.key;
-          return (
-            <button
-              key={flt.key || "all"}
-              type="button"
-              onClick={() => {
-                setStatusFilter(flt.key);
-                setPage(1);
-              }}
-              className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                active
-                  ? "bg-vp-accent text-white"
-                  : "border border-vp-border bg-vp-surface text-vp-text-secondary hover:bg-vp-elevated"
-              }`}
-            >
-              <span>{flt.label}</span>
-              <span
-                className={`rounded-full px-1.5 py-0.5 text-[11px] ${
-                  active ? "bg-vp-accent-dark text-white" : "bg-vp-surface-muted text-vp-muted"
-                }`}
-              >
-                {count}
-              </span>
-            </button>
-          );
-        })}
       </div>
 
       {/* Search, type filter & sort bar */}

@@ -52,13 +52,22 @@ export default function App() {
   const [route, setRoute] = useState(() =>
     parseRoute(window.location.pathname, window.location.search),
   );
+  const [previousNonSettingsPath, setPreviousNonSettingsPath] = useState<string | null>(null);
 
   const navigate = useCallback((path: string) => {
-    const current = `${window.location.pathname}${window.location.search}`;
+    const currentPath = window.location.pathname;
+    const current = `${currentPath}${window.location.search}`;
+    const [pathname, query = ""] = path.split("?");
+    if (
+      (pathname === "/settings" || pathname === "/settings/") &&
+      currentPath !== "/settings" &&
+      currentPath !== "/settings/"
+    ) {
+      setPreviousNonSettingsPath(current);
+    }
     if (current !== path) {
       window.history.pushState({}, "", path);
     }
-    const [pathname, query = ""] = path.split("?");
     setRoute(parseRoute(pathname, query ? `?${query}` : ""));
   }, []);
 
@@ -236,17 +245,6 @@ export default function App() {
               >
                 Audit Log
               </button>
-              <button
-                type="button"
-                onClick={() => navigate("/settings")}
-                className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                  route.page === "settings"
-                    ? "bg-vp-accent text-white"
-                    : "text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
-                }`}
-              >
-                Settings
-              </button>
             </nav>
           </div>
 
@@ -269,6 +267,7 @@ export default function App() {
             <UserMenu
               username={user?.username ?? "Admin"}
               signingOut={signingOut}
+              isSettingsActive={route.page === "settings"}
               onOpenSettings={() => navigate("/settings")}
               onLogout={(allDevices) => void handleLogout(allDevices)}
             />
@@ -296,6 +295,14 @@ export default function App() {
             onRefreshHealth={() => void loadHealth()}
             onCheckUpdates={() => void loadUpdates(true)}
             onOpenUpdateModal={() => setUpdateModalOpen(true)}
+            backLabel={
+              previousNonSettingsPath?.startsWith("/servers/")
+                ? "Back to Server"
+                : previousNonSettingsPath?.startsWith("/audit")
+                  ? "Back to Audit Log"
+                  : "Back to Servers"
+            }
+            onBack={() => navigate(previousNonSettingsPath ?? "/")}
           />
         ) : (
           <ServerDetailPage
