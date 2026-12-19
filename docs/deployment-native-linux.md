@@ -128,6 +128,35 @@ Open `http://127.0.0.1:8000` (or access VoxelPod through your [reverse proxy](re
 
 ---
 
+## Upgrades & Backups
+
+### Upgrading VoxelPod
+
+Check [`CHANGELOG.md`](../CHANGELOG.md) for any changes to [`voxelpod.service`](examples/voxelpod.service) or [`docker-compose.socket-proxy-native.yml`](examples/docker-compose.socket-proxy-native.yml), then pull the target release tag (replace `<version>` with e.g. `0.2.3`), update dependencies, rebuild the frontend, and restart the service:
+
+```bash
+cd /opt/voxelpod
+sudo git fetch --tags && sudo git checkout v<version>
+sudo python3 -m pip install --no-cache-dir -r backend/requirements.txt
+sudo npm --prefix frontend ci && sudo npm --prefix frontend run build
+sudo systemctl restart voxelpod
+```
+
+- Database migrations run automatically on startup, and running Minecraft sibling containers keep running uninterrupted while `voxelpod` restarts.
+- You can also copy the exact commands for the latest release in **Settings → System Status & Updates**.
+- **Update `socket-proxy` separately when needed:**
+  ```bash
+  cd /opt/voxelpod-proxy
+  sudo docker compose pull && sudo docker compose up -d
+  ```
+
+### Backing up VoxelPod
+
+- **Minecraft worlds:** Use VoxelPod's built-in `.tar.zst` backup profiles and schedules (stored under `/srv/voxelpod/backups/`).
+- **Control plane, master key & config:** Back up `/srv/voxelpod/app/voxelpod.db` (recommended before major upgrades) and keep a separate backup of `/etc/voxelpod/master.key` and `/etc/voxelpod/voxelpod.env`.
+
+---
+
 ## Troubleshooting
 
 - **RCON connection timeouts:** Confirm `VOXELPOD_RCON_ADDRESS_MODE=bridge_ip` is set in `/etc/voxelpod/voxelpod.env` and that your host firewall allows traffic from the host to the `voxelpod-mc` bridge subnet on port `25575`.

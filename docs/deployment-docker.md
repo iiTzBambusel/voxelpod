@@ -48,17 +48,28 @@ Open `http://<server-ip>:8000` in your browser to create your admin account. Whe
 
 ### Upgrading VoxelPod
 
+From your VoxelPod directory (`cd voxelpod`), update the pinned version in `.env` (if present), pull the new image, and recreate the container:
+
 ```bash
-docker compose pull
+# If your .env pins VOXELPOD_VERSION, update it first (replace <version> with e.g. 0.2.3 or latest):
+sed -i 's/^VOXELPOD_VERSION=.*/VOXELPOD_VERSION=<version>/' .env
+docker compose pull voxelpod
 docker compose up -d
 ```
 
-Database migrations run automatically on startup.
+- **Running without a `.env` file?** Update the `VOXELPOD_VERSION` default in `docker-compose.yml` or run with `VOXELPOD_VERSION=<version> docker compose up -d`. If you already use `VOXELPOD_VERSION=latest`, skip the `sed` command.
+- **Update `socket-proxy` too:** Run `docker compose pull && docker compose up -d` instead of pulling only `voxelpod`.
+- **Compose file changes:** Check [`CHANGELOG.md`](../CHANGELOG.md) before upgrading. If [`docker-compose.yml`](../docker-compose.yml) changed in a release (for example, new logging or `socket-proxy` settings), re-download it for the target tag without touching `./data`, `./secrets`, or `.env`:
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v<version>/docker-compose.yml -o docker-compose.yml
+  ```
+- **Portainer / Dockge / stack UIs:** Update `VOXELPOD_VERSION` under **Environment variables** (or update the stack YAML) and redeploy with image re-pull enabled.
+- **Zero-downtime for Minecraft servers:** Database migrations run automatically on startup, and running Minecraft sibling containers keep running uninterrupted while VoxelPod restarts. You can also check for updates and copy the exact commands for the latest release in **Settings → System Status & Updates**.
 
 ### Backing up VoxelPod
 
 - **Minecraft worlds:** Use VoxelPod's built-in `.tar.zst` backup profiles and schedules (stored under `data/backups/`).
-- **Control plane & master key:** Back up `data/app/voxelpod.db` and keep a separate backup of `secrets/master.key`.
+- **Control plane & master key:** Back up `data/app/voxelpod.db` (recommended before major upgrades), keep a separate backup of `secrets/master.key`, and save `.env` if you customized it.
 
 ---
 
