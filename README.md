@@ -16,7 +16,7 @@ VoxelPod runs each Minecraft instance as an isolated sibling container (`itzg/mi
 
 ## Features (v0.2.4)
 
-- **Container-per-Server Isolation:** Manages each Minecraft server in a dedicated non-root sibling container (`CapDrop: ALL`, `no-new-privileges:true`, dynamic memory headroom, configurable per-server Docker log rotation) behind a restricted `wollomatic/socket-proxy`.
+- **Container-per-Server Isolation:** Manages each Minecraft server in a dedicated non-root sibling container (`CapDrop: ALL`, `no-new-privileges:true`, dynamic memory headroom, automatic Docker log rotation) behind a restricted `wollomatic/socket-proxy`.
 - **Dashboard Overview & Custom Order:** Reorder servers freely via drag-and-drop (desktop + keyboard) or mobile arrows with persistent SQLite ordering, alongside live per-server RAM bars, online player counts/tooltips, and directory sizes.
 - **Server Lifecycle & Wizard:** Create, start, stop, restart, edit, and recreate **Vanilla**, **Paper**, **Fabric**, **NeoForge**, and **Forge** servers with searchable version selection (including offline fallback), automatic port allocation (no manual Compose port-range mapping required), explicit EULA confirmation, an optional 2-step Game Settings wizard, optional Aikar's JVM flags, and automatic archived log retention (`logs/*.log.gz`).
 - **Server & World Archive Import:** Upload existing `.zip`, `.tar.gz`, `.tgz`, or `.tar.zst` worlds or full server archives to create new Base or Modpack servers with automatic lossless Paper/Spigot ↔ Vanilla/Fabric/Forge dimension conversion and hardened `server.properties` import.
@@ -30,15 +30,15 @@ VoxelPod runs each Minecraft instance as an isolated sibling container (`itzg/mi
 
 ## Quick Start
 
-### Option 1: One-Line Installer (Linux)
+### Option 1: One-Line Installer (Docker)
 
-Run the installer, press Enter once to accept the detected defaults, and open the printed URL:
+Run the Docker Compose quick installer, press Enter once to accept the detected defaults, and open the printed URL:
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/main/scripts/install.sh && bash install.sh
 ```
 
-### Option 2: Docker Compose
+### Option 2: Manual Docker Compose
 
 Create the host folders (`./data` and `./secrets`), download `docker-compose.yml`, and start VoxelPod — the master encryption key and server ports are initialized automatically:
 
