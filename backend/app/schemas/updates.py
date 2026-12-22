@@ -16,6 +16,7 @@ class UpdateCheckResponse(BaseModel):
     enabled: bool
     current_version: str
     deployment_mode: DeploymentMode = "docker"
+    running_image_tag: str | None = None
     latest_version: str | None = None
     update_available: bool = False
     release_name: str | None = None

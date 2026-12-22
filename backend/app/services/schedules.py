@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import secrets
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -27,11 +28,13 @@ from app.schemas.backup import (
 from app.services.audit import AuditService, sanitize_rcon_command
 from app.services.backups import BackupManager
 from app.services.server_import import cleanup_expired_imports
+from app.services.server_logs import prune_all_servers_mc_logs
 from app.services.server_manager import (
     ServerConflictError,
     ServerManager,
     ServerNotFoundError,
 )
+from app.services.system_logs import SystemLogManager, get_system_log_retention_config
 
 logger = logging.getLogger("voxelpod.schedules")
 
@@ -103,12 +106,16 @@ class ScheduleManager:
         backup_manager: BackupManager,
         settings: Settings,
         audit_service: AuditService | None = None,
+        on_server_logs_pruned: Callable[[str], None] | None = None,
+        system_logs: SystemLogManager | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._server_manager = server_manager
         self._backup_manager = backup_manager
         self._settings = settings
         self._audit_service = audit_service
+        self._on_server_logs_pruned = on_server_logs_pruned
+        self._system_logs = system_logs
         self._scheduler = AsyncIOScheduler(timezone=UTC)
         self._started = False
 
@@ -138,6 +145,15 @@ class ScheduleManager:
             max_instances=1,
         )
 
+        self._scheduler.add_job(
+            self._prune_server_mc_logs,
+            trigger=CronTrigger(hour=3, minute=45, timezone=UTC),
+            id="system:server_logs_prune",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+        )
+
         async with self._session_factory() as db:
             schedules = list(
                 (await db.execute(select(ServerSchedule).where(ServerSchedule.enabled.is_(True))))
@@ -153,6 +169,20 @@ class ScheduleManager:
             self._settings.data_dir,
             self._settings.import_staging_ttl_minutes,
         )
+
+    async def _prune_server_mc_logs(self) -> None:
+        await prune_all_servers_mc_logs(
+            self._session_factory,
+            self._settings.data_dir,
+            on_server_pruned=self._on_server_logs_pruned,
+        )
+        if self._system_logs is not None:
+            retention_days, _ = await get_system_log_retention_config(
+                self._session_factory,
+                self._settings.system_log_retention_days,
+            )
+            await asyncio.to_thread(self._system_logs.rotate_if_previous_day)
+            await asyncio.to_thread(self._system_logs.prune_old_logs, retention_days)
 
     async def shutdown(self) -> None:
         """Shut down APScheduler cleanly without waiting for long jobs."""

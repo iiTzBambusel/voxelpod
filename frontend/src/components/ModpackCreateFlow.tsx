@@ -9,13 +9,14 @@ import type {
   ModpackVersion,
 } from "../types/modpack";
 import type { InitialGameSettings, Server, ServerMetaResponse } from "../types/server";
-import { formatDownloads, JAVA_IMAGE_OPTIONS } from "../utils/format";
+import { formatDownloads } from "../utils/format";
 import {
   DEFAULT_GAME_SETTINGS,
   validateGameSettings,
 } from "../utils/gameSettings";
 import { GameSettingsFields } from "./GameSettingsFields";
 import { RamOvercommitNotice } from "./RamOvercommitNotice";
+import { ServerAdvancedSettings } from "./ServerAdvancedSettings";
 
 interface ModpackCreateFlowProps {
   meta: ServerMetaResponse | null;
@@ -75,6 +76,7 @@ export function ModpackCreateFlow({
   const [image, setImage] = useState("itzg/minecraft-server:latest");
   const [acceptEula, setAcceptEula] = useState(false);
   const [autoStart, setAutoStart] = useState(false);
+  const [mcLogRetentionDays, setMcLogRetentionDays] = useState(30);
   const [gameSettings, setGameSettings] = useState<InitialGameSettings>({
     ...DEFAULT_GAME_SETTINGS,
   });
@@ -307,6 +309,13 @@ export function ModpackCreateFlow({
     if (!acceptEula) {
       errors.acceptEula = "You must accept the Minecraft EULA to continue.";
     }
+    if (
+      !Number.isFinite(mcLogRetentionDays) ||
+      mcLogRetentionDays < 0 ||
+      mcLogRetentionDays > 3650
+    ) {
+      errors.mcLogRetentionDays = "Must be between 0 and 3650 days.";
+    }
     return { errors, parsedPort };
   }
 
@@ -348,6 +357,7 @@ export function ModpackCreateFlow({
         server_name: serverName.trim(),
         memory_mb: memoryMb,
         use_aikar_flags: useAikarFlags,
+        mc_log_retention_days: mcLogRetentionDays,
         host_port: parsedPort,
         image,
         accept_eula: true,
@@ -586,27 +596,17 @@ export function ModpackCreateFlow({
           )}
         </div>
 
-        <details className="rounded-lg border border-vp-border bg-vp-surface-muted p-3">
-          <summary className="cursor-pointer text-xs font-medium text-vp-text-secondary">
-            Advanced: Java Runtime (
-            {JAVA_IMAGE_OPTIONS.find((o) => o.value === image)?.label ?? image})
-          </summary>
-          <div className="mt-2.5">
-            <select
-              id="mp-image"
-              aria-label="Java Runtime"
-              value={image}
-              onChange={(e) => setImage(e.target.value)}
-              className="mt-1 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 text-xs text-vp-text focus:border-vp-accent focus:outline-none"
-            >
-              {JAVA_IMAGE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </details>
+        <ServerAdvancedSettings
+          idPrefix="mp"
+          image={image}
+          onImageChange={setImage}
+          retentionDays={mcLogRetentionDays}
+          onRetentionDaysChange={setMcLogRetentionDays}
+          retentionError={fieldErrors.mcLogRetentionDays}
+          onClearRetentionError={() =>
+            setFieldErrors((prev) => ({ ...prev, mcLogRetentionDays: "" }))
+          }
+        />
 
         {isJava8CurseForge && (
           <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">

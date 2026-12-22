@@ -1,9 +1,18 @@
-import { useCallback, useEffect, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { ApiError } from "../api/client";
 import {
   fetchHostResources,
   fetchServerMeta,
+  fetchServerMetrics,
   listServers,
+  reorderServers,
   restartServer,
   startServer,
   stopServer,
@@ -12,6 +21,8 @@ import { CreateServerModal } from "../components/CreateServerModal";
 import { HostResourcesBar } from "../components/HostResourcesBar";
 import { ImportServerModal } from "../components/ImportServerModal";
 import { OperationBadge, RuntimeStateBadge } from "../components/ServerBadges";
+import { ServerPlayersCell } from "../components/ServerPlayersCell";
+import { ServerRamCell } from "../components/ServerRamCell";
 import { StartOvercommitModal } from "../components/StartOvercommitModal";
 import type {
   HostResourcesResponse,
@@ -19,8 +30,9 @@ import type {
   Server,
   ServerListResponse,
   ServerMetaResponse,
+  ServerOverviewMetrics,
 } from "../types/server";
-import { formatServerType, resolveDisplayVersion } from "../utils/format";
+import { formatBytes, formatServerType, resolveDisplayVersion } from "../utils/format";
 
 interface DashboardPageProps {
   onOpenServer: (serverId: string) => void;
@@ -36,8 +48,17 @@ const STATUS_FILTERS: Array<{ key: string; label: string }> = [
   { key: "error", label: "Error" },
 ];
 
+function arrayMove<T>(items: T[], fromIndex: number, toIndex: number): T[] {
+  const copy = [...items];
+  const [moved] = copy.splice(fromIndex, 1);
+  if (moved === undefined) return copy;
+  copy.splice(toIndex, 0, moved);
+  return copy;
+}
+
 export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPageProps) {
   const [data, setData] = useState<ServerListResponse | null>(null);
+  const [metricsByServer, setMetricsByServer] = useState<Record<string, ServerOverviewMetrics>>({});
   const [meta, setMeta] = useState<ServerMetaResponse | null>(null);
   const [hostResources, setHostResources] = useState<HostResourcesResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -53,13 +74,35 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
-  const [sort, setSort] = useState<NonNullable<ListServersParams["sort"]>>("created_at");
-  const [order, setOrder] = useState<NonNullable<ListServersParams["order"]>>("desc");
+  const [sort, setSort] = useState<NonNullable<ListServersParams["sort"]>>("custom");
+  const [order, setOrder] = useState<NonNullable<ListServersParams["order"]>>("asc");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+
+  // Drag & Drop / Keyboard reorder state
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dropIndicatorRect, setDropIndicatorRect] = useState<{
+    left: number;
+    top: number;
+    width: number;
+  } | null>(null);
+  const [keyboardGrabbedId, setKeyboardGrabbedId] = useState<string | null>(null);
+  const [liveAnnouncement, setLiveAnnouncement] = useState("");
+
+  const isDraggingRef = useRef(false);
+  const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
+  const handleRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const dragSessionRef = useRef<{
+    serverId: string;
+    pointerId: number;
+    handleEl: HTMLButtonElement;
+    sourceIndex: number;
+    targetIndex: number;
+  } | null>(null);
+  const keyboardOriginalOrderRef = useRef<Server[] | null>(null);
 
   const loadServers = useCallback(
     async (silent = false) => {
@@ -73,8 +116,8 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
           mc_type: typeFilter || undefined,
           sort,
           order,
-          page,
-          page_size: pageSize,
+          page: sort === "custom" ? 1 : page,
+          page_size: sort === "custom" ? 500 : pageSize,
         });
         setData(res);
         setError(null);
@@ -92,6 +135,15 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
     },
     [search, statusFilter, typeFilter, sort, order, page, pageSize],
   );
+
+  const loadMetrics = useCallback(async () => {
+    try {
+      const res = await fetchServerMetrics();
+      setMetricsByServer(res.items);
+    } catch {
+      // Non-fatal; cells fall back cleanly to configured limits/dashes.
+    }
+  }, []);
 
   const loadMeta = useCallback(async () => {
     try {
@@ -118,17 +170,249 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
   useEffect(() => {
     void loadMeta();
     void loadHostResources();
-  }, [loadMeta, loadHostResources]);
+    void loadMetrics();
+  }, [loadMeta, loadHostResources, loadMetrics]);
 
   useEffect(() => {
     const interval = window.setInterval(() => {
-      if (!document.hidden) {
+      if (!document.hidden && !isDraggingRef.current) {
         void loadServers(true);
         void loadHostResources();
+        void loadMetrics();
       }
     }, 5000);
     return () => window.clearInterval(interval);
-  }, [loadServers, loadHostResources]);
+  }, [loadServers, loadHostResources, loadMetrics]);
+
+  const commitOrder = useCallback(
+    async (nextItems: Server[], previousItems: Server[]) => {
+      setData((prev) => (prev ? { ...prev, items: nextItems } : prev));
+      try {
+        await reorderServers(nextItems.map((srv) => srv.id));
+        setError(null);
+      } catch (err) {
+        setData((prev) => (prev ? { ...prev, items: previousItems } : prev));
+        setError(err instanceof ApiError ? err.message : "Failed to save server order.");
+      }
+    },
+    [],
+  );
+
+  const cleanupPointerDrag = useCallback(() => {
+    const session = dragSessionRef.current;
+    if (session) {
+      try {
+        if (session.handleEl.hasPointerCapture(session.pointerId)) {
+          session.handleEl.releasePointerCapture(session.pointerId);
+        }
+      } catch {
+        // Ignore if pointer capture already ended
+      }
+    }
+    dragSessionRef.current = null;
+    isDraggingRef.current = false;
+    setDraggingId(null);
+    setDropIndicatorRect(null);
+    document.documentElement.classList.remove("vp-dragging");
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      document.documentElement.classList.remove("vp-dragging");
+    };
+  }, []);
+
+  const canReorder =
+    sort === "custom" &&
+    !search.trim() &&
+    !statusFilter &&
+    !typeFilter &&
+    (data?.items.length ?? 0) > 1;
+
+  function computeDropSpot(clientY: number, items: Server[], sourceIndex: number): {
+    targetIndex: number;
+    rect: { left: number; top: number; width: number } | null;
+  } {
+    let insertBefore = items.length;
+    for (let i = 0; i < items.length; i++) {
+      const row = rowRefs.current[items[i].id];
+      if (!row) continue;
+      const box = row.getBoundingClientRect();
+      const midpoint = box.top + box.height / 2;
+      if (clientY < midpoint) {
+        insertBefore = i;
+        break;
+      }
+    }
+
+    const targetIndex = insertBefore > sourceIndex ? insertBefore - 1 : insertBefore;
+    if (targetIndex === sourceIndex) {
+      return { targetIndex, rect: null };
+    }
+
+    if (insertBefore < items.length) {
+      const refRow = rowRefs.current[items[insertBefore].id];
+      if (refRow) {
+        const box = refRow.getBoundingClientRect();
+        return { targetIndex, rect: { left: box.left, top: box.top, width: box.width } };
+      }
+    }
+    const lastRow = rowRefs.current[items[items.length - 1].id];
+    if (lastRow) {
+      const box = lastRow.getBoundingClientRect();
+      return { targetIndex, rect: { left: box.left, top: box.bottom, width: box.width } };
+    }
+    return { targetIndex, rect: null };
+  }
+
+  function handleDragPointerDown(
+    event: ReactPointerEvent<HTMLButtonElement>,
+    serverId: string,
+    index: number,
+  ) {
+    if (!canReorder || event.button !== 0 || !data) return;
+    event.preventDefault();
+    event.stopPropagation();
+
+    const handleEl = event.currentTarget;
+    try {
+      handleEl.setPointerCapture(event.pointerId);
+    } catch {
+      // Ignore on unsupported synthetic events
+    }
+
+    dragSessionRef.current = {
+      serverId,
+      pointerId: event.pointerId,
+      handleEl,
+      sourceIndex: index,
+      targetIndex: index,
+    };
+    isDraggingRef.current = true;
+    setDraggingId(serverId);
+    setKeyboardGrabbedId(null);
+    document.documentElement.classList.add("vp-dragging");
+  }
+
+  function handleDragPointerMove(event: ReactPointerEvent<HTMLButtonElement>) {
+    const session = dragSessionRef.current;
+    if (!session || event.pointerId !== session.pointerId || !data) return;
+    const { targetIndex, rect } = computeDropSpot(event.clientY, data.items, session.sourceIndex);
+    session.targetIndex = targetIndex;
+    setDropIndicatorRect(rect);
+  }
+
+  function handleDragPointerUp(event: ReactPointerEvent<HTMLButtonElement>) {
+    const session = dragSessionRef.current;
+    if (!session || event.pointerId !== session.pointerId || !data) return;
+    const { sourceIndex, targetIndex, serverId } = session;
+    cleanupPointerDrag();
+    if (targetIndex !== sourceIndex) {
+      const prevItems = data.items;
+      const nextItems = arrayMove(prevItems, sourceIndex, targetIndex);
+      const movedSrv = prevItems[sourceIndex];
+      setLiveAnnouncement(
+        `Moved ${movedSrv?.name ?? serverId} to position ${targetIndex + 1} of ${nextItems.length}.`,
+      );
+      void commitOrder(nextItems, prevItems);
+    }
+  }
+
+  function handleDragPointerCancel(event: ReactPointerEvent<HTMLButtonElement>) {
+    const session = dragSessionRef.current;
+    if (!session || event.pointerId !== session.pointerId) return;
+    cleanupPointerDrag();
+  }
+
+  useEffect(() => {
+    if (!draggingId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        cleanupPointerDrag();
+        setLiveAnnouncement("Reordering cancelled.");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [draggingId, cleanupPointerDrag]);
+
+  function handleHandleKeyDown(
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    server: Server,
+    index: number,
+  ) {
+    if (!canReorder || !data) return;
+
+    if (event.key === " " || event.key === "Enter") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (keyboardGrabbedId === server.id) {
+        const original = keyboardOriginalOrderRef.current;
+        setKeyboardGrabbedId(null);
+        keyboardOriginalOrderRef.current = null;
+        if (original && original.map((s) => s.id).join(",") !== data.items.map((s) => s.id).join(",")) {
+          setLiveAnnouncement(
+            `Dropped ${server.name} at position ${index + 1} of ${data.items.length}.`,
+          );
+          void commitOrder(data.items, original);
+        } else {
+          setLiveAnnouncement(`Dropped ${server.name} at position ${index + 1}.`);
+        }
+      } else {
+        keyboardOriginalOrderRef.current = [...data.items];
+        setKeyboardGrabbedId(server.id);
+        setLiveAnnouncement(
+          `Grabbed ${server.name}, position ${index + 1} of ${data.items.length}. Use Up and Down arrows to move, Space or Enter to drop, Escape to cancel.`,
+        );
+      }
+      return;
+    }
+
+    if (keyboardGrabbedId !== server.id) return;
+
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      const original = keyboardOriginalOrderRef.current;
+      setKeyboardGrabbedId(null);
+      keyboardOriginalOrderRef.current = null;
+      if (original) {
+        setData((prev) => (prev ? { ...prev, items: original } : prev));
+      }
+      setLiveAnnouncement(`Reordering cancelled for ${server.name}.`);
+      return;
+    }
+
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      event.preventDefault();
+      event.stopPropagation();
+      const delta = event.key === "ArrowUp" ? -1 : 1;
+      const targetIndex = index + delta;
+      if (targetIndex < 0 || targetIndex >= data.items.length) return;
+      const nextItems = arrayMove(data.items, index, targetIndex);
+      setData((prev) => (prev ? { ...prev, items: nextItems } : prev));
+      setLiveAnnouncement(
+        `Moved ${server.name} to position ${targetIndex + 1} of ${nextItems.length}.`,
+      );
+      window.requestAnimationFrame(() => {
+        handleRefs.current[server.id]?.focus({ preventScroll: true });
+      });
+    }
+  }
+
+  function handleMobileMove(index: number, delta: -1 | 1) {
+    if (!canReorder || !data) return;
+    const targetIndex = index + delta;
+    if (targetIndex < 0 || targetIndex >= data.items.length) return;
+    const prevItems = data.items;
+    const nextItems = arrayMove(prevItems, index, targetIndex);
+    const movedSrv = prevItems[index];
+    setLiveAnnouncement(
+      `Moved ${movedSrv?.name ?? "server"} to position ${targetIndex + 1} of ${nextItems.length}.`,
+    );
+    void commitOrder(nextItems, prevItems);
+  }
 
   async function handleQuickAction(
     server: Server,
@@ -165,7 +449,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
         await restartServer(server.id);
       }
       setOvercommitPrompt(null);
-      await Promise.all([loadServers(true), loadHostResources()]);
+      await Promise.all([loadServers(true), loadHostResources(), loadMetrics()]);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
@@ -181,13 +465,29 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
 
   return (
     <div className="space-y-5">
+      <div className="sr-only" aria-live="polite">
+        {liveAnnouncement}
+      </div>
+
+      {dropIndicatorRect && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed z-50 h-0.5 bg-vp-accent shadow-[0_0_8px_var(--vp-accent)]"
+          style={{
+            left: `${dropIndicatorRect.left}px`,
+            top: `${dropIndicatorRect.top}px`,
+            width: `${dropIndicatorRect.width}px`,
+          }}
+        />
+      )}
+
       {/* Host System Resources */}
       <HostResourcesBar resources={hostResources} />
 
       <div>
         <h1 className="text-xl font-semibold text-vp-text">Minecraft Servers</h1>
         <p className="text-sm text-vp-muted">
-          Manage containers, ports, and live consoles ({totalAll} total).
+          Manage containers, resources, and live consoles ({totalAll} total).
         </p>
       </div>
 
@@ -300,9 +600,9 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
             }}
             className="w-full min-w-0 rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 text-sm text-vp-text-secondary focus:border-vp-accent focus:outline-none sm:w-auto"
           >
+            <option value="custom:asc">Custom Order</option>
             <option value="created_at:desc">Newest first</option>
             <option value="name:asc">Name (A-Z)</option>
-            <option value="host_port:asc">Port (Low-High)</option>
             <option value="runtime_state:asc">Status</option>
             <option value="memory_mb:desc">RAM (High-Low)</option>
           </select>
@@ -341,25 +641,100 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
             <table className="w-full border-collapse text-left text-sm">
               <thead className="border-b border-vp-border bg-vp-surface-muted text-xs text-vp-muted">
                 <tr>
+                  {sort === "custom" && (
+                    <th className="w-9 px-2 py-3 text-center font-medium">
+                      <span className="sr-only">Order</span>
+                    </th>
+                  )}
                   <th className="px-4 py-3 font-medium">Server</th>
                   <th className="px-4 py-3 font-medium">Type &amp; Version</th>
-                  <th className="px-4 py-3 font-medium">Port</th>
                   <th className="px-4 py-3 font-medium">RAM</th>
+                  <th className="px-4 py-3 font-medium">Players</th>
+                  <th className="px-4 py-3 font-medium">Size</th>
                   <th className="px-4 py-3 font-medium">Status</th>
                   <th className="px-4 py-3 text-right font-medium">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-vp-border">
-                {data.items.map((srv) => {
+                {data.items.map((srv, index) => {
                   const locked = srv.active_operation !== "none" || actionBusyId === srv.id;
                   const isRunning =
                     srv.runtime_state === "running" || srv.runtime_state === "starting";
+                  const srvMetric = metricsByServer[srv.id] ?? null;
+                  const isGrabbed =
+                    draggingId === srv.id || keyboardGrabbedId === srv.id;
+
                   return (
                     <tr
                       key={srv.id}
+                      ref={(el) => {
+                        rowRefs.current[srv.id] = el;
+                      }}
                       onClick={() => onOpenServer(srv.id)}
-                      className="cursor-pointer transition-colors hover:bg-vp-surface-muted/70"
+                      className={`cursor-pointer transition-colors hover:bg-vp-surface-muted/70 ${
+                        isGrabbed ? "bg-vp-accent-soft/60 ring-1 ring-inset ring-vp-accent/50" : ""
+                      }`}
                     >
+                      {sort === "custom" && (
+                        <td
+                          className="px-2 py-3.5 text-center"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            ref={(el) => {
+                              handleRefs.current[srv.id] = el;
+                            }}
+                            type="button"
+                            disabled={!canReorder}
+                            aria-label={`Reorder ${srv.name}`}
+                            aria-pressed={keyboardGrabbedId === srv.id}
+                            title={
+                              canReorder
+                                ? "Drag to reorder (or Space/Enter + Arrow keys)"
+                                : "Clear search and filters to reorder"
+                            }
+                            onPointerDown={(e) => handleDragPointerDown(e, srv.id, index)}
+                            onPointerMove={handleDragPointerMove}
+                            onPointerUp={handleDragPointerUp}
+                            onPointerCancel={handleDragPointerCancel}
+                            onKeyDown={(e) => handleHandleKeyDown(e, srv, index)}
+                            onBlur={() => {
+                              if (keyboardGrabbedId === srv.id) {
+                                const original = keyboardOriginalOrderRef.current;
+                                setKeyboardGrabbedId(null);
+                                keyboardOriginalOrderRef.current = null;
+                                if (
+                                  original &&
+                                  original.map((s) => s.id).join(",") !==
+                                    data.items.map((s) => s.id).join(",")
+                                ) {
+                                  void commitOrder(data.items, original);
+                                }
+                              }
+                            }}
+                            className={`vp-drag-handle inline-flex h-7 w-7 items-center justify-center rounded-md text-vp-subtle transition hover:bg-vp-elevated hover:text-vp-text focus:outline-none focus-visible:ring-2 focus-visible:ring-vp-accent disabled:cursor-not-allowed disabled:opacity-30 ${
+                              keyboardGrabbedId === srv.id
+                                ? "bg-vp-accent text-white"
+                                : ""
+                            }`}
+                          >
+                            <svg
+                              aria-hidden="true"
+                              viewBox="0 0 16 16"
+                              fill="currentColor"
+                              className="h-4 w-4"
+                            >
+                              <circle cx="5.5" cy="3.5" r="1.2" />
+                              <circle cx="10.5" cy="3.5" r="1.2" />
+                              <circle cx="5.5" cy="8" r="1.2" />
+                              <circle cx="10.5" cy="8" r="1.2" />
+                              <circle cx="5.5" cy="12.5" r="1.2" />
+                              <circle cx="10.5" cy="12.5" r="1.2" />
+                            </svg>
+                          </button>
+                        </td>
+                      )}
+
                       <th scope="row" className="px-4 py-3.5 font-normal">
                         <button
                           type="button"
@@ -410,10 +785,23 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                           })()
                         )}
                       </td>
-                      <td className="px-4 py-3.5 font-mono text-xs text-vp-text-secondary">
-                        :{srv.host_port}
+                      <td className="px-4 py-3.5">
+                        <ServerRamCell
+                          runtimeState={srv.runtime_state}
+                          configuredMemoryMb={srv.memory_mb}
+                          useAikarFlags={srv.use_aikar_flags}
+                          metrics={srvMetric}
+                        />
                       </td>
-                      <td className="px-4 py-3.5 text-xs text-vp-text-secondary">{srv.memory_mb} MB</td>
+                      <td className="px-4 py-3.5">
+                        <ServerPlayersCell
+                          runtimeState={srv.runtime_state}
+                          metrics={srvMetric}
+                        />
+                      </td>
+                      <td className="px-4 py-3.5 whitespace-nowrap font-mono text-xs text-vp-text-secondary">
+                        {formatBytes(srvMetric?.disk_usage_bytes ?? null)}
+                      </td>
                       <td className="px-4 py-3.5">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <RuntimeStateBadge
@@ -487,10 +875,12 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
 
           {/* Mobile cards */}
           <div className="space-y-3 md:hidden">
-            {data.items.map((srv) => {
+            {data.items.map((srv, index) => {
               const locked = srv.active_operation !== "none" || actionBusyId === srv.id;
               const isRunning =
                 srv.runtime_state === "running" || srv.runtime_state === "starting";
+              const srvMetric = metricsByServer[srv.id] ?? null;
+
               return (
                 <div
                   key={srv.id}
@@ -509,11 +899,42 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                       >
                         {srv.name}
                       </button>
-                      <p className="font-mono text-xs text-vp-subtle">
-                        {srv.id} · :{srv.host_port}
-                      </p>
+                      <p className="font-mono text-xs text-vp-subtle">{srv.id}</p>
                     </div>
-                    <RuntimeStateBadge state={srv.runtime_state} health={srv.runtime_health} />
+                    <div className="flex items-center gap-1.5">
+                      {canReorder && (
+                        <div
+                          className="inline-flex items-center gap-1"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            disabled={index === 0}
+                            aria-label={`Move ${srv.name} up`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleMobileMove(index, -1);
+                            }}
+                            className="rounded-md border border-vp-border-strong bg-vp-surface-muted px-2 py-1 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-30"
+                          >
+                            &uarr;
+                          </button>
+                          <button
+                            type="button"
+                            disabled={index === data.items.length - 1}
+                            aria-label={`Move ${srv.name} down`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleMobileMove(index, 1);
+                            }}
+                            className="rounded-md border border-vp-border-strong bg-vp-surface-muted px-2 py-1 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-30"
+                          >
+                            &darr;
+                          </button>
+                        </div>
+                      )}
+                      <RuntimeStateBadge state={srv.runtime_state} health={srv.runtime_health} />
+                    </div>
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-vp-muted">
                     <span>
@@ -521,10 +942,30 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                         ? `${formatServerType(srv.mc_type)} · ${srv.modpack_name ?? srv.modpack_project_id} (${srv.modpack_version_name ?? "Latest"})`
                         : `${formatServerType(srv.mc_type)} ${resolveDisplayVersion(srv.mc_version, srv.detected_mc_version).primary}`}
                     </span>
-                    <span>·</span>
-                    <span>{srv.memory_mb} MB</span>
                     <OperationBadge operation={srv.active_operation} />
                   </div>
+
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-vp-border/70 pt-2.5 text-xs">
+                    <ServerRamCell
+                      runtimeState={srv.runtime_state}
+                      configuredMemoryMb={srv.memory_mb}
+                      useAikarFlags={srv.use_aikar_flags}
+                      metrics={srvMetric}
+                    />
+                    <div className="flex items-center gap-3">
+                      <span className="inline-flex items-center gap-1 text-vp-muted">
+                        <span>Players:</span>
+                        <ServerPlayersCell
+                          runtimeState={srv.runtime_state}
+                          metrics={srvMetric}
+                        />
+                      </span>
+                      <span className="font-mono text-vp-muted">
+                        {formatBytes(srvMetric?.disk_usage_bytes ?? null)}
+                      </span>
+                    </div>
+                  </div>
+
                   <div
                     className="mt-3 flex flex-wrap gap-2"
                     onClick={(e) => e.stopPropagation()}
@@ -570,45 +1011,47 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
             })}
           </div>
 
-          {/* Pagination */}
-          <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-vp-muted">
-            <div className="flex items-center gap-2">
-              <span>
-                Page {data.page} of {data.total_pages} ({data.total} servers)
-              </span>
-              <select
-                aria-label="Items per page"
-                value={pageSize}
-                onChange={(e) => {
-                  setPageSize(Number.parseInt(e.target.value, 10));
-                  setPage(1);
-                }}
-                className="rounded border border-vp-border-strong bg-vp-surface px-2 py-1 text-vp-text-secondary"
-              >
-                <option value={10}>10 / page</option>
-                <option value={20}>20 / page</option>
-                <option value={50}>50 / page</option>
-              </select>
+          {/* Pagination (hidden in Custom Order mode) */}
+          {sort !== "custom" && (
+            <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-vp-muted">
+              <div className="flex items-center gap-2">
+                <span>
+                  Page {data.page} of {data.total_pages} ({data.total} servers)
+                </span>
+                <select
+                  aria-label="Items per page"
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number.parseInt(e.target.value, 10));
+                    setPage(1);
+                  }}
+                  className="rounded border border-vp-border-strong bg-vp-surface px-2 py-1 text-vp-text-secondary"
+                >
+                  <option value={10}>10 / page</option>
+                  <option value={20}>20 / page</option>
+                  <option value={50}>50 / page</option>
+                </select>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={data.page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="rounded-lg border border-vp-border-strong bg-vp-surface px-3 py-1 text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={data.page >= data.total_pages}
+                  onClick={() => setPage((p) => Math.min(data.total_pages, p + 1))}
+                  className="rounded-lg border border-vp-border-strong bg-vp-surface px-3 py-1 text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={data.page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="rounded-lg border border-vp-border-strong bg-vp-surface px-3 py-1 text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                disabled={data.page >= data.total_pages}
-                onClick={() => setPage((p) => Math.min(data.total_pages, p + 1))}
-                className="rounded-lg border border-vp-border-strong bg-vp-surface px-3 py-1 text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
-              >
-                Next
-              </button>
-            </div>
-          </div>
+          )}
         </>
       )}
 
@@ -621,6 +1064,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
           void loadServers(true);
           void loadMeta();
           void loadHostResources();
+          void loadMetrics();
         }}
       />
 
@@ -633,6 +1077,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
           void loadServers(true);
           void loadMeta();
           void loadHostResources();
+          void loadMetrics();
         }}
       />
 

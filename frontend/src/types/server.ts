@@ -36,6 +36,8 @@ export interface Server {
   image: string;
   memory_mb: number;
   use_aikar_flags: boolean;
+  sort_order: number;
+  mc_log_retention_days: number;
   host_port: number;
   container_id: string | null;
   runtime_state: RuntimeState;
@@ -148,6 +150,7 @@ export interface ServerCreatePayload {
   mc_version: string;
   memory_mb: number;
   use_aikar_flags?: boolean;
+  mc_log_retention_days?: number;
   host_port: number | null;
   image: string;
   accept_eula: true;
@@ -161,6 +164,7 @@ export interface ServerUpdatePayload {
   mc_version?: string;
   memory_mb?: number;
   use_aikar_flags?: boolean;
+  mc_log_retention_days?: number;
   host_port?: number;
   image?: string;
   modpack_version_id?: string | null;
@@ -177,8 +181,24 @@ export interface ListServersParams {
   search?: string;
   status?: string;
   mc_type?: string;
-  sort?: "created_at" | "name" | "host_port" | "runtime_state" | "memory_mb";
+  sort?: "custom" | "created_at" | "name" | "host_port" | "runtime_state" | "memory_mb";
   order?: "asc" | "desc";
   page?: number;
   page_size?: number;
+}
+
+export interface ServerOverviewMetrics {
+  memory_usage_bytes: number;
+  memory_limit_bytes: number;
+  memory_percent: number;
+  configured_memory_mb: number;
+  players_online: number | null;
+  players_max: number | null;
+  online_players: string[];
+  disk_usage_bytes: number | null;
+}
+
+export interface ServerOverviewMetricsResponse {
+  items: Record<string, ServerOverviewMetrics>;
+  recorded_at: string;
 }

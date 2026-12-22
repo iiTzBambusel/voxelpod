@@ -34,7 +34,9 @@ from app.schemas.server import (
     ServerCreateRequest,
     ServerListResponse,
     ServerMetaResponse,
+    ServerOrderUpdateRequest,
     ServerOut,
+    ServerOverviewMetricsResponse,
     ServerStatsResponse,
     ServerType,
     ServerUpdateRequest,
@@ -59,6 +61,7 @@ from app.services.server_manager import (
     ServerNotFoundError,
     ServerOperationError,
 )
+from app.services.server_metrics import ServerOverviewMetricsService
 from app.services.server_properties import (
     ConfigValidationError,
     ManagedPropertyError,
@@ -192,7 +195,7 @@ async def list_servers(
     sort: Annotated[SortField, Query()] = "created_at",
     order: Annotated[SortOrder, Query()] = "desc",
     page: Annotated[int, Query(ge=1, le=1000)] = 1,
-    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    page_size: Annotated[int, Query(ge=1, le=500)] = 20,
 ) -> ServerListResponse:
     """List managed Minecraft servers with search, filtering, sorting, and pagination."""
     manager = _get_manager(request)
@@ -249,6 +252,58 @@ async def create_server(
         },
     )
     return ServerOut.model_validate(server)
+
+
+@router.get("/metrics", response_model=ServerOverviewMetricsResponse)
+async def get_servers_overview_metrics(
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_auth)],
+    server_ids: Annotated[str | None, Query(max_length=4000)] = None,
+) -> ServerOverviewMetricsResponse:
+    """Return cached live RAM, player counts, and directory sizes for overview."""
+    parsed_ids: list[str] | None = None
+    if server_ids is not None and server_ids.strip():
+        parsed_ids = []
+        for raw_id in server_ids.split(","):
+            cleaned = raw_id.strip()
+            if not cleaned:
+                continue
+            try:
+                parsed_ids.append(validate_server_id(cleaned))
+            except PathSecurityError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Invalid server ID in server_ids filter.",
+                ) from exc
+    metrics_service: ServerOverviewMetricsService = request.app.state.server_metrics
+    return await metrics_service.get_overview_metrics(parsed_ids)
+
+
+@router.put("/order")
+async def reorder_servers(
+    payload: ServerOrderUpdateRequest,
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_csrf)],
+) -> dict[str, list[str]]:
+    """Persist custom dashboard server order."""
+    manager = _get_manager(request)
+    try:
+        ordered = await manager.reorder_servers(payload.server_ids)
+    except ServerConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    await _get_audit(request).record_from_request(
+        request,
+        category="server",
+        action="server.reordered",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        target_type="server_list",
+        summary=f"Reordered {len(ordered)} servers",
+        details={"count": len(ordered)},
+    )
+    return {"server_ids": ordered}
 
 
 @router.get("/{server_id}", response_model=ServerOut)

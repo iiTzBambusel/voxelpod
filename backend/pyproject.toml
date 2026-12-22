@@ -1,6 +1,6 @@
 [project]
 name = "voxelpod"
-version = "0.2.2"
+version = "0.2.3"
 description = "Lightweight, security-focused web dashboard for Dockerized Minecraft servers."
 requires-python = ">=3.12"
 

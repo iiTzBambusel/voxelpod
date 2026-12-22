@@ -43,9 +43,11 @@ from app.services.rcon import send_rcon_command
 from app.services.reconciler import reconcile_servers, run_event_watcher
 from app.services.resources import HostResourceMonitor
 from app.services.schedules import ScheduleManager
+from app.services.server_logs import prune_all_servers_mc_logs
 from app.services.server_manager import RconSender, ServerManager
+from app.services.server_metrics import ServerOverviewMetricsService
 from app.services.setup import SetupManager
-from app.services.system_logs import SystemLogManager
+from app.services.system_logs import SystemLogManager, get_system_log_retention_config
 from app.services.updates import UpdateCheckService
 from app.services.versions import VersionCatalogService
 
@@ -93,6 +95,7 @@ def create_app(
 
         active_provider: ServerProvider
         owns_provider = provider is None
+        running_image_tag: str | None = None
         if provider is None:
             docker_provider = DockerItzgProvider(
                 proxy_url=resolved_settings.docker_proxy_url,
@@ -111,6 +114,10 @@ def create_app(
                     logging.getLogger("voxelpod.startup").warning(
                         "Deferring Docker data mount auto-detection: %s", exc
                     )
+            try:
+                running_image_tag = await docker_provider.detect_self_image_tag()
+            except Exception:
+                running_image_tag = None
             active_provider = docker_provider
         else:
             active_provider = provider
@@ -126,6 +133,7 @@ def create_app(
         active_update_service = update_service or UpdateCheckService(
             current_version=__version__,
             enabled=resolved_settings.update_check_enabled,
+            running_image_tag=running_image_tag,
         )
         active_host_resources = host_resources or HostResourceMonitor(
             disk_path=resolved_settings.data_dir,
@@ -147,15 +155,32 @@ def create_app(
             broadcaster=server_manager.broadcaster,
             rcon_sender=rcon_sender,
         )
+        server_metrics = ServerOverviewMetricsService(
+            session_factory=session_factory,
+            provider=active_provider,
+            cipher=cipher,
+            settings=resolved_settings,
+            stats_cache=server_manager.stats_cache,
+            rcon_sender=rcon_sender,
+        )
         schedule_manager = ScheduleManager(
             session_factory=session_factory,
             server_manager=server_manager,
             backup_manager=backup_manager,
             settings=resolved_settings,
             audit_service=audit_service,
+            on_server_logs_pruned=server_metrics.invalidate_disk_size,
+            system_logs=system_logs,
         )
         backup_manager.set_on_config_deleted(schedule_manager.remove_schedule_jobs)
-        server_manager.set_on_server_deleted(schedule_manager.remove_server_jobs)
+        backup_manager.set_on_restore_completed(server_metrics.invalidate_disk_size)
+        server_manager.set_on_disk_mutated(server_metrics.invalidate_disk_size)
+
+        async def _on_server_deleted(deleted_id: str) -> None:
+            await schedule_manager.remove_server_jobs(deleted_id)
+            server_metrics.remove_server(deleted_id)
+
+        server_manager.set_on_server_deleted(_on_server_deleted)
         player_manager = PlayerManager(
             session_factory=session_factory,
             server_manager=server_manager,
@@ -173,6 +198,7 @@ def create_app(
         application.state.rate_limiter = active_limiter
         application.state.audit_service = audit_service
         application.state.server_manager = server_manager
+        application.state.server_metrics = server_metrics
         application.state.backup_manager = backup_manager
         application.state.schedule_manager = schedule_manager
         application.state.version_catalog = active_catalog
@@ -194,6 +220,21 @@ def create_app(
             rcon_sender=rcon_sender,
             on_state_change=server_manager.broadcaster.publish,
         )
+        try:
+            await prune_all_servers_mc_logs(
+                session_factory,
+                resolved_settings.data_dir,
+                on_server_pruned=server_metrics.invalidate_disk_size,
+            )
+            sys_retention_days, _ = await get_system_log_retention_config(
+                session_factory,
+                resolved_settings.system_log_retention_days,
+            )
+            await asyncio.to_thread(system_logs.prune_old_logs, sys_retention_days)
+        except Exception as exc:
+            logging.getLogger("voxelpod.startup").warning(
+                "Initial server log pruning skipped: %s", exc
+            )
         await schedule_manager.start()
 
         event_watcher_task: asyncio.Task[None] | None = None
@@ -253,6 +294,7 @@ def create_app(
             or request.url.path.startswith("/api/system/")
             or request.url.path.startswith("/api/audit")
             or request.url.path.startswith("/api/servers/import")
+            or request.url.path == "/api/servers/metrics"
             or (
                 request.url.path.startswith("/api/servers/")
                 and (

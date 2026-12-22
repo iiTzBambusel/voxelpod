@@ -4,8 +4,9 @@ import { getModpackDetail } from "../api/modpacks";
 import { updateServer } from "../api/servers";
 import type { ModpackDetailResponse } from "../types/modpack";
 import type { HostMemorySummary, Server, ServerType } from "../types/server";
-import { formatServerType, JAVA_IMAGE_OPTIONS } from "../utils/format";
+import { formatServerType } from "../utils/format";
 import { RamOvercommitNotice } from "./RamOvercommitNotice";
+import { ServerAdvancedSettings } from "./ServerAdvancedSettings";
 import { VersionCombobox } from "./VersionCombobox";
 
 interface EditServerModalProps {
@@ -35,6 +36,7 @@ export function EditServerModal({
   const [useAikarFlags, setUseAikarFlags] = useState(server.use_aikar_flags);
   const [hostPort, setHostPort] = useState(server.host_port);
   const [image, setImage] = useState(server.image);
+  const [mcLogRetentionDays, setMcLogRetentionDays] = useState(server.mc_log_retention_days);
   const [modpackVersionId, setModpackVersionId] = useState(server.modpack_version_id ?? "");
   const [modpackDetail, setModpackDetail] = useState<ModpackDetailResponse | null>(null);
   const [loadingModpack, setLoadingModpack] = useState(false);
@@ -57,6 +59,7 @@ export function EditServerModal({
       setUseAikarFlags(server.use_aikar_flags);
       setHostPort(server.host_port);
       setImage(server.image);
+      setMcLogRetentionDays(server.mc_log_retention_days);
       setModpackVersionId(server.modpack_version_id ?? "");
       setModpackDetail(null);
       setError(null);
@@ -117,6 +120,13 @@ export function EditServerModal({
     if (!Number.isFinite(hostPort) || hostPort < 1024 || hostPort > 65535) {
       errors.hostPort = "Port must be between 1024 and 65535.";
     }
+    if (
+      !Number.isFinite(mcLogRetentionDays) ||
+      mcLogRetentionDays < 0 ||
+      mcLogRetentionDays > 3650
+    ) {
+      errors.mcLogRetentionDays = "Must be between 0 and 3650 days.";
+    }
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) {
       return;
@@ -139,6 +149,7 @@ export function EditServerModal({
                 : null,
               memory_mb: memoryMb,
               use_aikar_flags: useAikarFlags,
+              mc_log_retention_days: mcLogRetentionDays,
               host_port: hostPort,
               image: image.trim(),
             }
@@ -148,6 +159,7 @@ export function EditServerModal({
               mc_version: mcVersion.trim(),
               memory_mb: memoryMb,
               use_aikar_flags: useAikarFlags,
+              mc_log_retention_days: mcLogRetentionDays,
               host_port: hostPort,
               image: image.trim(),
             },
@@ -379,31 +391,17 @@ export function EditServerModal({
           }
         />
 
-        <details className="rounded-lg border border-vp-border bg-vp-surface-muted p-3">
-          <summary className="cursor-pointer text-xs font-medium text-vp-text-secondary">
-            Advanced: Java Runtime
-          </summary>
-          <div className="mt-2.5">
-            <label htmlFor="edit-image" className="block text-xs text-vp-muted">
-              Java version (uses official itzg/minecraft-server runtime)
-            </label>
-            <select
-              id="edit-image"
-              value={image}
-              onChange={(e) => setImage(e.target.value)}
-              className="mt-1 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 text-xs text-vp-text focus:border-vp-accent focus:outline-none"
-            >
-              {JAVA_IMAGE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-              {!JAVA_IMAGE_OPTIONS.some((opt) => opt.value === image) && (
-                <option value={image}>{image}</option>
-              )}
-            </select>
-          </div>
-        </details>
+        <ServerAdvancedSettings
+          idPrefix="edit"
+          image={image}
+          onImageChange={setImage}
+          retentionDays={mcLogRetentionDays}
+          onRetentionDaysChange={setMcLogRetentionDays}
+          retentionError={fieldErrors.mcLogRetentionDays}
+          onClearRetentionError={() =>
+            setFieldErrors((prev) => ({ ...prev, mcLogRetentionDays: "" }))
+          }
+        />
 
         <div
           className={`rounded-lg border p-3 text-xs ${
@@ -414,7 +412,7 @@ export function EditServerModal({
         >
           {requiresRecreate
             ? "Runtime configuration changed: VoxelPod will recreate the container while keeping all world data on disk. Running servers will briefly restart."
-            : "Only the display name changed: updates immediately without restarting the container."}
+            : "Only display name and/or archived log cleanup changed: updates immediately without restarting the container."}
         </div>
 
         <div className="flex justify-end gap-2.5 border-t border-vp-border pt-4">

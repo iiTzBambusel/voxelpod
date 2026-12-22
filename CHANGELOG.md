@@ -5,6 +5,24 @@ All notable changes to VoxelPod are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.3] - 2026-12-22
+
+### Upgrading from v0.2.x (Switching to `:latest`)
+
+Starting with `v0.2.3`, VoxelPod Compose defaults use `VOXELPOD_VERSION=latest` so future updates only require `docker compose pull voxelpod && docker compose up -d`. If your existing `.env` pins `VOXELPOD_VERSION=0.2.2`, you can switch it once with `sed -i 's/^VOXELPOD_VERSION=.*/VOXELPOD_VERSION=latest/' .env` (or keep pinning specific versions if you prefer). Future releases will automatically detect whether your container runs `:latest` or a pinned tag.
+
+### Added
+
+- **Custom Dashboard Server Order:** Added persistent SQLite-backed custom server ordering (`sort_order` with Alembic migration `0009`, `PUT /api/servers/order`, and `sort=custom` default) featuring desktop drag-and-drop (`⋮⋮` handle + keyboard `Space`/`Enter` + `ArrowUp`/`ArrowDown` reordering) and mobile `↑`/`↓` buttons, with new/imported servers automatically placed at the top and no pagination in Custom Order mode.
+- **Enhanced Dashboard Server Overview:** Replaced the `Port` column on the dashboard overview (port remains visible on server detail pages) with a compact single-line live RAM bar (`% | bar | used / limit`), live RCON player count (`online / max` with an accessible hover/focus/click tooltip listing online player names), and cached per-server directory sizes (`servers/<id>/` excluding `backups/`) served via `GET /api/servers/metrics`.
+- **Per-Server Minecraft Log Retention & Global System Log Retention:** Added scheduled/startup cleanup of archived per-server `servers/<id>/logs/*.log.gz` files (`mc_log_retention_days`, default `30` days, `0` to disable, never touching `latest.log`) under **Advanced Settings** in server modals alongside fixed `10m × 3` Docker container log rotation, plus configurable day-based retention for VoxelPod system logs (`PUT /api/system/logs/retention`, default `30` days, `0` to disable) directly in **Settings → Logs & Audit → System Logs**.
+- **Release Tooling:** Added `scripts/bump-version.sh` (`--check`, `--dry-run`, and version bump mode) for consistent SemVer updates across backend, frontend, and documentation.
+
+### Changed
+
+- **`:latest` Image Defaults & `main` Raw URLs:** Updated `docker-compose.yml`, `docs/examples/docker-compose.playit.yml`, `.env.example`, `scripts/install.sh`, and deployment guides to default to `:latest` / `main` while keeping optional version pinning via `VOXELPOD_VERSION`.
+- **Smart Update Modal:** Added automatic detection of the running container's image tag (`running_image_tag` in `GET /api/system/updates`) so the update modal adapts Docker commands for `:latest` vs. pinned `.env` setups and reminds users to check release notes for Compose or `systemd` changes.
+
 ## [0.2.2] - 2026-12-19
 
 ### Added

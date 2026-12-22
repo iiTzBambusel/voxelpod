@@ -66,6 +66,12 @@ def _get_audit(request: Request) -> AuditService:
     return request.app.state.audit_service  # type: ignore[no-any-return]
 
 
+def _invalidate_disk_cache(request: Request, server_id: str) -> None:
+    metrics = getattr(request.app.state, "server_metrics", None)
+    if metrics is not None:
+        metrics.invalidate_disk_size(server_id)
+
+
 def _get_zip_semaphore(request: Request) -> asyncio.Semaphore:
     return request.app.state.file_zip_semaphore  # type: ignore[no-any-return]
 
@@ -262,6 +268,7 @@ async def update_server_file_content(
     except FileExplorerError as exc:
         raise _http_exception_from_error(exc) from exc
 
+    _invalidate_disk_cache(request, clean_id)
     await _get_audit(request).record_from_request(
         request,
         category="files",
@@ -498,6 +505,7 @@ async def upload_server_file(
     except FileExplorerError as exc:
         raise _http_exception_from_error(exc) from exc
 
+    _invalidate_disk_cache(request, clean_id)
     await _get_audit(request).record_from_request(
         request,
         category="files",
@@ -550,6 +558,7 @@ async def create_server_directory(
     except FileExplorerError as exc:
         raise _http_exception_from_error(exc) from exc
 
+    _invalidate_disk_cache(request, clean_id)
     await _get_audit(request).record_from_request(
         request,
         category="files",
@@ -602,6 +611,7 @@ async def rename_server_file_or_folder(
     except FileExplorerError as exc:
         raise _http_exception_from_error(exc) from exc
 
+    _invalidate_disk_cache(request, clean_id)
     await _get_audit(request).record_from_request(
         request,
         category="files",
@@ -653,6 +663,7 @@ async def delete_server_file_or_folder(
     except FileExplorerError as exc:
         raise _http_exception_from_error(exc) from exc
 
+    _invalidate_disk_cache(request, clean_id)
     await _get_audit(request).record_from_request(
         request,
         category="files",
@@ -704,6 +715,7 @@ async def bulk_delete_server_files(
     except FileExplorerError as exc:
         raise _http_exception_from_error(exc) from exc
 
+    _invalidate_disk_cache(request, clean_id)
     await _get_audit(request).record_from_request(
         request,
         category="files",

@@ -9,6 +9,7 @@ import type {
   ServerCreatePayload,
   ServerListResponse,
   ServerMetaResponse,
+  ServerOverviewMetricsResponse,
   ServerStatsResponse,
   ServerType,
   ServerUpdatePayload,
@@ -21,6 +22,17 @@ export function fetchServerMeta(): Promise<ServerMetaResponse> {
 
 export function fetchHostResources(): Promise<HostResourcesResponse> {
   return apiRequest<HostResourcesResponse>("/api/servers/resources");
+}
+
+export function fetchServerMetrics(): Promise<ServerOverviewMetricsResponse> {
+  return apiRequest<ServerOverviewMetricsResponse>("/api/servers/metrics");
+}
+
+export function reorderServers(serverIds: string[]): Promise<{ server_ids: string[] }> {
+  return apiRequest<{ server_ids: string[] }>("/api/servers/order", {
+    method: "PUT",
+    body: JSON.stringify({ server_ids: serverIds }),
+  });
 }
 
 export function fetchServerStats(serverId: string): Promise<ServerStatsResponse> {

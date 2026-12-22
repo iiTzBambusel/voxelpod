@@ -38,7 +38,7 @@ services:
         max-file: "3"
 
   voxelpod:
-    image: ghcr.io/iitzbambusel/voxelpod:${VOXELPOD_VERSION:-0.2.2}
+    image: ghcr.io/iitzbambusel/voxelpod:${VOXELPOD_VERSION:-latest}
     restart: unless-stopped
     user: "${VOXELPOD_UID:-1000}:${VOXELPOD_GID:-1000}"
     cap_drop:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import sys
 from collections.abc import Iterator
@@ -11,9 +12,13 @@ from datetime import UTC, datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.db.base import AppMeta
 from app.security.paths import PathSecurityError, resolve_within_root
 
 SYSTEM_LOG_FILENAME = "voxelpod.log"
+SYSTEM_LOG_RETENTION_META_KEY = "system_log_retention_days"
 _LOG_FORMAT = "%(asctime)s %(levelname)s [%(name)s] %(message)s"
 
 _SETUP_TOKEN_RE = re.compile(r"(One-Time Setup Token:\s*)\S+")
@@ -217,3 +222,100 @@ class SystemLogManager:
                 continue
         if not wrote_any:
             yield b"# No VoxelPod system log entries recorded yet.\n"
+
+    def rotate_if_previous_day(self, *, now: datetime | None = None) -> bool:
+        """Roll over the active system log file if it was last modified on an earlier UTC day."""
+        if self._handler is None or self._log_file.is_symlink() or not self._log_file.is_file():
+            return False
+        self.flush()
+        try:
+            stat_result = self._log_file.stat(follow_symlinks=False)
+        except OSError:
+            return False
+        if stat_result.st_size <= 0:
+            return False
+        current_day = (now or datetime.now(UTC)).date()
+        file_day = datetime.fromtimestamp(stat_result.st_mtime, tz=UTC).date()
+        if file_day < current_day:
+            self._handler.doRollover()
+            return True
+        return False
+
+    def prune_old_logs(self, retention_days: int, *, now: datetime | None = None) -> int:
+        """Delete rotated system log files older than retention_days.
+
+        Never deletes the active voxelpod.log file or symlinks. Returns deleted file count.
+        """
+        if retention_days <= 0:
+            return 0
+        if self._logs_dir.is_symlink() or not self._logs_dir.is_dir():
+            return 0
+
+        cutoff_ts = (now or datetime.now(UTC)).timestamp() - (retention_days * 86400)
+        deleted = 0
+        rotated_prefix = f"{SYSTEM_LOG_FILENAME}."
+
+        with os.scandir(self._logs_dir) as entries:
+            for entry in entries:
+                if entry.is_symlink():
+                    continue
+                if entry.name == SYSTEM_LOG_FILENAME or not entry.name.startswith(rotated_prefix):
+                    continue
+                try:
+                    if not entry.is_file(follow_symlinks=False):
+                        continue
+                    target = resolve_within_root(self._logs_dir, entry.name, allow_symlinks=False)
+                    stat_result = entry.stat(follow_symlinks=False)
+                except (OSError, PathSecurityError):
+                    continue
+
+                if stat_result.st_mtime < cutoff_ts:
+                    try:
+                        target.unlink(missing_ok=True)
+                        deleted += 1
+                    except OSError:
+                        continue
+
+        return deleted
+
+
+async def get_system_log_retention_config(
+    session_factory: async_sessionmaker[AsyncSession],
+    default_days: int,
+) -> tuple[int, bool]:
+    """Return (effective_retention_days, is_override) for system logs."""
+    async with session_factory() as db:
+        row = await db.get(AppMeta, SYSTEM_LOG_RETENTION_META_KEY)
+        if row is not None:
+            try:
+                parsed = int(row.value)
+                if 0 <= parsed <= 3650:
+                    return parsed, True
+            except ValueError:
+                pass
+    return default_days, False
+
+
+async def set_system_log_retention_days(
+    session_factory: async_sessionmaker[AsyncSession],
+    default_days: int,
+    days: int | None,
+) -> tuple[int, int, bool]:
+    """Persist or reset the runtime system log retention override in days."""
+    previous_days, _ = await get_system_log_retention_config(session_factory, default_days)
+    async with session_factory() as db:
+        existing = await db.get(AppMeta, SYSTEM_LOG_RETENTION_META_KEY)
+        if days is None:
+            if existing is not None:
+                await db.delete(existing)
+            effective_days = default_days
+            is_override = False
+        else:
+            if existing is None:
+                db.add(AppMeta(key=SYSTEM_LOG_RETENTION_META_KEY, value=str(days)))
+            else:
+                existing.value = str(days)
+            effective_days = days
+            is_override = True
+        await db.commit()
+    return previous_days, effective_days, is_override

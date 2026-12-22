@@ -19,7 +19,7 @@ In [`docs/examples/docker-compose.playit.yml`](examples/docker-compose.playit.ym
 Run the installer with `--playit`:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.2.2/scripts/install.sh && bash install.sh --playit
+curl -fsSLO https://raw.githubusercontent.com/iiTzBambusel/voxelpod/main/scripts/install.sh && bash install.sh --playit
 ```
 
 The script asks for your `PLAYIT_SECRET_KEY` without echoing it to the terminal, stores it in `.env` with `chmod 600`, starts VoxelPod and `playit-agent`, and prints your dashboard URL and setup token.
@@ -43,7 +43,7 @@ If you deploy via Portainer or Dockge, add `PLAYIT_SECRET_KEY` under **Environme
 ### 2. Download the Compose file and start the stack
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v0.2.2/docs/examples/docker-compose.playit.yml -o docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/iiTzBambusel/voxelpod/main/docs/examples/docker-compose.playit.yml -o docker-compose.yml
 docker compose up -d
 docker compose logs voxelpod 2>&1 | grep "One-Time Setup Token"
 ```
@@ -66,16 +66,14 @@ docker compose logs voxelpod 2>&1 | grep "One-Time Setup Token"
 
 ### Upgrading VoxelPod and `playit.gg`
 
-From your VoxelPod directory (`cd voxelpod`), update VoxelPod without interrupting active player connections:
+From your VoxelPod directory (`cd voxelpod`), update VoxelPod without interrupting active player connections (if your `.env` pins `VOXELPOD_VERSION`, update it first or set `VOXELPOD_VERSION=latest`):
 
 ```bash
-# If your .env pins VOXELPOD_VERSION, update it first (replace <version> with e.g. 0.2.3 or latest):
-sed -i 's/^VOXELPOD_VERSION=.*/VOXELPOD_VERSION=<version>/' .env
 docker compose pull voxelpod
 docker compose up -d
 ```
 
-- **Running without `VOXELPOD_VERSION` in `.env`?** Add `VOXELPOD_VERSION=<version>` to `.env`, update the default in `docker-compose.yml`, or run with `VOXELPOD_VERSION=<version> docker compose up -d`. If you already use `VOXELPOD_VERSION=latest`, skip the `sed` command.
+- **Pinned `.env`?** Update the pinned version first (`sed -i 's/^VOXELPOD_VERSION=.*/VOXELPOD_VERSION=<version>/' .env`, or set `VOXELPOD_VERSION=latest` once to track `:latest` automatically).
 - **Update the full stack (`voxelpod`, `playit-agent`, and `socket-proxy`):**
   ```bash
   docker compose pull
@@ -84,7 +82,7 @@ docker compose up -d
   Updating `playit-agent` briefly disconnects players currently connected through the `playit.gg` tunnel; updating only `voxelpod` (commands above) keeps both Minecraft servers and the tunnel online uninterrupted.
 - **Compose file changes:** Check [`CHANGELOG.md`](../CHANGELOG.md) before upgrading. If [`docs/examples/docker-compose.playit.yml`](examples/docker-compose.playit.yml) changed in a release (for example, `cap_add: [CHOWN]` or log rotation settings), re-download it without overwriting `.env` (which holds your `PLAYIT_SECRET_KEY`), `./data`, or `./secrets`:
   ```bash
-  curl -fsSL https://raw.githubusercontent.com/iiTzBambusel/voxelpod/v<version>/docs/examples/docker-compose.playit.yml -o docker-compose.yml
+  curl -fsSL https://raw.githubusercontent.com/iiTzBambusel/voxelpod/main/docs/examples/docker-compose.playit.yml -o docker-compose.yml
   ```
 - **Portainer / Dockge:** Update `VOXELPOD_VERSION` under **Environment variables** (or update the stack YAML) and redeploy with image re-pull enabled.
 - Database migrations run automatically on startup. You can also copy the exact commands for the latest release in **Settings → System Status & Updates**.
