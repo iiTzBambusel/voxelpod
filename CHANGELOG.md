@@ -5,6 +5,13 @@ All notable changes to VoxelPod are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.4] - 2026-12-23
+
+### Changed
+
+- **Update Modal (`:latest` Migration & Controls):** For containers running a pinned image tag, the Docker Compose update commands now switch `.env` to `VOXELPOD_VERSION=latest` once so all subsequent updates only need `docker compose pull voxelpod && docker compose up -d` (with a note explaining how to keep pinning a specific version if preferred).
+- **Update Modal Cleanup:** Removed the non-functional `Copy commands` button (blocked by browsers on plain HTTP LAN origins); commands remain directly selectable in the code block.
+
 ## [0.2.3] - 2026-12-22
 
 ### Upgrading from v0.2.x (Switching to `:latest`)

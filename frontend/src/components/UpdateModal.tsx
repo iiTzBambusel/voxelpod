@@ -20,7 +20,6 @@ export function UpdateModal({ open, updateStatus, onClose }: UpdateModalProps) {
   const titleId = useId();
 
   const [method, setMethod] = useState<InstallMethod>(updateStatus.deployment_mode);
-  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -28,7 +27,6 @@ export function UpdateModal({ open, updateStatus, onClose }: UpdateModalProps) {
 
     if (open && !dialog.open) {
       setMethod(updateStatus.deployment_mode);
-      setCopied(false);
       dialog.showModal();
     } else if (!open && dialog.open) {
       dialog.close();
@@ -72,8 +70,8 @@ export function UpdateModal({ open, updateStatus, onClose }: UpdateModalProps) {
   const dockerCommands = isLatestTag
     ? ["docker compose pull voxelpod", "docker compose up -d"].join("\n")
     : [
-        "# If your .env pins VOXELPOD_VERSION, update it (or set =latest for future pulls):",
-        `sed -i 's/^VOXELPOD_VERSION=.*/VOXELPOD_VERSION=${targetVersion}/' .env`,
+        "# Switch .env to :latest once so future updates only need pull + up:",
+        "sed -i 's/^VOXELPOD_VERSION=.*/VOXELPOD_VERSION=latest/' .env",
         "docker compose pull voxelpod",
         "docker compose up -d",
       ].join("\n");
@@ -87,16 +85,6 @@ export function UpdateModal({ open, updateStatus, onClose }: UpdateModalProps) {
   ].join("\n");
 
   const activeCommands = method === "docker" ? dockerCommands : nativeCommands;
-
-  async function handleCopy() {
-    try {
-      await navigator.clipboard.writeText(activeCommands);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
-    }
-  }
 
   return (
     <dialog
@@ -151,52 +139,36 @@ export function UpdateModal({ open, updateStatus, onClose }: UpdateModalProps) {
       </div>
 
       <div className="mt-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div
-            role="tablist"
-            aria-label="Update installation method"
-            className="inline-flex rounded-lg border border-vp-border-strong bg-vp-surface-muted p-0.5"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={method === "docker"}
-              onClick={() => {
-                setMethod("docker");
-                setCopied(false);
-              }}
-              className={`rounded-md px-3 py-1 text-xs font-medium transition ${
-                method === "docker"
-                  ? "bg-vp-accent text-white shadow-sm"
-                  : "text-vp-muted hover:text-vp-text"
-              }`}
-            >
-              Docker Compose{updateStatus.deployment_mode === "docker" ? " (Detected)" : ""}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={method === "native"}
-              onClick={() => {
-                setMethod("native");
-                setCopied(false);
-              }}
-              className={`rounded-md px-3 py-1 text-xs font-medium transition ${
-                method === "native"
-                  ? "bg-vp-accent text-white shadow-sm"
-                  : "text-vp-muted hover:text-vp-text"
-              }`}
-            >
-              Native Linux{updateStatus.deployment_mode === "native" ? " (Detected)" : ""}
-            </button>
-          </div>
-
+        <div
+          role="tablist"
+          aria-label="Update installation method"
+          className="inline-flex rounded-lg border border-vp-border-strong bg-vp-surface-muted p-0.5"
+        >
           <button
             type="button"
-            onClick={() => void handleCopy()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-vp-border-strong bg-vp-surface-muted px-2.5 py-1 text-xs font-medium text-vp-text-secondary transition hover:bg-vp-elevated hover:text-vp-text"
+            role="tab"
+            aria-selected={method === "docker"}
+            onClick={() => setMethod("docker")}
+            className={`rounded-md px-3 py-1 text-xs font-medium transition ${
+              method === "docker"
+                ? "bg-vp-accent text-white shadow-sm"
+                : "text-vp-muted hover:text-vp-text"
+            }`}
           >
-            {copied ? "Copied!" : "Copy commands"}
+            Docker Compose{updateStatus.deployment_mode === "docker" ? " (Detected)" : ""}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={method === "native"}
+            onClick={() => setMethod("native")}
+            className={`rounded-md px-3 py-1 text-xs font-medium transition ${
+              method === "native"
+                ? "bg-vp-accent text-white shadow-sm"
+                : "text-vp-muted hover:text-vp-text"
+            }`}
+          >
+            Native Linux{updateStatus.deployment_mode === "native" ? " (Detected)" : ""}
           </button>
         </div>
 
@@ -218,13 +190,18 @@ export function UpdateModal({ open, updateStatus, onClose }: UpdateModalProps) {
               </>
             ) : (
               <>
-                Tip: switching <code className="font-mono text-vp-text-secondary">VOXELPOD_VERSION=latest</code>{" "}
-                in <code className="font-mono text-vp-text-secondary">.env</code> lets future updates
-                use just{" "}
+                Running on a pinned image tag. Running the commands above once switches{" "}
+                <code className="font-mono text-vp-text-secondary">.env</code> to{" "}
+                <code className="font-mono text-vp-text-secondary">VOXELPOD_VERSION=latest</code> so
+                future updates only need{" "}
                 <code className="font-mono text-vp-text-secondary">
                   docker compose pull voxelpod && docker compose up -d
                 </code>
-                .
+                . If you prefer pinning versions, use{" "}
+                <code className="font-mono text-vp-text-secondary">
+                  VOXELPOD_VERSION={targetVersion}
+                </code>{" "}
+                instead.
               </>
             )}
           </p>
