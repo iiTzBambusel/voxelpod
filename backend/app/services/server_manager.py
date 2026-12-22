@@ -145,10 +145,29 @@ class ServerManager:
         self._stats_cache = ServerStatsCache(ttl_seconds=2.0)
         self._tasks: set[asyncio.Task[None]] = set()
         self._on_server_deleted: Callable[[str], Awaitable[None]] | None = None
+        self._on_disk_mutated: Callable[[str], None] | None = None
+
+    @property
+    def stats_cache(self) -> ServerStatsCache:
+        """Expose the shared container stats cache."""
+        return self._stats_cache
 
     def set_on_server_deleted(self, hook: Callable[[str], Awaitable[None]]) -> None:
         """Register a callback invoked before a server record is deleted."""
         self._on_server_deleted = hook
+
+    def set_on_disk_mutated(self, hook: Callable[[str], None]) -> None:
+        """Register a callback invoked when a server's disk footprint changes."""
+        self._on_disk_mutated = hook
+
+    def _notify_disk_mutated(self, server_id: str) -> None:
+        if self._on_disk_mutated is not None:
+            self._on_disk_mutated(server_id)
+
+    @staticmethod
+    async def _next_top_sort_order(db: AsyncSession) -> int:
+        min_order = (await db.execute(select(func.min(Server.sort_order)))).scalar_one_or_none()
+        return 0 if min_order is None else int(min_order) - 1
 
     async def _resolve_initial_version(self, mc_type: str, mc_version: str) -> str | None:
         upper = mc_version.strip().upper()
@@ -277,8 +296,14 @@ class ServerManager:
                 "created_at": Server.created_at,
                 "memory_mb": Server.memory_mb,
             }
-            sort_col = sort_columns.get(sort, Server.created_at)
-            stmt = stmt.order_by(sort_col.asc() if order == "asc" else sort_col.desc())
+            if sort == "custom":
+                if order == "asc":
+                    stmt = stmt.order_by(Server.sort_order.asc(), Server.created_at.desc())
+                else:
+                    stmt = stmt.order_by(Server.sort_order.desc(), Server.created_at.asc())
+            else:
+                sort_col = sort_columns.get(sort, Server.created_at)
+                stmt = stmt.order_by(sort_col.asc() if order == "asc" else sort_col.desc())
             stmt = stmt.offset((page - 1) * page_size).limit(page_size)
 
             items = list((await db.execute(stmt)).scalars().all())
@@ -307,6 +332,7 @@ class ServerManager:
                     self._settings,
                     payload.host_port,
                 )
+                top_order = await self._next_top_sort_order(db)
                 server = Server(
                     id=server_id,
                     name=payload.name,
@@ -316,6 +342,8 @@ class ServerManager:
                     image=payload.image,
                     memory_mb=payload.memory_mb,
                     use_aikar_flags=payload.use_aikar_flags,
+                    sort_order=top_order,
+                    mc_log_retention_days=payload.mc_log_retention_days,
                     host_port=host_port,
                     container_id=None,
                     runtime_state="not_created",
@@ -440,6 +468,7 @@ class ServerManager:
                     self._settings,
                     payload.host_port,
                 )
+                top_order = await self._next_top_sort_order(db)
                 server = Server(
                     id=server_id,
                     name=payload.server_name,
@@ -455,6 +484,8 @@ class ServerManager:
                     image=payload.image,
                     memory_mb=payload.memory_mb,
                     use_aikar_flags=payload.use_aikar_flags,
+                    sort_order=top_order,
+                    mc_log_retention_days=payload.mc_log_retention_days,
                     host_port=host_port,
                     container_id=None,
                     runtime_state="not_created",
@@ -558,6 +589,7 @@ class ServerManager:
                     self._settings,
                     payload.host_port,
                 )
+                top_order = await self._next_top_sort_order(db)
                 server = Server(
                     id=server_id,
                     name=payload.name,
@@ -573,6 +605,8 @@ class ServerManager:
                     image=payload.image,
                     memory_mb=payload.memory_mb,
                     use_aikar_flags=payload.use_aikar_flags,
+                    sort_order=top_order,
+                    mc_log_retention_days=payload.mc_log_retention_days,
                     host_port=host_port,
                     container_id=None,
                     runtime_state="not_created",
@@ -748,6 +782,11 @@ class ServerManager:
             ):
                 server.use_aikar_flags = payload.use_aikar_flags
                 recreate_needed = True
+            if (
+                payload.mc_log_retention_days is not None
+                and payload.mc_log_retention_days != server.mc_log_retention_days
+            ):
+                server.mc_log_retention_days = payload.mc_log_retention_days
             if payload.image is not None and payload.image != server.image:
                 if server.modpack_platform == "curseforge" and image_requires_cf_api_key(
                     payload.image
@@ -800,6 +839,18 @@ class ServerManager:
             )
         )
         return server
+
+    async def reorder_servers(self, server_ids: list[str]) -> list[str]:
+        """Persist a complete custom ordering of all existing servers."""
+        async with self._session_factory() as db:
+            rows = list((await db.execute(select(Server))).scalars().all())
+            servers_by_id = {row.id: row for row in rows}
+            if len(server_ids) != len(servers_by_id) or set(server_ids) != set(servers_by_id):
+                raise ServerConflictError("Server order list must match all existing servers.")
+            for idx, sid in enumerate(server_ids):
+                servers_by_id[sid].sort_order = idx
+            await db.commit()
+        return list(server_ids)
 
     async def _recreate_container(
         self,
@@ -959,6 +1010,7 @@ class ServerManager:
             server.last_exit_code = status.exit_code
             await db.commit()
             await db.refresh(server)
+            self._notify_disk_mutated(server_id)
             await self.broadcaster.publish(server_id, _server_status_event(server))
             return server
 

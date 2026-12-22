@@ -101,9 +101,10 @@ class Settings(BaseSettings):
     # Update notifications
     update_check_enabled: bool = True
 
-    # Stage 5c: Downloadable system logs
+    # Stage 5c/5d: Downloadable system logs
     system_log_max_mb: int = Field(default=5, ge=1, le=50)
     system_log_backup_count: int = Field(default=3, ge=1, le=10)
+    system_log_retention_days: int = Field(default=30, ge=0, le=3650)
 
     @field_validator("host_data_dir", mode="before")
     @classmethod

@@ -120,6 +120,7 @@ class BackupManager:
         broadcaster: StatusBroadcaster,
         rcon_sender: RconSender = send_rcon_command,
         on_config_deleted: ConfigDeletedHook | None = None,
+        on_restore_completed: Callable[[str], None] | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._provider = provider
@@ -128,12 +129,17 @@ class BackupManager:
         self._broadcaster = broadcaster
         self._rcon_sender = rcon_sender
         self._on_config_deleted = on_config_deleted
+        self._on_restore_completed = on_restore_completed
         self._semaphore = asyncio.Semaphore(settings.backup_max_concurrency)
         self._tasks: set[asyncio.Task[None]] = set()
 
     def set_on_config_deleted(self, hook: ConfigDeletedHook) -> None:
         """Register a callback invoked when a BackupConfig is deleted."""
         self._on_config_deleted = hook
+
+    def set_on_restore_completed(self, hook: Callable[[str], None]) -> None:
+        """Register a callback invoked after a server restore finishes."""
+        self._on_restore_completed = hook
 
     def _track_task(self, coro: Awaitable[None]) -> asyncio.Task[None]:
         task = asyncio.create_task(self._run_tracked(coro))
@@ -998,6 +1004,8 @@ class BackupManager:
                 if restart_after_restore and was_running and container_id is not None:
                     await self._provider.start_server(container_id)
                     await self._sync_container_state(server_id, container_id)
+                if self._on_restore_completed is not None:
+                    self._on_restore_completed(server_id)
         except asyncio.CancelledError:
             error_message = "Restore cancelled during shutdown."
             raise

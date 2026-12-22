@@ -24,8 +24,9 @@ import type {
   ModpackSummary,
 } from "../types/modpack";
 import type { Server, ServerMetaResponse, ServerType } from "../types/server";
-import { formatBytes, formatDownloads, formatServerType, JAVA_IMAGE_OPTIONS } from "../utils/format";
+import { formatBytes, formatDownloads, formatServerType } from "../utils/format";
 import { RamOvercommitNotice } from "./RamOvercommitNotice";
+import { ServerAdvancedSettings } from "./ServerAdvancedSettings";
 import { VersionCombobox } from "./VersionCombobox";
 
 interface ImportServerModalProps {
@@ -72,6 +73,7 @@ export function ImportServerModal({
   const [image, setImage] = useState("itzg/minecraft-server:latest");
   const [autoStart, setAutoStart] = useState(false);
   const [acceptEula, setAcceptEula] = useState(false);
+  const [mcLogRetentionDays, setMcLogRetentionDays] = useState(30);
 
   // Modpack target state
   const [platform, setPlatform] = useState<ModpackPlatform>("modrinth");
@@ -108,6 +110,7 @@ export function ImportServerModal({
       setImage(meta?.default_image ?? "itzg/minecraft-server:latest");
       setAutoStart(false);
       setAcceptEula(false);
+      setMcLogRetentionDays(30);
       setPlatform("modrinth");
       setModpackQuery("");
       setModpackResults([]);
@@ -249,6 +252,13 @@ export function ImportServerModal({
     if (!acceptEula) {
       errors.acceptEula = "You must accept the Minecraft EULA to continue.";
     }
+    if (
+      !Number.isFinite(mcLogRetentionDays) ||
+      mcLogRetentionDays < 0 ||
+      mcLogRetentionDays > 3650
+    ) {
+      errors.mcLogRetentionDays = "Must be between 0 and 3650 days.";
+    }
 
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
@@ -276,6 +286,7 @@ export function ImportServerModal({
         keep_config_overrides: targetMode === "modpack" ? keepConfigOverrides : false,
         memory_mb: memoryMb,
         use_aikar_flags: useAikarFlags,
+        mc_log_retention_days: mcLogRetentionDays,
         host_port: parsedPort,
         image,
         auto_start: autoStart,
@@ -766,24 +777,17 @@ export function ImportServerModal({
               />
             </div>
 
-            <details className="rounded-xl border border-vp-border bg-vp-bg p-3">
-              <summary className="cursor-pointer text-xs font-medium text-vp-text-secondary">
-                Advanced: Java Runtime
-              </summary>
-              <div className="mt-2.5">
-                <select
-                  value={image}
-                  onChange={(e) => setImage(e.target.value)}
-                  className="w-full rounded-lg border border-vp-border-strong bg-vp-surface px-3 py-2 text-xs text-vp-text"
-                >
-                  {JAVA_IMAGE_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </details>
+            <ServerAdvancedSettings
+              idPrefix="import"
+              image={image}
+              onImageChange={setImage}
+              retentionDays={mcLogRetentionDays}
+              onRetentionDaysChange={setMcLogRetentionDays}
+              retentionError={fieldErrors.mcLogRetentionDays}
+              onClearRetentionError={() =>
+                setFieldErrors((prev) => ({ ...prev, mcLogRetentionDays: "" }))
+              }
+            />
 
             <div className="space-y-2 border-t border-vp-border pt-3">
               <label className="flex items-center gap-2 text-xs text-vp-text-secondary">

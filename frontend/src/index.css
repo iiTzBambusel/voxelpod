@@ -192,3 +192,39 @@ dialog::backdrop {
     }
   }
 }
+
+.vp-dragging,
+.vp-dragging * {
+  cursor: grabbing !important;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.vp-drag-handle {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: grab;
+}
+
+.vp-drag-handle:active {
+  cursor: grabbing;
+}
+
+@supports (position-area: block-start) {
+  .vp-player-tooltip {
+    inset: auto;
+    margin: 0;
+    margin-bottom: 0.4rem;
+    position-area: block-start;
+    position-try-fallbacks: flip-block, flip-inline;
+  }
+}
+
+@supports not (position-area: block-start) {
+  .vp-player-tooltip {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+  }
+}

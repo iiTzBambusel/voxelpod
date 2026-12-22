@@ -67,13 +67,16 @@ export function UpdateModal({ open, updateStatus, onClose }: UpdateModalProps) {
   }, []);
 
   const targetVersion = normalizeVersion(updateStatus.latest_version);
+  const isLatestTag = updateStatus.running_image_tag === "latest";
 
-  const dockerCommands = [
-    "# If your .env pins VOXELPOD_VERSION, update it first:",
-    `sed -i 's/^VOXELPOD_VERSION=.*/VOXELPOD_VERSION=${targetVersion}/' .env`,
-    "docker compose pull voxelpod",
-    "docker compose up -d",
-  ].join("\n");
+  const dockerCommands = isLatestTag
+    ? ["docker compose pull voxelpod", "docker compose up -d"].join("\n")
+    : [
+        "# If your .env pins VOXELPOD_VERSION, update it (or set =latest for future pulls):",
+        `sed -i 's/^VOXELPOD_VERSION=.*/VOXELPOD_VERSION=${targetVersion}/' .env`,
+        "docker compose pull voxelpod",
+        "docker compose up -d",
+      ].join("\n");
 
   const nativeCommands = [
     "cd /opt/voxelpod",
@@ -201,18 +204,44 @@ export function UpdateModal({ open, updateStatus, onClose }: UpdateModalProps) {
           <code>{activeCommands}</code>
         </pre>
 
-        {method === "docker" && (
+        {method === "docker" ? (
           <p className="mt-2 text-xs text-vp-muted">
-            Running without a <code className="font-mono text-vp-text-secondary">.env</code> file?
-            Update the <code className="font-mono text-vp-text-secondary">VOXELPOD_VERSION</code>{" "}
-            default in <code className="font-mono text-vp-text-secondary">docker-compose.yml</code>{" "}
-            or run with{" "}
-            <code className="font-mono text-vp-text-secondary">
-              VOXELPOD_VERSION={targetVersion} docker compose up -d
-            </code>
-            .
+            {isLatestTag ? (
+              <>
+                Running on <code className="font-mono text-vp-text-secondary">:latest</code>. If you
+                prefer pinning versions in <code className="font-mono text-vp-text-secondary">.env</code>
+                , set{" "}
+                <code className="font-mono text-vp-text-secondary">
+                  VOXELPOD_VERSION={targetVersion}
+                </code>{" "}
+                before pulling.
+              </>
+            ) : (
+              <>
+                Tip: switching <code className="font-mono text-vp-text-secondary">VOXELPOD_VERSION=latest</code>{" "}
+                in <code className="font-mono text-vp-text-secondary">.env</code> lets future updates
+                use just{" "}
+                <code className="font-mono text-vp-text-secondary">
+                  docker compose pull voxelpod && docker compose up -d
+                </code>
+                .
+              </>
+            )}
           </p>
-        )}
+        ) : null}
+
+        <p className="mt-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+          Before restarting, check the release notes below for any updates to{" "}
+          {method === "docker" ? (
+            <code className="font-mono font-semibold">docker-compose.yml</code>
+          ) : (
+            <>
+              <code className="font-mono font-semibold">voxelpod.service</code> or{" "}
+              <code className="font-mono font-semibold">socket-proxy</code>
+            </>
+          )}
+          .
+        </p>
       </div>
 
       {updateStatus.release_notes && (

@@ -94,6 +94,7 @@ class UpdateCheckService:
         current_version: str = __version__,
         enabled: bool = True,
         deployment_mode: DeploymentMode | None = None,
+        running_image_tag: str | None = None,
         ttl_seconds: float = 600.0,
         refresh_cooldown_seconds: float = 60.0,
         transport: httpx.AsyncBaseTransport | None = None,
@@ -101,6 +102,7 @@ class UpdateCheckService:
         self._current_version = current_version
         self._enabled = enabled
         self._deployment_mode: DeploymentMode = deployment_mode or detect_deployment_mode()
+        self._running_image_tag = running_image_tag
         self._ttl_seconds = ttl_seconds
         self._refresh_cooldown_seconds = refresh_cooldown_seconds
         self._client = httpx.AsyncClient(
@@ -129,6 +131,7 @@ class UpdateCheckService:
                 enabled=False,
                 current_version=self._current_version,
                 deployment_mode=self._deployment_mode,
+                running_image_tag=self._running_image_tag,
             )
 
         async with self._lock:
@@ -182,6 +185,7 @@ class UpdateCheckService:
             enabled=True,
             current_version=self._current_version,
             deployment_mode=self._deployment_mode,
+            running_image_tag=self._running_image_tag,
             checked_at=checked_at,
             check_failed=True,
         )
@@ -198,6 +202,7 @@ class UpdateCheckService:
                 enabled=True,
                 current_version=self._current_version,
                 deployment_mode=self._deployment_mode,
+                running_image_tag=self._running_image_tag,
                 update_available=False,
                 checked_at=checked_at,
                 check_failed=False,
@@ -212,6 +217,7 @@ class UpdateCheckService:
                 enabled=True,
                 current_version=self._current_version,
                 deployment_mode=self._deployment_mode,
+                running_image_tag=self._running_image_tag,
                 update_available=False,
                 checked_at=checked_at,
                 check_failed=False,
@@ -229,6 +235,7 @@ class UpdateCheckService:
             enabled=True,
             current_version=self._current_version,
             deployment_mode=self._deployment_mode,
+            running_image_tag=self._running_image_tag,
             latest_version=latest_version,
             update_available=update_available,
             release_name=release_name,

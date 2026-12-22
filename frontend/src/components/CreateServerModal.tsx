@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "../api/client";
 import { createServer } from "../api/servers";
 import type { InitialGameSettings, Server, ServerMetaResponse, ServerType } from "../types/server";
-import { formatServerType, JAVA_IMAGE_OPTIONS } from "../utils/format";
+import { formatServerType } from "../utils/format";
 import {
   DEFAULT_GAME_SETTINGS,
   validateGameSettings,
@@ -10,6 +10,7 @@ import {
 import { GameSettingsFields } from "./GameSettingsFields";
 import { ModpackCreateFlow } from "./ModpackCreateFlow";
 import { RamOvercommitNotice } from "./RamOvercommitNotice";
+import { ServerAdvancedSettings } from "./ServerAdvancedSettings";
 import { VersionCombobox } from "./VersionCombobox";
 
 interface CreateServerModalProps {
@@ -45,6 +46,7 @@ export function CreateServerModal({
   const [image, setImage] = useState("itzg/minecraft-server:latest");
   const [autoStart, setAutoStart] = useState(false);
   const [acceptEula, setAcceptEula] = useState(false);
+  const [mcLogRetentionDays, setMcLogRetentionDays] = useState(30);
   const [gameSettings, setGameSettings] = useState<InitialGameSettings>({
     ...DEFAULT_GAME_SETTINGS,
   });
@@ -70,6 +72,7 @@ export function CreateServerModal({
       setImage(meta?.default_image ?? "itzg/minecraft-server:latest");
       setAutoStart(false);
       setAcceptEula(false);
+      setMcLogRetentionDays(30);
       setGameSettings({ ...DEFAULT_GAME_SETTINGS });
       setError(null);
       setFieldErrors({});
@@ -86,6 +89,13 @@ export function CreateServerModal({
     }
     if (!Number.isFinite(memoryMb) || memoryMb < 512 || memoryMb > 65536) {
       errors.memoryMb = "Memory must be between 512 MB and 65536 MB.";
+    }
+    if (
+      !Number.isFinite(mcLogRetentionDays) ||
+      mcLogRetentionDays < 0 ||
+      mcLogRetentionDays > 3650
+    ) {
+      errors.mcLogRetentionDays = "Must be between 0 and 3650 days.";
     }
 
     let parsedPort: number | null = null;
@@ -132,6 +142,7 @@ export function CreateServerModal({
         mc_version: mcVersion.trim() || "LATEST",
         memory_mb: memoryMb,
         use_aikar_flags: useAikarFlags,
+        mc_log_retention_days: mcLogRetentionDays,
         host_port: parsedPort,
         image: image.trim() || "itzg/minecraft-server:latest",
         accept_eula: true,
@@ -421,28 +432,17 @@ export function CreateServerModal({
               )}
             </div>
 
-            <details className="rounded-lg border border-vp-border bg-vp-surface-muted p-3">
-              <summary className="cursor-pointer text-xs font-medium text-vp-text-secondary">
-                Advanced: Java Runtime
-              </summary>
-              <div className="mt-2.5">
-                <label htmlFor="create-image" className="block text-xs text-vp-muted">
-                  Java version (uses official itzg/minecraft-server runtime)
-                </label>
-                <select
-                  id="create-image"
-                  value={image}
-                  onChange={(e) => setImage(e.target.value)}
-                  className="mt-1 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 text-xs text-vp-text focus:border-vp-accent focus:outline-none"
-                >
-                  {JAVA_IMAGE_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </details>
+            <ServerAdvancedSettings
+              idPrefix="create"
+              image={image}
+              onImageChange={setImage}
+              retentionDays={mcLogRetentionDays}
+              onRetentionDaysChange={setMcLogRetentionDays}
+              retentionError={fieldErrors.mcLogRetentionDays}
+              onClearRetentionError={() =>
+                setFieldErrors((prev) => ({ ...prev, mcLogRetentionDays: "" }))
+              }
+            />
 
             <label className="flex items-center gap-2.5 text-sm text-vp-text-secondary">
               <input

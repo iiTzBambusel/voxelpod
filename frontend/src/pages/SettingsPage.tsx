@@ -8,6 +8,7 @@ import {
   getSystemLogStatus,
   saveCurseForgeKey,
   updateAuditSettings,
+  updateSystemLogRetention,
   type SystemLogStatus,
 } from "../api/settings";
 import { ThemeSwitcher } from "../components/ThemeSwitcher";
@@ -64,6 +65,9 @@ export function SettingsPage({
 
   const [systemLogStatus, setSystemLogStatus] = useState<SystemLogStatus | null>(null);
   const [refreshingLogs, setRefreshingLogs] = useState(false);
+  const [sysLogRetentionInput, setSysLogRetentionInput] = useState("");
+  const [sysLogRetentionSaving, setSysLogRetentionSaving] = useState(false);
+  const [sysLogRetentionError, setSysLogRetentionError] = useState<string | null>(null);
 
   const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>("general");
   const sectionRefs = useRef<Partial<Record<SettingsCategoryId, HTMLElement | null>>>({});
@@ -82,6 +86,7 @@ export function SettingsPage({
       setRetentionInput(String(auditData.retention_days));
       if (logData) {
         setSystemLogStatus(logData);
+        setSysLogRetentionInput(String(logData.retention_days));
       }
       setError(null);
     } catch (err) {
@@ -96,6 +101,7 @@ export function SettingsPage({
     try {
       const logData = await getSystemLogStatus();
       setSystemLogStatus(logData);
+      setSysLogRetentionInput(String(logData.retention_days));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load system log status.");
     } finally {
@@ -265,6 +271,50 @@ export function SettingsPage({
       setError(err instanceof ApiError ? err.message : "Failed to reset audit retention.");
     } finally {
       setRetentionSaving(false);
+    }
+  }
+
+  async function handleSaveSystemLogRetention(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const parsed = Number.parseInt(sysLogRetentionInput.trim(), 10);
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 3650) {
+      setSysLogRetentionError("Retention days must be a whole number between 0 and 3650.");
+      return;
+    }
+    setSysLogRetentionError(null);
+    setSysLogRetentionSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await updateSystemLogRetention(parsed);
+      setSystemLogStatus(updated);
+      setSysLogRetentionInput(String(updated.retention_days));
+      setNotice(
+        updated.retention_days === 0
+          ? "System log automatic deletion disabled."
+          : `System log retention updated to ${updated.retention_days} days.`,
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to update system log retention.");
+    } finally {
+      setSysLogRetentionSaving(false);
+    }
+  }
+
+  async function handleResetSystemLogRetention() {
+    setSysLogRetentionError(null);
+    setSysLogRetentionSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await updateSystemLogRetention(null);
+      setSystemLogStatus(updated);
+      setSysLogRetentionInput(String(updated.retention_days));
+      setNotice(`System log retention reset to default (${updated.retention_days} days).`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to reset system log retention.");
+    } finally {
+      setSysLogRetentionSaving(false);
     }
   }
 
@@ -518,24 +568,36 @@ export function SettingsPage({
                     Download VoxelPod backend logs for troubleshooting. Sensitive tokens, cookies,
                     API keys, and encrypted values are automatically redacted.
                   </p>
+                  <p className="mt-1.5 text-xs text-vp-subtle">
+                    Minecraft server log retention (<code className="font-mono">*.log.gz</code>)
+                    is configured per server under{" "}
+                    <strong className="font-medium text-vp-text-secondary">
+                      Server &rarr; Edit &rarr; Advanced Settings
+                    </strong>
+                    .
+                  </p>
                 </div>
                 {systemLogStatus && (
-                  <span className="inline-flex items-center rounded-full bg-vp-surface-muted px-2.5 py-0.5 text-xs font-medium text-vp-text-secondary ring-1 ring-vp-border-strong">
-                    {formatBytes(systemLogStatus.total_bytes)} ({systemLogStatus.file_count}{" "}
-                    {systemLogStatus.file_count === 1 ? "file" : "files"})
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center rounded-full bg-vp-surface-muted px-2.5 py-0.5 text-xs font-medium text-vp-text-secondary ring-1 ring-vp-border-strong">
+                      {formatBytes(systemLogStatus.total_bytes)} ({systemLogStatus.file_count}{" "}
+                      {systemLogStatus.file_count === 1 ? "file" : "files"})
+                    </span>
+                    <span className="inline-flex items-center rounded-full bg-vp-surface-muted px-2.5 py-0.5 text-xs font-medium text-vp-text-secondary ring-1 ring-vp-border-strong">
+                      {systemLogStatus.retention_days === 0
+                        ? "Cleanup disabled"
+                        : `${systemLogStatus.retention_days} days`}
+                    </span>
+                  </div>
                 )}
               </div>
 
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-b border-vp-border pb-4">
                 <div className="space-y-1 text-xs text-vp-muted">
-                  <p>
-                    {systemLogStatus
-                      ? `Rotation limit: ${formatBytes(systemLogStatus.max_bytes_per_file)} × ${systemLogStatus.backup_count + 1} files (max. ${formatBytes(systemLogStatus.max_total_bytes)})`
-                      : "Checking system log files..."}
-                  </p>
-                  {systemLogStatus?.updated_at && (
+                  {systemLogStatus?.updated_at ? (
                     <p>Last updated: {new Date(systemLogStatus.updated_at).toLocaleString()}</p>
+                  ) : (
+                    <p>Checking system log files...</p>
                   )}
                 </div>
 
@@ -557,6 +619,73 @@ export function SettingsPage({
                   </a>
                 </div>
               </div>
+
+              <form
+                noValidate
+                onSubmit={(e) => void handleSaveSystemLogRetention(e)}
+                className="mt-4 space-y-4"
+              >
+                <div className="max-w-xs">
+                  <label
+                    htmlFor="system-log-retention-days"
+                    className="block text-sm font-medium text-vp-text-secondary"
+                  >
+                    Retention Period (Days)
+                  </label>
+                  <input
+                    id="system-log-retention-days"
+                    type="number"
+                    min={0}
+                    max={3650}
+                    value={sysLogRetentionInput}
+                    onChange={(e) => {
+                      setSysLogRetentionInput(e.target.value);
+                      setSysLogRetentionError(null);
+                    }}
+                    aria-invalid={Boolean(sysLogRetentionError)}
+                    className={`mt-1.5 block w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text focus:outline-none ${
+                      sysLogRetentionError
+                        ? "border-rose-500 focus:border-rose-500"
+                        : "border-vp-border-strong focus:border-vp-accent"
+                    }`}
+                  />
+                  {sysLogRetentionError && (
+                    <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                      {sysLogRetentionError}
+                    </p>
+                  )}
+                </div>
+
+                {systemLogStatus && (
+                  <p className="text-xs text-vp-muted">
+                    Deletes rotated system log files older than this many days (set 0 to disable
+                    automatic cleanup; active <code className="font-mono">voxelpod.log</code> is
+                    never deleted). Environment default: {systemLogStatus.default_retention_days}{" "}
+                    days.
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <button
+                    type="submit"
+                    disabled={sysLogRetentionSaving || !sysLogRetentionInput.trim()}
+                    className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
+                  >
+                    {sysLogRetentionSaving ? "Saving..." : "Save Retention"}
+                  </button>
+
+                  {systemLogStatus?.is_override && (
+                    <button
+                      type="button"
+                      onClick={() => void handleResetSystemLogRetention()}
+                      disabled={sysLogRetentionSaving}
+                      className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-50"
+                    >
+                      Reset to Default ({systemLogStatus.default_retention_days} days)
+                    </button>
+                  )}
+                </div>
+              </form>
             </div>
 
             <div className="rounded-2xl border border-vp-border bg-vp-surface p-4 sm:p-6">

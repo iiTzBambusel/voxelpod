@@ -9,11 +9,12 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.providers.base import ProviderError, validate_allowed_image
+from app.security.paths import validate_server_id
 
 ServerType = Literal["VANILLA", "PAPER", "FORGE", "NEOFORGE", "FABRIC"]
 GamemodeType = Literal["survival", "creative", "adventure", "spectator"]
 DifficultyType = Literal["peaceful", "easy", "normal", "hard"]
-SortField = Literal["created_at", "name", "host_port", "runtime_state", "memory_mb"]
+SortField = Literal["custom", "created_at", "name", "host_port", "runtime_state", "memory_mb"]
 SortOrder = Literal["asc", "desc"]
 
 _MC_VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
@@ -71,6 +72,7 @@ class ServerCreateRequest(BaseModel):
     mc_version: str = Field(default="LATEST", min_length=1, max_length=32)
     memory_mb: int = Field(default=2048, ge=512, le=65536)
     use_aikar_flags: bool = False
+    mc_log_retention_days: int = Field(default=30, ge=0, le=3650)
     host_port: int | None = Field(default=None, ge=1024, le=65535)
     image: str = Field(default="itzg/minecraft-server:latest", min_length=1, max_length=128)
     accept_eula: Literal[True]
@@ -104,6 +106,7 @@ class ServerUpdateRequest(BaseModel):
     mc_version: str | None = Field(default=None, min_length=1, max_length=32)
     memory_mb: int | None = Field(default=None, ge=512, le=65536)
     use_aikar_flags: bool | None = None
+    mc_log_retention_days: int | None = Field(default=None, ge=0, le=3650)
     host_port: int | None = Field(default=None, ge=1024, le=65535)
     image: str | None = Field(default=None, min_length=1, max_length=128)
     modpack_version_id: str | None = Field(default=None, max_length=128)
@@ -149,6 +152,7 @@ class ServerUpdateRequest(BaseModel):
             "mc_version",
             "memory_mb",
             "use_aikar_flags",
+            "mc_log_retention_days",
             "host_port",
             "image",
             "modpack_version_id",
@@ -175,6 +179,8 @@ class ServerOut(BaseModel):
     image: str
     memory_mb: int
     use_aikar_flags: bool = False
+    sort_order: int = 0
+    mc_log_retention_days: int = 30
     host_port: int
     container_id: str | None
     runtime_state: str
@@ -200,6 +206,40 @@ class ServerListResponse(BaseModel):
     page_size: int
     total_pages: int
     counts_by_state: dict[str, int]
+
+
+class ServerOrderUpdateRequest(BaseModel):
+    """Validated complete list of server IDs defining the custom dashboard order."""
+
+    server_ids: list[str] = Field(min_length=1, max_length=1000)
+
+    @field_validator("server_ids")
+    @classmethod
+    def _validate_server_ids(cls, value: list[str]) -> list[str]:
+        cleaned = [validate_server_id(item) for item in value]
+        if len(set(cleaned)) != len(cleaned):
+            raise ValueError("Duplicate server IDs are not allowed.")
+        return cleaned
+
+
+class ServerOverviewMetrics(BaseModel):
+    """Cached live RAM, player count, and disk usage metrics for dashboard overview."""
+
+    memory_usage_bytes: int = 0
+    memory_limit_bytes: int = 0
+    memory_percent: float = 0.0
+    configured_memory_mb: int
+    players_online: int | None = None
+    players_max: int | None = None
+    online_players: list[str] = Field(default_factory=list)
+    disk_usage_bytes: int | None = None
+
+
+class ServerOverviewMetricsResponse(BaseModel):
+    """Map of server_id to overview metrics."""
+
+    items: dict[str, ServerOverviewMetrics]
+    recorded_at: datetime
 
 
 class HostMemorySummary(BaseModel):

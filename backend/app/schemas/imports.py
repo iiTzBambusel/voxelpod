@@ -52,6 +52,7 @@ class ImportFinalizeRequest(BaseModel):
     keep_config_overrides: bool = False
     memory_mb: int = Field(default=2048, ge=512, le=65536)
     use_aikar_flags: bool = False
+    mc_log_retention_days: int = Field(default=30, ge=0, le=3650)
     host_port: int | None = Field(default=None, ge=1024, le=65535)
     image: str = Field(default="itzg/minecraft-server:latest", min_length=1, max_length=128)
     auto_start: bool = False

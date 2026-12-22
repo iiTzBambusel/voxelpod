@@ -39,8 +39,27 @@ RCON_PORT = 25575
 _MAX_DOCKER_LOG_FRAME_BYTES = 16 * 1024 * 1024
 _SAFE_VOLUME_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 _SAFE_CONTAINER_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
+_SAFE_IMAGE_TAG_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 logger = logging.getLogger("voxelpod.provider.docker")
+
+
+def extract_image_tag(image: str | None) -> str | None:
+    """Extract a validated Docker image tag from an image reference."""
+    if not isinstance(image, str):
+        return None
+    cleaned = image.strip()
+    if not cleaned:
+        return None
+    without_digest = cleaned.split("@", maxsplit=1)[0]
+    last_colon = without_digest.rfind(":")
+    last_slash = without_digest.rfind("/")
+    if last_colon <= last_slash:
+        return None
+    tag = without_digest[last_colon + 1 :]
+    if not _SAFE_IMAGE_TAG_RE.fullmatch(tag):
+        return None
+    return tag
 
 
 def _is_docker_multiplex_header(header: bytes) -> bool:
@@ -262,6 +281,8 @@ class DockerItzgProvider:
             timeout=httpx.Timeout(30.0, connect=5.0),
             transport=transport,
         )
+        self._self_image_tag: str | None = None
+        self._self_image_tag_checked: bool = False
 
     @staticmethod
     def _validate_volume_name(volume_name: str) -> str:
@@ -300,6 +321,12 @@ class DockerItzgProvider:
         except ValueError as exc:
             raise ProviderError("Invalid JSON received while auto-detecting Docker mount.") from exc
 
+        if isinstance(payload, dict):
+            config_obj = payload.get("Config")
+            if isinstance(config_obj, dict):
+                self._self_image_tag = extract_image_tag(config_obj.get("Image"))
+                self._self_image_tag_checked = True
+
         target_dest = self._data_dir.as_posix()
         mounts = payload.get("Mounts") if isinstance(payload, dict) else None
         if isinstance(mounts, list):
@@ -330,6 +357,35 @@ class DockerItzgProvider:
             f"Could not auto-detect Docker mount for '{target_dest}'. "
             "Set VOXELPOD_HOST_DATA_DIR explicitly."
         )
+
+    async def detect_self_image_tag(self) -> str | None:
+        """Best-effort detection of the running VoxelPod container's image tag."""
+        if self._self_image_tag_checked:
+            return self._self_image_tag
+
+        self._self_image_tag_checked = True
+        self_id = os.environ.get("HOSTNAME", "").strip() or socket.gethostname().strip()
+        if not _SAFE_CONTAINER_ID_RE.fullmatch(self_id):
+            return None
+
+        try:
+            response = await self._client.get(f"{self._api_prefix}/containers/{self_id}/json")
+        except httpx.HTTPError:
+            return None
+
+        if response.status_code != 200:
+            return None
+
+        try:
+            payload = response.json()
+        except ValueError:
+            return None
+
+        if isinstance(payload, dict):
+            config_obj = payload.get("Config")
+            if isinstance(config_obj, dict):
+                self._self_image_tag = extract_image_tag(config_obj.get("Image"))
+        return self._self_image_tag
 
     async def aclose(self) -> None:
         """Close the underlying httpx client."""
@@ -484,6 +540,13 @@ class DockerItzgProvider:
                 ]
             },
             "NetworkMode": self._mc_network,
+            "LogConfig": {
+                "Type": "json-file",
+                "Config": {
+                    "max-size": "10m",
+                    "max-file": "3",
+                },
+            },
         }
         if self._data_volume is not None:
             host_config["Mounts"] = [

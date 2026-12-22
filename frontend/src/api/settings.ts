@@ -43,10 +43,22 @@ export interface SystemLogStatus {
   backup_count: number;
   max_total_bytes: number;
   updated_at: string | null;
+  retention_days: number;
+  default_retention_days: number;
+  is_override: boolean;
 }
 
 export const SYSTEM_LOGS_DOWNLOAD_URL = "/api/system/logs/download";
 
 export async function getSystemLogStatus(): Promise<SystemLogStatus> {
   return apiRequest<SystemLogStatus>("/api/system/logs");
+}
+
+export async function updateSystemLogRetention(
+  retentionDays: number | null,
+): Promise<SystemLogStatus> {
+  return apiRequest<SystemLogStatus>("/api/system/logs/retention", {
+    method: "PUT",
+    body: JSON.stringify({ retention_days: retentionDays }),
+  });
 }

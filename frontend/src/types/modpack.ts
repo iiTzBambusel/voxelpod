@@ -73,6 +73,7 @@ export interface ModpackDeployPayload {
   server_name: string;
   memory_mb: number;
   use_aikar_flags?: boolean;
+  mc_log_retention_days?: number;
   host_port: number | null;
   image: string;
   accept_eula: true;

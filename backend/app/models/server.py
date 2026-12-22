@@ -38,6 +38,19 @@ class Server(Base):
         default=False,
         server_default=false(),
     )
+    sort_order: Mapped[int] = mapped_column(
+        Integer,
+        index=True,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+    mc_log_retention_days: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=30,
+        server_default="30",
+    )
     host_port: Mapped[int] = mapped_column(Integer, unique=True, index=True, nullable=False)
     container_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     runtime_state: Mapped[str] = mapped_column(

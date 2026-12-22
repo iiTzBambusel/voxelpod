@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VOXELPOD_VERSION="${VOXELPOD_VERSION:-0.2.2}"
-VOXELPOD_REF="${VOXELPOD_REF:-v${VOXELPOD_VERSION}}"
+VOXELPOD_VERSION="${VOXELPOD_VERSION:-latest}"
+if [[ -z "${VOXELPOD_REF:-}" ]]; then
+  if [[ "$VOXELPOD_VERSION" == "latest" ]]; then
+    VOXELPOD_REF="main"
+  else
+    VOXELPOD_REF="v${VOXELPOD_VERSION#v}"
+  fi
+fi
 RAW_BASE_URL="https://raw.githubusercontent.com/iiTzBambusel/voxelpod/${VOXELPOD_REF}"
 
 AUTO_YES=0
@@ -128,7 +134,11 @@ if [[ "$PLAYIT_MODE" -eq 1 ]]; then
 fi
 
 if [[ "$CUSTOM_MODE" -eq 0 && "$AUTO_YES" -eq 0 ]]; then
-  printf '\n[VoxelPod] Ready to install v%s (%s) with these defaults:\n' "$VOXELPOD_VERSION" "$MODE_LABEL"
+  DISPLAY_VERSION="$VOXELPOD_VERSION"
+  if [[ "$DISPLAY_VERSION" != "latest" ]]; then
+    DISPLAY_VERSION="v${DISPLAY_VERSION#v}"
+  fi
+  printf '\n[VoxelPod] Ready to install %s (%s) with these defaults:\n' "$DISPLAY_VERSION" "$MODE_LABEL"
   printf '  Directory:  %s\n' "$INSTALL_DIR"
   printf '  Dashboard:  http://%s:%s\n' "$BIND_ADDR" "$PORT"
   printf '  Storage:    %s/data & %s/secrets\n' "$INSTALL_DIR" "$INSTALL_DIR"
