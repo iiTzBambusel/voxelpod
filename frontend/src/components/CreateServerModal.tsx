@@ -11,6 +11,7 @@ import { GameSettingsFields } from "./GameSettingsFields";
 import { ModpackCreateFlow } from "./ModpackCreateFlow";
 import { RamOvercommitNotice } from "./RamOvercommitNotice";
 import { ServerAdvancedSettings } from "./ServerAdvancedSettings";
+import { ServerMemoryInput } from "./ServerMemoryInput";
 import { VersionCombobox } from "./VersionCombobox";
 
 interface CreateServerModalProps {
@@ -21,7 +22,6 @@ interface CreateServerModalProps {
   onCreated: (server: Server) => void;
 }
 
-const RAM_PRESETS = [1024, 2048, 4096, 8192];
 const FALLBACK_TYPES: ServerType[] = ["VANILLA", "PAPER", "FORGE", "NEOFORGE", "FABRIC"];
 
 export function CreateServerModal({
@@ -313,49 +313,15 @@ export function CreateServerModal({
             </div>
 
             <div>
-              <span className="block text-sm font-medium text-vp-text-secondary">Memory (RAM)</span>
-              <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                {RAM_PRESETS.map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => {
-                      setMemoryMb(preset);
-                      setFieldErrors((prev) => ({ ...prev, memoryMb: "" }));
-                    }}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                      memoryMb === preset
-                        ? "bg-vp-accent text-white"
-                        : "border border-vp-border-strong bg-vp-surface-muted text-vp-text-secondary hover:bg-vp-elevated"
-                    }`}
-                  >
-                    {preset >= 1024 ? `${preset / 1024} GB` : `${preset} MB`}
-                  </button>
-                ))}
-                <input
-                  aria-label="Custom memory in MB"
-                  type="number"
-                  min={512}
-                  max={65536}
-                  step={256}
-                  value={memoryMb}
-                  onChange={(e) => {
-                    setMemoryMb(Number.parseInt(e.target.value, 10) || 0);
-                    setFieldErrors((prev) => ({ ...prev, memoryMb: "" }));
-                  }}
-                  className={`w-28 rounded-lg border bg-vp-input px-2.5 py-1.5 text-xs text-vp-text focus:outline-none ${
-                    fieldErrors.memoryMb
-                      ? "border-rose-500 focus:border-rose-500"
-                      : "border-vp-border-strong focus:border-vp-accent"
-                  }`}
-                />
-                <span className="text-xs text-vp-muted">MB</span>
-              </div>
-              {fieldErrors.memoryMb && (
-                <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
-                  {fieldErrors.memoryMb}
-                </p>
-              )}
+              <ServerMemoryInput
+                idPrefix="create"
+                valueMb={memoryMb}
+                onChangeMb={setMemoryMb}
+                hostMemory={meta?.host_memory}
+                minPresetMb={1024}
+                error={fieldErrors.memoryMb}
+                onClearError={() => setFieldErrors((prev) => ({ ...prev, memoryMb: "" }))}
+              />
 
               <label className="mt-2.5 flex items-start gap-2.5 text-xs text-vp-text-secondary">
                 <input
