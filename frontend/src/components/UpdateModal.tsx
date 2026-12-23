@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { UpdateCheckResponse } from "../types/updates";
+import { SafeMarkdown } from "./SafeMarkdown";
 
 interface UpdateModalProps {
   open: boolean;
@@ -226,8 +227,8 @@ export function UpdateModal({ open, updateStatus, onClose }: UpdateModalProps) {
           <h2 className="text-xs font-semibold uppercase tracking-wider text-vp-muted">
             Release Notes
           </h2>
-          <div className="mt-2 max-h-56 overflow-y-auto rounded-xl border border-vp-border bg-vp-surface-muted/70 p-3.5 text-xs leading-relaxed text-vp-text-secondary whitespace-pre-wrap">
-            {updateStatus.release_notes}
+          <div className="mt-2 max-h-56 overflow-y-auto rounded-xl border border-vp-border bg-vp-surface-muted/70 p-3.5">
+            <SafeMarkdown content={updateStatus.release_notes} />
           </div>
         </div>
       )}
