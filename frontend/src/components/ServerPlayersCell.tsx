@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import type { RuntimeState, ServerOverviewMetrics } from "../types/server";
 
 interface ServerPlayersCellProps {
@@ -8,82 +15,166 @@ interface ServerPlayersCellProps {
 
 const MAX_TOOLTIP_NAMES = 20;
 
+function detectPopoverHintMode(): "hint" | "auto" {
+  if (typeof document === "undefined") return "auto";
+  const probe = document.createElement("div");
+  try {
+    probe.setAttribute("popover", "hint");
+    return (probe as HTMLElement & { popover?: string }).popover === "hint"
+      ? "hint"
+      : "auto";
+  } catch {
+    return "auto";
+  }
+}
+
+const POPOVER_MODE = detectPopoverHintMode();
+
 export function ServerPlayersCell({ runtimeState, metrics }: ServerPlayersCellProps) {
-  const tooltipId = useId();
+  const reactId = useId();
+  const safeId = reactId.replace(/[^a-zA-Z0-9_-]/g, "");
+  const tooltipId = `player-tooltip-${safeId}`;
+  const anchorName = `--vp-player-tooltip-${safeId}`;
+
   const triggerRef = useRef<HTMLButtonElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const closeTimerRef = useRef<number | null>(null);
   const [open, setOpen] = useState(false);
 
-  const isRunning = runtimeState === "running";
-  const online = isRunning ? metrics?.players_online ?? null : null;
-  const max = isRunning ? metrics?.players_max ?? null : null;
-  const names = isRunning ? (metrics?.online_players ?? []) : [];
+  const supportsPopover =
+    typeof HTMLElement !== "undefined" && Object.hasOwn(HTMLElement.prototype, "popover");
 
-  const clearCloseTimer = () => {
+  const isRunning = runtimeState === "running";
+  const online = isRunning ? (metrics?.players_online ?? null) : null;
+  const max = isRunning ? (metrics?.players_max ?? null) : null;
+  const names = isRunning ? (metrics?.online_players ?? []) : [];
+  const hasTooltip = isRunning && online !== null && names.length > 0;
+
+  const clearCloseTimer = useCallback(() => {
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current);
       closeTimerRef.current = null;
     }
-  };
+  }, []);
 
-  const positionFallback = () => {
+  const positionFallback = useCallback(() => {
     const trigger = triggerRef.current;
     const tip = tooltipRef.current;
     if (!trigger || !tip) return;
-    if (typeof CSS !== "undefined" && CSS.supports?.("position-area", "block-start")) {
+    if (typeof CSS !== "undefined" && CSS.supports("position-area: block-start")) {
       return;
     }
     const rect = trigger.getBoundingClientRect();
-    tip.style.left = `${Math.max(8, Math.min(window.innerWidth - 220, rect.left))}px`;
-    tip.style.top = `${Math.max(8, rect.top - 8)}px`;
-    tip.style.transform = "translateY(-100%)";
-  };
+    const tipWidth = tip.offsetWidth || 160;
+    const tipHeight = tip.offsetHeight || 64;
+    const gap = 8;
 
-  const showTip = () => {
+    const centeredLeft = rect.left + rect.width / 2 - tipWidth / 2;
+    const left = Math.max(8, Math.min(window.innerWidth - tipWidth - 8, centeredLeft));
+
+    let top = rect.top - tipHeight - gap;
+    if (top < 8) {
+      top = Math.min(window.innerHeight - tipHeight - 8, rect.bottom + gap);
+    }
+
+    tip.style.left = `${left}px`;
+    tip.style.top = `${top}px`;
+  }, []);
+
+  const showTip = useCallback(() => {
     clearCloseTimer();
+    if (!hasTooltip) return;
     const tip = tooltipRef.current;
-    if (!tip || names.length === 0) return;
-    positionFallback();
-    try {
-      if (!tip.matches(":popover-open")) {
-        tip.showPopover();
+    if (supportsPopover && tip) {
+      try {
+        if (!tip.matches(":popover-open")) {
+          tip.showPopover();
+        }
+      } catch {
+        setOpen(true);
       }
-      setOpen(true);
-    } catch {
+    } else {
       setOpen(true);
     }
-  };
+    requestAnimationFrame(positionFallback);
+  }, [clearCloseTimer, hasTooltip, positionFallback, supportsPopover]);
 
-  const scheduleClose = () => {
+  const scheduleClose = useCallback(() => {
     clearCloseTimer();
     closeTimerRef.current = window.setTimeout(() => {
       const tip = tooltipRef.current;
-      if (!tip) return;
-      try {
-        if (tip.matches(":popover-open")) {
-          tip.hidePopover();
+      if (supportsPopover && tip) {
+        try {
+          if (tip.matches(":popover-open")) {
+            tip.hidePopover();
+          }
+        } catch {
+          // Ignore if popover API unavailable
         }
-      } catch {
-        // Ignore if popover API unavailable
       }
       setOpen(false);
-    }, 120);
-  };
+    }, 150);
+  }, [clearCloseTimer, supportsPopover]);
 
   useEffect(() => {
     const tip = tooltipRef.current;
-    if (!tip) return;
+    if (!hasTooltip || !tip || !supportsPopover) return;
     const onToggle = (e: Event) => {
       const te = e as ToggleEvent;
-      setOpen(te.newState === "open");
+      const isNowOpen = te.newState === "open";
+      setOpen(isNowOpen);
+      if (isNowOpen) {
+        requestAnimationFrame(positionFallback);
+      }
     };
     tip.addEventListener("toggle", onToggle);
     return () => {
       tip.removeEventListener("toggle", onToggle);
       clearCloseTimer();
     };
-  }, []);
+  }, [hasTooltip, supportsPopover, positionFallback, clearCloseTimer]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const handleReposition = () => positionFallback();
+    window.addEventListener("resize", handleReposition);
+    window.addEventListener("scroll", handleReposition, true);
+
+    if (supportsPopover) {
+      return () => {
+        window.removeEventListener("resize", handleReposition);
+        window.removeEventListener("scroll", handleReposition, true);
+      };
+    }
+
+    const handleOutsidePointer = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (
+        target &&
+        !tooltipRef.current?.contains(target) &&
+        !triggerRef.current?.contains(target)
+      ) {
+        setOpen(false);
+      }
+    };
+
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+
+    document.addEventListener("pointerdown", handleOutsidePointer);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      window.removeEventListener("resize", handleReposition);
+      window.removeEventListener("scroll", handleReposition, true);
+      document.removeEventListener("pointerdown", handleOutsidePointer);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [open, supportsPopover, positionFallback]);
 
   if (!isRunning || online === null) {
     return <span className="font-mono text-xs text-vp-subtle">–</span>;
@@ -96,23 +187,24 @@ export function ServerPlayersCell({ runtimeState, metrics }: ServerPlayersCellPr
 
   const visibleNames = names.slice(0, MAX_TOOLTIP_NAMES);
   const remaining = names.length - visibleNames.length;
+  const triggerStyle = { anchorName } as CSSProperties;
+  const tooltipStyle = {
+    positionAnchor: anchorName,
+    ...(supportsPopover ? {} : { display: open ? "block" : "none" }),
+  } as CSSProperties;
 
   return (
     <span className="relative inline-flex items-center">
       <button
         ref={triggerRef}
         type="button"
+        style={triggerStyle}
         popoverTarget={tooltipId}
         popoverTargetAction="show"
-        aria-describedby={tooltipId}
         aria-expanded={open}
         onClick={(e) => {
           e.stopPropagation();
-          if (open) {
-            scheduleClose();
-          } else {
-            showTip();
-          }
+          showTip();
         }}
         onMouseEnter={showTip}
         onMouseLeave={scheduleClose}
@@ -127,7 +219,8 @@ export function ServerPlayersCell({ runtimeState, metrics }: ServerPlayersCellPr
         ref={tooltipRef}
         id={tooltipId}
         role="tooltip"
-        {...({ popover: "hint" } as Record<string, string>)}
+        style={tooltipStyle}
+        {...({ popover: POPOVER_MODE } as Record<string, string>)}
         onMouseEnter={clearCloseTimer}
         onMouseLeave={scheduleClose}
         onClick={(e) => e.stopPropagation()}

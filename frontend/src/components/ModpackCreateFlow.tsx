@@ -17,6 +17,7 @@ import {
 import { GameSettingsFields } from "./GameSettingsFields";
 import { RamOvercommitNotice } from "./RamOvercommitNotice";
 import { ServerAdvancedSettings } from "./ServerAdvancedSettings";
+import { ServerMemoryInput } from "./ServerMemoryInput";
 
 interface ModpackCreateFlowProps {
   meta: ServerMetaResponse | null;
@@ -30,8 +31,6 @@ const PLATFORMS: Array<{ key: ModpackPlatform; label: string }> = [
   { key: "curseforge", label: "CurseForge" },
   { key: "ftb", label: "FTB" },
 ];
-
-const RAM_PRESETS = [2048, 4096, 6144, 8192];
 
 export function ModpackCreateFlow({
   meta,
@@ -484,47 +483,15 @@ export function ModpackCreateFlow({
         </div>
 
         <div>
-          <span className="block text-sm font-medium text-vp-text-secondary">Memory (RAM)</span>
-          <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            {RAM_PRESETS.map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => {
-                  setMemoryMb(preset);
-                  setFieldErrors((prev) => ({ ...prev, memoryMb: "" }));
-                }}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                  memoryMb === preset
-                    ? "bg-vp-accent text-white"
-                    : "border border-vp-border-strong bg-vp-surface-muted text-vp-text-secondary hover:bg-vp-elevated"
-                }`}
-              >
-                {preset >= 1024 ? `${preset / 1024} GB` : `${preset} MB`}
-              </button>
-            ))}
-            <input
-              aria-label="Custom memory in MB"
-              type="number"
-              min={512}
-              max={65536}
-              step={256}
-              value={memoryMb}
-              onChange={(e) => {
-                setMemoryMb(Number.parseInt(e.target.value, 10) || 0);
-                setFieldErrors((prev) => ({ ...prev, memoryMb: "" }));
-              }}
-              className={`w-28 rounded-lg border bg-vp-input px-2.5 py-1.5 text-xs text-vp-text focus:outline-none ${
-                fieldErrors.memoryMb
-                  ? "border-rose-500 focus:border-rose-500"
-                  : "border-vp-border-strong focus:border-vp-accent"
-              }`}
-            />
-            <span className="text-xs text-vp-muted">MB</span>
-          </div>
-          {fieldErrors.memoryMb && (
-            <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{fieldErrors.memoryMb}</p>
-          )}
+          <ServerMemoryInput
+            idPrefix="mp"
+            valueMb={memoryMb}
+            onChangeMb={setMemoryMb}
+            hostMemory={meta?.host_memory}
+            minPresetMb={2048}
+            error={fieldErrors.memoryMb}
+            onClearError={() => setFieldErrors((prev) => ({ ...prev, memoryMb: "" }))}
+          />
 
           <label className="mt-2.5 flex items-start gap-2.5 text-xs text-vp-text-secondary">
             <input

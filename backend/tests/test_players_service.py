@@ -29,6 +29,8 @@ from app.services.mojang import (
 from app.services.players import (
     MAX_PLAYER_JSON_BYTES,
     PlayerValidationError,
+    _DiskSnapshot,
+    _find_local_uuid,
     avatar_url_for_uuid,
     parse_playtime_seconds,
     parse_rcon_list_output,
@@ -355,3 +357,43 @@ async def test_mojang_skin_rejects_oversized_and_non_png() -> None:
         assert await svc.get_skin_png("33333333-3333-4333-8333-333333333333") is None
     finally:
         await svc.aclose()
+
+
+def test_find_local_uuid_respects_online_mode() -> None:
+    online_uuid = "3bf6ad79-9006-4eb2-90da-988faedde96c"
+    offline_uuid = compute_offline_uuid("Bambusel")
+
+    snapshot_offline = _DiskSnapshot(
+        online_mode=False,
+        whitelist_enabled=False,
+        enforce_whitelist=False,
+        max_players=20,
+        op_permission_level=4,
+        level_name="world",
+        whitelist=[],
+        ops=[{"uuid": online_uuid, "name": "Bambusel"}],
+        banned=[],
+        usercache=[],
+        playerdata_last_seen={},
+        stats_playtime={},
+    )
+    assert _find_local_uuid(snapshot_offline, "Bambusel") is None
+
+    snapshot_offline.usercache = [{"uuid": offline_uuid, "name": "Bambusel"}]
+    assert _find_local_uuid(snapshot_offline, "Bambusel") == ("Bambusel", offline_uuid)
+
+    snapshot_online = _DiskSnapshot(
+        online_mode=True,
+        whitelist_enabled=False,
+        enforce_whitelist=False,
+        max_players=20,
+        op_permission_level=4,
+        level_name="world",
+        whitelist=[],
+        ops=[{"uuid": online_uuid, "name": "Bambusel"}],
+        banned=[],
+        usercache=[{"uuid": offline_uuid, "name": "Bambusel"}],
+        playerdata_last_seen={},
+        stats_playtime={},
+    )
+    assert _find_local_uuid(snapshot_online, "Bambusel") == ("Bambusel", online_uuid)

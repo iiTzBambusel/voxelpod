@@ -27,6 +27,7 @@ import type { Server, ServerMetaResponse, ServerType } from "../types/server";
 import { formatBytes, formatDownloads, formatServerType } from "../utils/format";
 import { RamOvercommitNotice } from "./RamOvercommitNotice";
 import { ServerAdvancedSettings } from "./ServerAdvancedSettings";
+import { ServerMemoryInput } from "./ServerMemoryInput";
 import { VersionCombobox } from "./VersionCombobox";
 
 interface ImportServerModalProps {
@@ -37,7 +38,6 @@ interface ImportServerModalProps {
   onImported: (server: Server) => void;
 }
 
-const RAM_PRESETS = [2048, 4096, 6144, 8192];
 const BASE_TYPES: ServerType[] = ["VANILLA", "PAPER", "FABRIC", "NEOFORGE", "FORGE"];
 const PLATFORMS: Array<{ id: ModpackPlatform; label: string }> = [
   { id: "modrinth", label: "Modrinth" },
@@ -733,43 +733,31 @@ export function ImportServerModal({
               </div>
             </div>
 
-            <div className="space-y-2">
-              <label className="block text-xs font-medium text-vp-text-secondary">
-                Memory Limit (MB)
-              </label>
-              <div className="flex flex-wrap items-center gap-2">
-                {RAM_PRESETS.map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setMemoryMb(preset)}
-                    className={`rounded-lg px-2.5 py-1 text-xs font-medium ${
-                      memoryMb === preset
-                        ? "bg-vp-accent text-white"
-                        : "bg-vp-surface-muted text-vp-text-secondary hover:bg-vp-elevated"
-                    }`}
-                  >
-                    {preset / 1024} GB
-                  </button>
-                ))}
-                <input
-                  type="number"
-                  value={memoryMb}
-                  onChange={(e) => setMemoryMb(Number(e.target.value))}
-                  className="w-28 rounded-lg border border-vp-border-strong bg-vp-bg px-2.5 py-1 text-xs text-vp-text"
-                />
-              </div>
-              {fieldErrors.memoryMb && (
-                <p className="text-xs text-rose-600 dark:text-rose-300">{fieldErrors.memoryMb}</p>
-              )}
-              <label className="flex items-center gap-2 text-xs text-vp-text-secondary">
+            <div className="space-y-2.5">
+              <ServerMemoryInput
+                idPrefix="import"
+                valueMb={memoryMb}
+                onChangeMb={setMemoryMb}
+                hostMemory={meta?.host_memory ?? null}
+                minPresetMb={2048}
+                error={fieldErrors.memoryMb}
+                onClearError={() => setFieldErrors((prev) => ({ ...prev, memoryMb: "" }))}
+              />
+              <label className="flex items-start gap-2.5 text-xs text-vp-text-secondary">
                 <input
                   type="checkbox"
                   checked={useAikarFlags}
                   onChange={(e) => setUseAikarFlags(e.target.checked)}
-                  className="h-4 w-4 rounded accent-vp-accent"
+                  className="mt-0.5 h-4 w-4 rounded accent-vp-accent"
                 />
-                <span>Use Aikar&apos;s JVM Flags (recommended for 4+ GB servers)</span>
+                <span>
+                  <span className="font-medium text-vp-text">
+                    Enable Aikar&apos;s JVM Flags (G1GC optimization)
+                  </span>
+                  <span className="block text-vp-muted">
+                    Recommended for servers with 4 GB RAM or more.
+                  </span>
+                </span>
               </label>
               <RamOvercommitNotice
                 hostMemory={meta?.host_memory ?? null}
@@ -789,30 +777,54 @@ export function ImportServerModal({
               }
             />
 
-            <div className="space-y-2 border-t border-vp-border pt-3">
-              <label className="flex items-center gap-2 text-xs text-vp-text-secondary">
+            <div className="space-y-3 border-t border-vp-border pt-3">
+              <label className="flex items-center gap-2.5 text-sm text-vp-text-secondary">
                 <input
                   type="checkbox"
                   checked={autoStart}
                   onChange={(e) => setAutoStart(e.target.checked)}
                   className="h-4 w-4 rounded accent-vp-accent"
                 />
-                <span>Start server automatically after import</span>
+                <span>Start server immediately after import</span>
               </label>
-              <label className="flex items-center gap-2 text-xs text-vp-text">
-                <input
-                  type="checkbox"
-                  checked={acceptEula}
-                  onChange={(e) => setAcceptEula(e.target.checked)}
-                  className="h-4 w-4 rounded accent-vp-accent"
-                />
-                <span>I accept the Minecraft EULA</span>
-              </label>
-              {fieldErrors.acceptEula && (
-                <p className="text-xs text-rose-600 dark:text-rose-300">
-                  {fieldErrors.acceptEula}
-                </p>
-              )}
+              <div>
+                <div
+                  className={`rounded-xl border p-3.5 ${
+                    fieldErrors.acceptEula
+                      ? "border-rose-500 bg-rose-500/10"
+                      : "border-amber-500/35 bg-amber-500/10"
+                  }`}
+                >
+                  <label className="flex items-start gap-2.5 text-sm text-amber-900 dark:text-amber-100">
+                    <input
+                      type="checkbox"
+                      checked={acceptEula}
+                      onChange={(e) => {
+                        setAcceptEula(e.target.checked);
+                        setFieldErrors((prev) => ({ ...prev, acceptEula: "" }));
+                      }}
+                      className="mt-0.5 h-4 w-4 rounded accent-vp-accent"
+                    />
+                    <span>
+                      I agree to the{" "}
+                      <a
+                        href="https://aka.ms/MinecraftEULA"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-semibold text-amber-700 underline hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200"
+                      >
+                        Minecraft End User License Agreement (EULA)
+                      </a>
+                      .
+                    </span>
+                  </label>
+                </div>
+                {fieldErrors.acceptEula && (
+                  <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                    {fieldErrors.acceptEula}
+                  </p>
+                )}
+              </div>
             </div>
 
             <div className="flex justify-end gap-2 border-t border-vp-border pt-4">

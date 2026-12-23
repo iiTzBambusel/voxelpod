@@ -7,6 +7,7 @@ import type { HostMemorySummary, Server, ServerType } from "../types/server";
 import { formatServerType } from "../utils/format";
 import { RamOvercommitNotice } from "./RamOvercommitNotice";
 import { ServerAdvancedSettings } from "./ServerAdvancedSettings";
+import { ServerMemoryInput } from "./ServerMemoryInput";
 import { VersionCombobox } from "./VersionCombobox";
 
 interface EditServerModalProps {
@@ -312,58 +313,15 @@ export function EditServerModal({
           </div>
         )}
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label htmlFor="edit-memory" className="block text-sm font-medium text-vp-text-secondary">
-              Memory (MB)
-            </label>
-            <input
-              id="edit-memory"
-              type="number"
-              min={512}
-              max={65536}
-              step={256}
-              value={memoryMb}
-              onChange={(e) => {
-                setMemoryMb(Number.parseInt(e.target.value, 10) || 0);
-                setFieldErrors((prev) => ({ ...prev, memoryMb: "" }));
-              }}
-              className={`mt-1.5 block w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text focus:outline-none ${
-                fieldErrors.memoryMb
-                  ? "border-rose-500 focus:border-rose-500"
-                  : "border-vp-border-strong focus:border-vp-accent"
-              }`}
-            />
-            {fieldErrors.memoryMb && (
-              <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{fieldErrors.memoryMb}</p>
-            )}
-          </div>
-
-          <div>
-            <label htmlFor="edit-port" className="block text-sm font-medium text-vp-text-secondary">
-              Host Port
-            </label>
-            <input
-              id="edit-port"
-              type="number"
-              min={1024}
-              max={65535}
-              value={hostPort}
-              onChange={(e) => {
-                setHostPort(Number.parseInt(e.target.value, 10) || 0);
-                setFieldErrors((prev) => ({ ...prev, hostPort: "" }));
-              }}
-              className={`mt-1.5 block w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text focus:outline-none ${
-                fieldErrors.hostPort
-                  ? "border-rose-500 focus:border-rose-500"
-                  : "border-vp-border-strong focus:border-vp-accent"
-              }`}
-            />
-            {fieldErrors.hostPort && (
-              <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{fieldErrors.hostPort}</p>
-            )}
-          </div>
-        </div>
+        <ServerMemoryInput
+          idPrefix="edit"
+          valueMb={memoryMb}
+          onChangeMb={setMemoryMb}
+          hostMemory={hostMemory}
+          minPresetMb={isModpack ? 2048 : 1024}
+          error={fieldErrors.memoryMb}
+          onClearError={() => setFieldErrors((prev) => ({ ...prev, memoryMb: "" }))}
+        />
 
         <label className="flex items-start gap-2.5 text-xs text-vp-text-secondary">
           <input
@@ -390,6 +348,31 @@ export function EditServerModal({
               : 0
           }
         />
+
+        <div className="max-w-xs">
+          <label htmlFor="edit-port" className="block text-sm font-medium text-vp-text-secondary">
+            Host Port
+          </label>
+          <input
+            id="edit-port"
+            type="number"
+            min={1024}
+            max={65535}
+            value={hostPort}
+            onChange={(e) => {
+              setHostPort(Number.parseInt(e.target.value, 10) || 0);
+              setFieldErrors((prev) => ({ ...prev, hostPort: "" }));
+            }}
+            className={`mt-1.5 block w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text focus:outline-none ${
+              fieldErrors.hostPort
+                ? "border-rose-500 focus:border-rose-500"
+                : "border-vp-border-strong focus:border-vp-accent"
+            }`}
+          />
+          {fieldErrors.hostPort && (
+            <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{fieldErrors.hostPort}</p>
+          )}
+        </div>
 
         <ServerAdvancedSettings
           idPrefix="edit"

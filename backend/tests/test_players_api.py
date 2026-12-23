@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 import time
 
@@ -402,3 +403,79 @@ def test_avatar_proxy_endpoint(
         assert client.get(f"/api/players/avatar/{offline_uuid}").status_code == 404
         # Malformed UUID -> 404
         assert client.get("/api/players/avatar/not-a-uuid").status_code == 404
+
+
+def test_players_mixed_online_offline_uuid_fallback(
+    tmp_settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    provider = FakeServerProvider()
+    app = create_app(settings=tmp_settings, provider=provider, mojang_service=_make_mojang_mock())
+
+    with TestClient(app, base_url="http://localhost:8000") as client:
+        csrf = _bootstrap_client(client, caplog)
+        server_id = _create_server(client, csrf, name="MixedUuidSrv")
+        server_dir = tmp_settings.data_dir / "servers" / server_id
+
+        # Switch to online-mode=false
+        cfg_resp = client.put(
+            f"/api/servers/{server_id}/config",
+            headers={"Origin": "http://localhost:8000", "X-CSRF-Token": csrf},
+            json={"properties": {"online-mode": "false"}},
+        )
+        assert cfg_resp.status_code == 200
+
+        online_v4_uuid = "3bf6ad79-9006-4eb2-90da-988faedde96c"
+        offline_v3_uuid = compute_offline_uuid("Bambusel")
+        assert online_v4_uuid != offline_v3_uuid
+
+        # Stale v4 UUID in ops.json, while Minecraft wrote playerdata/stats under v3 UUID
+        (server_dir / "ops.json").write_text(
+            json.dumps([{"uuid": online_v4_uuid, "name": "Bambusel", "level": 4}]),
+            encoding="utf-8",
+        )
+        playerdata_dir = server_dir / "world" / "playerdata"
+        stats_dir = server_dir / "world" / "stats"
+        playerdata_dir.mkdir(parents=True, exist_ok=True)
+        stats_dir.mkdir(parents=True, exist_ok=True)
+
+        dat_file = playerdata_dir / f"{offline_v3_uuid}.dat"
+        dat_file.write_bytes(b"nbt")
+        expected_mtime = 1_715_344_200.0
+        os.utime(dat_file, (expected_mtime, expected_mtime))
+
+        (stats_dir / f"{offline_v3_uuid}.json").write_text(
+            json.dumps({"stats": {"minecraft:custom": {"minecraft:play_time": 72000}}}),
+            encoding="utf-8",
+        )
+
+        # Even without usercache entry for v3, fallback resolves last_seen and playtime
+        resp = client.get(f"/api/servers/{server_id}/players")
+        assert resp.status_code == 200
+        players = resp.json()["players"]
+        assert len(players) == 1
+        assert players[0]["name"] == "Bambusel"
+        assert players[0]["playtime_seconds"] == 3600
+        assert players[0]["last_seen"] is not None
+
+        # When usercache.json also has the v3 UUID, primary UUID switches to v3
+        (server_dir / "usercache.json").write_text(
+            json.dumps([{"uuid": offline_v3_uuid, "name": "Bambusel"}]),
+            encoding="utf-8",
+        )
+        resp_with_cache = client.get(f"/api/servers/{server_id}/players")
+        assert resp_with_cache.status_code == 200
+        players_cached = resp_with_cache.json()["players"]
+        assert len(players_cached) == 1
+        assert players_cached[0]["uuid"] == offline_v3_uuid
+        assert players_cached[0]["playtime_seconds"] == 3600
+
+        # Offline action must write the v3 UUID (not the stale v4 UUID from ops.json)
+        wl_add = client.post(
+            f"/api/servers/{server_id}/players/whitelist/add",
+            headers={"Origin": "http://localhost:8000", "X-CSRF-Token": csrf},
+            json={"username": "Bambusel"},
+        )
+        assert wl_add.status_code == 200
+        wl_json = json.loads((server_dir / "whitelist.json").read_text(encoding="utf-8"))
+        assert wl_json == [{"uuid": offline_v3_uuid, "name": "Bambusel"}]

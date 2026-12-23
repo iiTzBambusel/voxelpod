@@ -485,3 +485,93 @@ def test_import_insufficient_disk_space_and_zip_errors_return_clean_status(
         assert unsupported_resp.status_code == 400
         assert "unsupported compression" in unsupported_resp.json()["detail"].lower()
         assert list(imports_dir.iterdir()) == []
+
+
+def test_import_preserves_playerdata_mtime_for_zip_and_tar_zst(
+    tmp_settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from app.services.server_import import _zip_info_mtime
+
+    player_uuid = "069a79f4-44e9-4726-a5be-fca90e38aaf5"
+
+    # Build ZIP with explicit playerdata timestamp + an out-of-range 1979 timestamp check
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("world/level.dat", b"\x1f\x8b\x08\x00level")
+        zf.writestr("server.properties", b"motd=Imported\n")
+        dat_info = zipfile.ZipInfo(
+            filename=f"world/playerdata/{player_uuid}.dat",
+            date_time=(2024, 5, 10, 12, 30, 0),
+        )
+        zf.writestr(dat_info, b"player-nbt")
+    zip_bytes = zip_buf.getvalue()
+
+    bad_zip_info = zipfile.ZipInfo(filename="bad.dat")
+    # Invalid month/day tuple must return None cleanly
+    bad_zip_info.date_time = (2024, 99, 99, 0, 0, 0)
+    assert _zip_info_mtime(bad_zip_info) is None
+
+    # Build TAR.ZST with explicit playerdata mtime
+    tar_mtime = 1_715_344_200
+    tar_buf = io.BytesIO()
+    with tarfile.open(fileobj=tar_buf, mode="w") as tf:
+        for name, data, mtime in [
+            ("world/level.dat", b"\x1f\x8b\x08\x00level", tar_mtime),
+            ("server.properties", b"motd=TarImported\n", tar_mtime),
+            (f"world/playerdata/{player_uuid}.dat", b"player-nbt", tar_mtime),
+        ]:
+            info = tarfile.TarInfo(name=name)
+            info.size = len(data)
+            info.mtime = mtime
+            tf.addfile(info, io.BytesIO(data))
+    tar_zst_bytes = zstd.ZstdCompressor(level=3).compress(tar_buf.getvalue())
+
+    app = create_app(settings=tmp_settings, provider=FakeServerProvider())
+    with TestClient(app, base_url=BASE_URL) as client:
+        csrf = _bootstrap_client(client, caplog)
+
+        for filename, payload, expected_ts in [
+            ("zip-import.zip", zip_bytes, 1_715_344_200.0),
+            ("tar-import.tar.zst", tar_zst_bytes, float(tar_mtime)),
+        ]:
+            up_resp = client.post(
+                "/api/servers/import/upload",
+                headers={
+                    **ORIGIN,
+                    "X-CSRF-Token": csrf,
+                    "Content-Type": "application/octet-stream",
+                },
+                params={"filename": filename},
+                content=payload,
+            )
+            assert up_resp.status_code == 201
+            import_id = up_resp.json()["import_id"]
+
+            fin_resp = client.post(
+                f"/api/servers/import/{import_id}/finalize",
+                headers={**ORIGIN, "X-CSRF-Token": csrf},
+                json={
+                    "name": filename,
+                    "target_mode": "base",
+                    "mc_type": "VANILLA",
+                    "mc_version": "1.21.4",
+                    "memory_mb": 2048,
+                    "accept_eula": True,
+                    "auto_start": False,
+                },
+            )
+            assert fin_resp.status_code == 201
+            server_id = fin_resp.json()["id"]
+            _wait_server_idle(client, server_id)
+
+            restored_dat = (
+                tmp_settings.data_dir
+                / "servers"
+                / server_id
+                / "world"
+                / "playerdata"
+                / f"{player_uuid}.dat"
+            )
+            assert restored_dat.is_file()
+            assert abs(restored_dat.stat().st_mtime - expected_ts) <= 2.0

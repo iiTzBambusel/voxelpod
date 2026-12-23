@@ -5,6 +5,23 @@ All notable changes to VoxelPod are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.5] - 2026-12-23
+
+### Added
+
+- **Unified Memory Slider (`ServerMemoryInput`):** Replaced per-modal RAM preset rows and the bare MB input in `Edit Server` with a unified, accessible range slider (`0.5 GB` steps, dynamically capped at `80%` of host RAM with clickable scale marks and a `GB | MB` unit toggle supporting custom inputs up to `64 GB`) across *New Server*, *Modpacks*, *Import Server*, and *Edit Server*.
+- **Formatted Release Notes (`UpdateModal`):** Added a lightweight, XSS-safe React Markdown renderer (headings, lists, blockquotes, inline code, fenced code blocks, and sanitized `https://` links without raw HTML) for GitHub release notes in the Update modal.
+
+### Changed
+
+- **Consistent EULA & Checkbox Styling in Import Modal:** Aligned the `Import Server` modal's EULA agreement box (amber highlight, error state, clickable `https://aka.ms/MinecraftEULA` link), auto-start toggle, and Aikar's JVM Flags wording with `New Server` and `Modpacks`.
+
+### Fixed
+
+- **Dashboard Online Players Tooltip Positioning:** Added explicit CSS anchor binding (`anchor-name` / `position-anchor`) and robust fallback positioning so the online players tooltip anchors directly above the server's player count instead of detaching to the top-left corner of the viewport.
+- **Players Tab Refresh & Mixed UUID Resolution:** Automatically refresh the `Players` tab when a server's runtime state or active operation finishes (e.g. after stopping), and fall back across mixed online (v4) / offline (v3) UUID entries so `Last Seen` and `Playtime` resolve reliably and offline moderation actions match the server's configured `online-mode`.
+- **Preserve `Last Seen` Timestamps on Import & Rollback:** Safely restore original regular-file modification timestamps (`mtime`) when extracting `.zip`, `.tar.gz`, and `.tar.zst` archives during server imports and backup rollbacks so `world/playerdata/<uuid>.dat` timestamps are preserved.
+
 ## [0.2.4] - 2026-12-23
 
 ### Changed
