@@ -39,6 +39,7 @@ from app.services.backup_archive import (
     ArchiveIntegrityError,
     InsufficientSpaceError,
     _validate_archive_member_path,
+    apply_safe_mtime,
     check_free_space,
     get_free_disk_bytes,
 )
@@ -164,6 +165,14 @@ def _open_temp_upload_fd(tmp_path: Path) -> int:
     return os.open(tmp_path, flags, 0o600)
 
 
+def _zip_info_mtime(info: zipfile.ZipInfo) -> float | None:
+    try:
+        year, month, day, hour, minute, second = info.date_time
+        return datetime(year, month, day, hour, minute, second, tzinfo=UTC).timestamp()
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
 def _extract_zip_to_staging(
     archive_path: Path,
     payload_dir: Path,
@@ -230,6 +239,7 @@ def _extract_zip_to_staging(
                                 "Archive exceeds the maximum allowed extracted size."
                             )
                         dst.write(chunk)
+                apply_safe_mtime(target, _zip_info_mtime(info))
         except (ImportErrorBase, PathSecurityError):
             raise
         except OSError as exc:
@@ -299,6 +309,7 @@ def _extract_tar_stream_to_staging(
                 if max_extract_bytes is not None and total_bytes > max_extract_bytes:
                     raise ImportTooLargeError("Archive exceeds the maximum allowed extracted size.")
                 dst.write(chunk)
+        apply_safe_mtime(target, member.mtime)
     return file_count, total_bytes
 
 

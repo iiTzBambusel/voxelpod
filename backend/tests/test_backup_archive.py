@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import os
 import tarfile
+import time
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ from app.security.paths import PathSecurityError
 from app.services.backup_archive import (
     ArchiveIntegrityError,
     InsufficientSpaceError,
+    apply_safe_mtime,
     atomic_directory_swap,
     create_tar_zst_archive,
     extract_tar_zst_archive,
@@ -237,3 +239,43 @@ def test_atomic_directory_swap_replaces_live_and_cleans_old(tmp_path: Path) -> N
     assert (live / "marker.txt").read_text(encoding="utf-8") == "new"
     assert not staging.exists()
     assert not (servers_root / "srv_swap01.old").exists()
+
+
+def test_archive_roundtrip_preserves_playerdata_mtime_and_guards_implausible(
+    tmp_path: Path,
+) -> None:
+    servers_root = tmp_path / "servers"
+    backups_root = tmp_path / "backups"
+    server_dir = servers_root / "srv_mtime01"
+    backup_dir = backups_root / "srv_mtime01"
+    playerdata_dir = server_dir / "world" / "playerdata"
+    playerdata_dir.mkdir(parents=True)
+
+    player_dat = playerdata_dir / "069a79f4-44e9-4726-a5be-fca90e38aaf5.dat"
+    player_dat.write_bytes(b"nbt-player")
+    original_mtime = 1_700_000_000.0
+    os.utime(player_dat, (original_mtime, original_mtime))
+
+    result = create_tar_zst_archive(server_dir, backup_dir, "mtime.tar.zst")
+    staging = extract_tar_zst_archive(
+        backup_dir / "mtime.tar.zst",
+        servers_root,
+        "srv_mtime01",
+        expected_sha256=result.sha256,
+    )
+    restored_dat = staging / "world" / "playerdata" / "069a79f4-44e9-4726-a5be-fca90e38aaf5.dat"
+    assert abs(restored_dat.stat().st_mtime - original_mtime) <= 2.0
+
+    # Implausible timestamps and symlinks must be ignored cleanly by apply_safe_mtime.
+    before_mtime = restored_dat.stat().st_mtime
+    for bad_mtime in (None, float("nan"), 0.0, 100.0, time.time() + 1_000_000.0):
+        apply_safe_mtime(restored_dat, bad_mtime)
+        assert restored_dat.stat().st_mtime == before_mtime
+
+    outside = tmp_path / "outside.dat"
+    outside.write_bytes(b"outside")
+    outside_before = outside.stat().st_mtime
+    link = tmp_path / "link.dat"
+    os.symlink(outside, link)
+    apply_safe_mtime(link, 1_700_000_500.0)
+    assert outside.stat().st_mtime == outside_before

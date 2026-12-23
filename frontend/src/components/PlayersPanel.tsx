@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../api/client";
 import {
   banPlayer,
@@ -59,6 +59,7 @@ export function PlayersPanel({
     kind: PlayerModalKind;
     username?: string;
   } | null>(null);
+  const prevStateRef = useRef({ runtimeState, activeOperation });
 
   const loadPlayers = useCallback(
     async (silent = false) => {
@@ -83,6 +84,17 @@ export function PlayersPanel({
   useEffect(() => {
     void loadPlayers(false);
   }, [loadPlayers]);
+
+  useEffect(() => {
+    const prev = prevStateRef.current;
+    prevStateRef.current = { runtimeState, activeOperation };
+    if (
+      prev.runtimeState !== runtimeState ||
+      (prev.activeOperation !== "none" && activeOperation === "none")
+    ) {
+      void loadPlayers(true);
+    }
+  }, [runtimeState, activeOperation, loadPlayers]);
 
   useEffect(() => {
     if (runtimeState !== "running" || modalState !== null) {

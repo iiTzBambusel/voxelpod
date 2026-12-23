@@ -9,7 +9,7 @@ import os
 import re
 import secrets
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -163,6 +163,17 @@ def avatar_url_for_uuid(player_uuid: str | None) -> str | None:
     if parsed.version == 3:
         return None
     return f"/api/players/avatar/{canonical}"
+
+
+def _is_offline_uuid(player_uuid: str) -> bool:
+    try:
+        return uuid.UUID(player_uuid).version == 3
+    except ValueError:
+        return False
+
+
+def _uuid_matches_mode(player_uuid: str, online_mode: bool) -> bool:
+    return (not _is_offline_uuid(player_uuid)) if online_mode else _is_offline_uuid(player_uuid)
 
 
 def _resolve_server_dir(data_dir: Path, server_id: str, *, create: bool) -> Path:
@@ -325,6 +336,7 @@ class _MutablePlayer:
     banned_by: str | None = None
     last_seen: datetime | None = None
     playtime_seconds: int | None = None
+    candidate_uuids: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -441,7 +453,11 @@ def _find_local_uuid(snapshot: _DiskSnapshot, username: str) -> tuple[str, str] 
             if ident is None:
                 continue
             entry_name, entry_uuid = ident
-            if entry_name.lower() == lowered and entry_uuid is not None:
+            if (
+                entry_name.lower() == lowered
+                and entry_uuid is not None
+                and _uuid_matches_mode(entry_uuid, snapshot.online_mode)
+            ):
                 return entry_name, entry_uuid
     return None
 
@@ -632,7 +648,12 @@ class PlayerManager:
         records_by_uuid: dict[str, _MutablePlayer] = {}
         records_by_name: dict[str, _MutablePlayer] = {}
 
-        def get_or_create(name: str, player_uuid: str | None) -> _MutablePlayer:
+        def get_or_create(
+            name: str,
+            player_uuid: str | None,
+            *,
+            authoritative: bool = False,
+        ) -> _MutablePlayer:
             lowered = name.lower()
             existing: _MutablePlayer | None = None
             if player_uuid is not None:
@@ -641,15 +662,29 @@ class PlayerManager:
                 existing = records_by_name.get(lowered)
 
             if existing is None:
-                existing = _MutablePlayer(name=name, uuid=player_uuid)
+                existing = _MutablePlayer(
+                    name=name,
+                    uuid=player_uuid,
+                    candidate_uuids=[player_uuid] if player_uuid is not None else [],
+                )
             else:
                 existing.name = name
-                if existing.uuid is None and player_uuid is not None:
-                    existing.uuid = player_uuid
+                if player_uuid is not None:
+                    if player_uuid not in existing.candidate_uuids:
+                        existing.candidate_uuids.append(player_uuid)
+                    if (
+                        existing.uuid is None
+                        or authoritative
+                        or (
+                            not _uuid_matches_mode(existing.uuid, snapshot.online_mode)
+                            and _uuid_matches_mode(player_uuid, snapshot.online_mode)
+                        )
+                    ):
+                        existing.uuid = player_uuid
 
-            if existing.uuid is not None:
-                records_by_uuid[existing.uuid] = existing
             records_by_name[existing.name.lower()] = existing
+            for cand in existing.candidate_uuids:
+                records_by_uuid[cand] = existing
             return existing
 
         # Merge from least-authoritative to most-authoritative casing:
@@ -691,7 +726,7 @@ class PlayerManager:
             rec.banned_by = source.strip() if isinstance(source, str) and source.strip() else None
 
         for online_name, online_uuid in online_entries:
-            rec = get_or_create(online_name, online_uuid)
+            rec = get_or_create(online_name, online_uuid, authoritative=True)
             rec.online = True
 
         # Deduplicate references in case an entry gained a UUID later
@@ -704,10 +739,25 @@ class PlayerManager:
             seen_ids.add(obj_id)
             unique_records.append(rec)
 
+        lookup_uuids_by_rec: dict[int, list[str]] = {}
+        for rec in unique_records:
+            ordered_uuids: list[str] = []
+            if rec.uuid is not None:
+                ordered_uuids.append(rec.uuid)
+            for cand in rec.candidate_uuids:
+                if cand not in ordered_uuids:
+                    ordered_uuids.append(cand)
+            if not snapshot.online_mode:
+                offline_uuid = compute_offline_uuid(rec.name)
+                if offline_uuid not in ordered_uuids:
+                    ordered_uuids.append(offline_uuid)
+            lookup_uuids_by_rec[id(rec)] = ordered_uuids
+
         missing_stats_uuids = {
-            rec.uuid
-            for rec in unique_records
-            if rec.uuid is not None and rec.uuid not in snapshot.stats_playtime
+            u
+            for uuids in lookup_uuids_by_rec.values()
+            for u in uuids
+            if u not in snapshot.stats_playtime
         }
         if missing_stats_uuids:
             server_dir = _resolve_server_dir(self._settings.data_dir, server_id, create=False)
@@ -722,10 +772,23 @@ class PlayerManager:
         now_utc = datetime.now(UTC)
         player_out: list[PlayerRecord] = []
         for rec in unique_records:
+            lookup_uuids = lookup_uuids_by_rec[id(rec)]
             last_seen = snapshot.playerdata_last_seen.get(rec.uuid) if rec.uuid else None
+            if last_seen is None:
+                candidate_times = [
+                    snapshot.playerdata_last_seen[u]
+                    for u in lookup_uuids
+                    if u in snapshot.playerdata_last_seen
+                ]
+                if candidate_times:
+                    last_seen = max(candidate_times)
             if rec.online and last_seen is None:
                 last_seen = now_utc
-            playtime_seconds = snapshot.stats_playtime.get(rec.uuid) if rec.uuid else None
+            playtime_seconds: int | None = None
+            for u in lookup_uuids:
+                if u in snapshot.stats_playtime:
+                    playtime_seconds = snapshot.stats_playtime[u]
+                    break
             player_out.append(
                 PlayerRecord(
                     name=rec.name,

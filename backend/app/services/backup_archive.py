@@ -5,12 +5,14 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import io
+import math
 import os
 import re
 import secrets
 import shutil
 import stat
 import tarfile
+import time
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, BinaryIO
@@ -33,6 +35,8 @@ MAX_EXTRACT_FILES = 500_000
 MAX_EXCLUDE_PATTERNS = 50
 MAX_EXCLUDE_LENGTH = 200
 _COPY_CHUNK_SIZE = 65536
+_MIN_SAFE_MTIME = 315_532_800.0  # 1980-01-01T00:00:00Z
+_MAX_FUTURE_MTIME_SKEW_SECONDS = 86_400.0
 _RCON_PASSWORD_LINE_RE = re.compile(r"^([ \t]*rcon\.password[ \t]*[=:])([^\r\n]*)(\r?\n?)$")
 _SECRET_PROPERTY_LINE_RE = re.compile(r"^([ \t]*([A-Za-z0-9._-]+)[ \t]*[=:])([^\r\n]*)(\r?\n?)$")
 
@@ -79,6 +83,21 @@ class _HashingWriter:
 
     def hexdigest(self) -> str:
         return self._hasher.hexdigest()
+
+
+def apply_safe_mtime(path: Path, mtime: float | None) -> None:
+    """Best-effort restore of a regular file's mtime within safe bounds."""
+    if mtime is None or not math.isfinite(mtime):
+        return
+    max_mtime = time.time() + _MAX_FUTURE_MTIME_SKEW_SECONDS
+    if mtime < _MIN_SAFE_MTIME or mtime > max_mtime:
+        return
+    try:
+        if path.is_symlink() or not path.is_file():
+            return
+        os.utime(path, (mtime, mtime))
+    except (OSError, ValueError, OverflowError):
+        return
 
 
 def validate_exclude_paths(patterns: list[str]) -> list[str]:
@@ -437,6 +456,7 @@ def extract_tar_zst_archive(
                                     )
                                 out_handle.write(chunk)
                         os.chmod(target_path, (member.mode & 0o0777) | 0o600)
+                        apply_safe_mtime(target_path, member.mtime)
         return staging_dir
     except Exception:
         safe_remove_tree(servers_root, staging_name)
