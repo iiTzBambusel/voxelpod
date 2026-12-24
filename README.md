@@ -14,7 +14,7 @@ A lightweight, security-focused web dashboard for deploying and managing Dockeri
 
 VoxelPod runs each Minecraft instance as an isolated sibling container (`itzg/minecraft-server`) behind an allowlisted Docker socket proxy (`wollomatic/socket-proxy`), combining a clean, straightforward web UI with native modpack deployment, RCON-synchronized backups, and strong security defaults.
 
-## Features (v0.2.5)
+## Features (v0.2.6)
 
 - **Container-per-Server Isolation:** Manages each Minecraft server in a dedicated non-root sibling container (`CapDrop: ALL`, `no-new-privileges:true`, dynamic memory headroom, automatic Docker log rotation) behind a restricted `wollomatic/socket-proxy`.
 - **Dashboard Overview & Custom Order:** Reorder servers freely via drag-and-drop (desktop + keyboard) or mobile arrows with persistent SQLite ordering, alongside live per-server RAM bars, online player counts/tooltips, and directory sizes.
