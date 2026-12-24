@@ -14,6 +14,11 @@ import {
   DEFAULT_GAME_SETTINGS,
   validateGameSettings,
 } from "../utils/gameSettings";
+import { sanitizeHttpsHref } from "../utils/markdown";
+import {
+  computeDefaultModpackMemoryMb,
+  DEFAULT_MODPACK_MEMORY_MB,
+} from "../utils/memory";
 import { GameSettingsFields } from "./GameSettingsFields";
 import { RamOvercommitNotice } from "./RamOvercommitNotice";
 import { ServerAdvancedSettings } from "./ServerAdvancedSettings";
@@ -68,7 +73,8 @@ export function ModpackCreateFlow({
   const [versionQuery, setVersionQuery] = useState("");
   const [selectedVersionId, setSelectedVersionId] = useState("");
   const [serverName, setServerName] = useState("");
-  const [memoryMb, setMemoryMb] = useState(4096);
+  const [memoryMb, setMemoryMb] = useState(DEFAULT_MODPACK_MEMORY_MB);
+  const [memoryCappedToHost, setMemoryCappedToHost] = useState(false);
   const [useAikarFlags, setUseAikarFlags] = useState(false);
   const [portMode, setPortMode] = useState<"auto" | "manual">("auto");
   const [manualPort, setManualPort] = useState(String(meta?.next_available_port ?? 25565));
@@ -208,7 +214,12 @@ export function ModpackCreateFlow({
     setVersionQuery("");
     setSelectedVersionId("");
     setServerName(selectedPack.name.slice(0, 100));
-    setMemoryMb(4096);
+    const initialMem = computeDefaultModpackMemoryMb(
+      null,
+      meta?.host_memory?.host_total_memory_mb,
+    );
+    setMemoryMb(initialMem.memoryMb);
+    setMemoryCappedToHost(initialMem.wasCapped);
     setUseAikarFlags(false);
     setPortMode("auto");
     setManualPort(String(meta?.next_available_port ?? 25565));
@@ -225,7 +236,12 @@ export function ModpackCreateFlow({
           return;
         }
         setDetail(packDetail);
-        setMemoryMb(packDetail.recommended_memory_mb || 4096);
+        const computed = computeDefaultModpackMemoryMb(
+          packDetail.recommended_memory_mb,
+          meta?.host_memory?.host_total_memory_mb,
+        );
+        setMemoryMb(computed.memoryMb);
+        setMemoryCappedToHost(computed.wasCapped);
         setImage(packDetail.recommended_java_image || "itzg/minecraft-server:latest");
       })
       .catch((err: unknown) => {
@@ -244,7 +260,7 @@ export function ModpackCreateFlow({
     return () => {
       cancelled = true;
     };
-  }, [selectedPack, meta?.next_available_port]);
+  }, [selectedPack, meta?.next_available_port, meta?.host_memory?.host_total_memory_mb]);
 
   const filteredVersions = useMemo(() => {
     if (!detail) {
@@ -285,9 +301,12 @@ export function ModpackCreateFlow({
     if (chosen?.recommended_java_image) {
       setImage(chosen.recommended_java_image);
     }
-    if (chosen?.recommended_memory_mb) {
-      setMemoryMb(chosen.recommended_memory_mb);
-    }
+    const computed = computeDefaultModpackMemoryMb(
+      chosen?.recommended_memory_mb ?? detail.recommended_memory_mb,
+      meta?.host_memory?.host_total_memory_mb,
+    );
+    setMemoryMb(computed.memoryMb);
+    setMemoryCappedToHost(computed.wasCapped);
   }
 
   function validateDeployStep1(): { errors: Record<string, string>; parsedPort: number | null } {
@@ -492,6 +511,49 @@ export function ModpackCreateFlow({
             error={fieldErrors.memoryMb}
             onClearError={() => setFieldErrors((prev) => ({ ...prev, memoryMb: "" }))}
           />
+
+          {detail && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-vp-muted">
+              {detail.memory_recommendation_source === "platform" ? (
+                <>
+                  <span className="inline-flex items-center rounded-md border border-vp-accent/35 bg-vp-accent-soft px-2 py-0.5 font-medium text-vp-text">
+                    Recommended: {(detail.recommended_memory_mb / 1024).toFixed(1).replace(/\.0$/, "")} GB
+                  </span>
+                  {(selectedVersion?.minimum_memory_mb ?? detail.minimum_memory_mb) !== null && (
+                    <span className="inline-flex items-center rounded-md border border-vp-border bg-vp-surface-muted px-2 py-0.5 text-vp-text-secondary">
+                      Minimum:{" "}
+                      {(
+                        ((selectedVersion?.minimum_memory_mb ?? detail.minimum_memory_mb) ?? 0) /
+                        1024
+                      )
+                        .toFixed(1)
+                        .replace(/\.0$/, "")}{" "}
+                      GB
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span>
+                  Defaulted to 6 GB (platform does not provide RAM requirements).
+                </span>
+              )}
+              {memoryCappedToHost && (
+                <span className="text-amber-700 dark:text-amber-300">
+                  Capped to 80% of host RAM.
+                </span>
+              )}
+              {sanitizeHttpsHref(detail.website_url ?? "") && (
+                <a
+                  href={sanitizeHttpsHref(detail.website_url ?? "") ?? undefined}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-vp-accent underline hover:text-vp-accent-hover"
+                >
+                  Check modpack page &#8599;
+                </a>
+              )}
+            </div>
+          )}
 
           <label className="mt-2.5 flex items-start gap-2.5 text-xs text-vp-text-secondary">
             <input

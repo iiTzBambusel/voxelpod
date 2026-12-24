@@ -11,6 +11,8 @@ from app.providers.base import ModpackPlatform, ProviderError, validate_allowed_
 from app.schemas.server import InitialGameSettings
 
 ModpackSort = Literal["downloads", "updated", "relevance"]
+MemoryRecommendationSource = Literal["platform", "default"]
+DEFAULT_MODPACK_MEMORY_MB = 6144
 
 
 class CurseForgeSettingsStatus(BaseModel):
@@ -77,6 +79,7 @@ class ModpackVersion(BaseModel):
     published_at: datetime | None = None
     recommended_java_image: str | None = None
     recommended_memory_mb: int | None = None
+    minimum_memory_mb: int | None = None
 
 
 class ModpackDetailResponse(BaseModel):
@@ -96,7 +99,9 @@ class ModpackDetailResponse(BaseModel):
     latest_version: ModpackVersion | None = None
     versions: list[ModpackVersion] = Field(default_factory=list)
     recommended_java_image: str = "itzg/minecraft-server:latest"
-    recommended_memory_mb: int = 4096
+    recommended_memory_mb: int = DEFAULT_MODPACK_MEMORY_MB
+    minimum_memory_mb: int | None = None
+    memory_recommendation_source: MemoryRecommendationSource = "default"
 
 
 class ModpackDeployRequest(BaseModel):
@@ -110,7 +115,7 @@ class ModpackDeployRequest(BaseModel):
     version_name: str | None = Field(default=None, max_length=128)
     mc_version: str | None = Field(default=None, max_length=32)
     server_name: str = Field(min_length=1, max_length=100)
-    memory_mb: int = Field(default=4096, ge=512, le=65536)
+    memory_mb: int = Field(default=DEFAULT_MODPACK_MEMORY_MB, ge=512, le=65536)
     use_aikar_flags: bool = False
     mc_log_retention_days: int = Field(default=30, ge=0, le=3650)
     host_port: int | None = Field(default=None, ge=1024, le=65535)

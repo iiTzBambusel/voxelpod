@@ -242,9 +242,36 @@ async def test_ftb_search_resolves_pack_ids_and_recommendations() -> None:
 
         detail = await hub.get_detail("ftb", "125")
         assert detail.recommended_memory_mb == 8192
+        assert detail.memory_recommendation_source == "platform"
         assert detail.recommended_java_image == "itzg/minecraft-server:java21"
 
         with pytest.raises(ModpackValidationError):
             await hub.get_detail("ftb", "../etc/passwd")
+    finally:
+        await hub.aclose()
+
+
+async def test_modrinth_defaults_to_6144_mb_with_default_source() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v2/project/cobblemon":
+            return httpx.Response(
+                200,
+                json={
+                    "id": "abc",
+                    "slug": "cobblemon",
+                    "title": "Cobblemon",
+                    "game_versions": ["1.21.1"],
+                },
+            )
+        if request.url.path == "/v2/project/cobblemon/version":
+            return httpx.Response(200, json=[])
+        return httpx.Response(404)
+
+    hub = ModpackHubService(transport=httpx.MockTransport(handler))
+    try:
+        detail = await hub.get_detail("modrinth", "cobblemon")
+        assert detail.recommended_memory_mb == 6144
+        assert detail.minimum_memory_mb is None
+        assert detail.memory_recommendation_source == "default"
     finally:
         await hub.aclose()
