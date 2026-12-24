@@ -146,6 +146,7 @@ def create_app(
             settings=resolved_settings,
             rcon_sender=rcon_sender,
             version_catalog=active_catalog,
+            modpack_hub=active_modpack_hub,
         )
         backup_manager = BackupManager(
             session_factory=session_factory,
@@ -174,6 +175,12 @@ def create_app(
         )
         backup_manager.set_on_config_deleted(schedule_manager.remove_schedule_jobs)
         backup_manager.set_on_restore_completed(server_metrics.invalidate_disk_size)
+        backup_manager.set_recreate_server_fn(server_manager.recreate_container_for_restore)
+        server_manager.set_pre_upgrade_backup_fn(
+            lambda sid, note: backup_manager.create_pre_upgrade_backup_for_locked_server(
+                sid, note=note
+            )
+        )
         server_manager.set_on_disk_mutated(server_metrics.invalidate_disk_size)
 
         async def _on_server_deleted(deleted_id: str) -> None:

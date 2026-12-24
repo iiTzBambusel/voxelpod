@@ -11,13 +11,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.security.paths import PathSecurityError
 from app.services.backup_archive import validate_exclude_paths
+from app.services.backup_metadata import parse_backup_metadata_json
 
 if TYPE_CHECKING:
-    from app.models.backup import BackupConfig
+    from app.models.backup import Backup, BackupConfig
 
 BackupMode = Literal["live", "cold"]
 BackupArchiveMode = Literal["live", "cold", "offline"]
-BackupTrigger = Literal["manual", "scheduled", "pre_rollback"]
+BackupTrigger = Literal["manual", "scheduled", "pre_rollback", "pre_upgrade"]
 BackupStatus = Literal["running", "completed", "failed"]
 
 ScheduleAction = Literal[
@@ -178,6 +179,21 @@ class BackupRestoreRequest(BaseModel):
     restart_after_restore: bool = True
 
 
+class BackupServerMetadataOut(BaseModel):
+    """Secret-free server metadata recorded with a backup archive."""
+
+    mc_type: str
+    mc_version: str
+    detected_mc_version: str | None = None
+    image: str
+    modpack_platform: str | None = None
+    modpack_project_id: str | None = None
+    modpack_slug: str | None = None
+    modpack_name: str | None = None
+    modpack_version_id: str | None = None
+    modpack_version_name: str | None = None
+
+
 class BackupOut(BaseModel):
     """Serialized backup archive record."""
 
@@ -196,9 +212,50 @@ class BackupOut(BaseModel):
     size_bytes: int | None
     uncompressed_bytes: int | None
     sha256: str | None
+    server_metadata: BackupServerMetadataOut | None = None
     error_message: str | None
     created_at: datetime
     completed_at: datetime | None
+
+    @classmethod
+    def from_orm_model(cls, model: Backup) -> BackupOut:
+        """Build BackupOut decoding stored server metadata JSON safely."""
+        parsed_meta = parse_backup_metadata_json(model.server_metadata_json)
+        meta_out = (
+            BackupServerMetadataOut(
+                mc_type=parsed_meta.mc_type,
+                mc_version=parsed_meta.mc_version,
+                detected_mc_version=parsed_meta.detected_mc_version,
+                image=parsed_meta.image,
+                modpack_platform=parsed_meta.modpack_platform,
+                modpack_project_id=parsed_meta.modpack_project_id,
+                modpack_slug=parsed_meta.modpack_slug,
+                modpack_name=parsed_meta.modpack_name,
+                modpack_version_id=parsed_meta.modpack_version_id,
+                modpack_version_name=parsed_meta.modpack_version_name,
+            )
+            if parsed_meta is not None
+            else None
+        )
+        return cls(
+            id=model.id,
+            server_id=model.server_id,
+            config_id=model.config_id,
+            config_name=model.config_name,
+            filename=model.filename,
+            trigger=model.trigger,
+            mode=model.mode,
+            status=model.status,
+            restart_after=model.restart_after,
+            note=model.note,
+            size_bytes=model.size_bytes,
+            uncompressed_bytes=model.uncompressed_bytes,
+            sha256=model.sha256,
+            server_metadata=meta_out,
+            error_message=model.error_message,
+            created_at=model.created_at,
+            completed_at=model.completed_at,
+        )
 
 
 class BackupListResponse(BaseModel):

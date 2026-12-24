@@ -2,15 +2,23 @@ import { useEffect, useId, useRef, useState } from "react";
 import { fetchServerVersions } from "../api/servers";
 import type { ServerType, VersionCatalogResponse } from "../types/server";
 import { formatConfiguredVersion } from "../utils/format";
+import { compareMcVersions } from "../utils/versions";
 
 interface VersionComboboxProps {
   id: string;
   mcType: ServerType;
   value: string;
   onChange: (nextValue: string) => void;
+  minVersion?: string | null;
 }
 
-export function VersionCombobox({ id, mcType, value, onChange }: VersionComboboxProps) {
+export function VersionCombobox({
+  id,
+  mcType,
+  value,
+  onChange,
+  minVersion = null,
+}: VersionComboboxProps) {
   const listboxId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -58,7 +66,11 @@ export function VersionCombobox({ id, mcType, value, onChange }: VersionCombobox
   const needle = query.trim().toLowerCase();
 
   const latestLabel = catalog?.latest ? `Latest (${catalog.latest})` : "Latest";
-  const allVersions = catalog?.versions ?? [];
+  const allVersions = (catalog?.versions ?? []).filter((ver) => {
+    if (!minVersion) return true;
+    const cmp = compareMcVersions(ver, minVersion);
+    return cmp !== null && cmp >= 0;
+  });
   const filteredVersions = needle
     ? allVersions.filter((ver) => ver.toLowerCase().includes(needle))
     : allVersions.slice(0, 60);

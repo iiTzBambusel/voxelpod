@@ -26,6 +26,7 @@ HARD_EXCLUDED_FILENAMES: frozenset[str] = frozenset(
     {
         ".voxelpod-rcon-secret",
         ".voxelpod-cf-api-key",
+        ".voxelpod-meta.json",
         ".rcon-cli.env",
         ".rcon-cli.yaml",
         "session.lock",
@@ -243,6 +244,7 @@ def create_tar_zst_archive(
     zstd_level: int = 3,
     exclude_paths: list[str] | None = None,
     min_free_bytes: int = 0,
+    metadata_bytes: bytes | None = None,
 ) -> ArchiveResult:
     """Stream source_dir into a .tar.zst archive atomically with secret exclusions."""
     if source_dir.is_symlink() or not source_dir.is_dir():
@@ -324,6 +326,15 @@ def create_tar_zst_archive(
                                 tar.addfile(info, src_file)
                             uncompressed_bytes += st.st_size
                             file_count += 1
+
+                    if metadata_bytes:
+                        meta_info = tarfile.TarInfo(name=".voxelpod-meta.json")
+                        meta_info.size = len(metadata_bytes)
+                        meta_info.mtime = int(time.time())
+                        meta_info.mode = 0o600
+                        tar.addfile(meta_info, io.BytesIO(metadata_bytes))
+                        uncompressed_bytes += len(metadata_bytes)
+                        file_count += 1
 
             hasher.flush()
             os.fsync(raw_handle.fileno())

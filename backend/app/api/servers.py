@@ -67,6 +67,7 @@ from app.services.server_properties import (
     ManagedPropertyError,
     read_server_motd,
 )
+from app.services.server_upgrades import ServerUpgradeValidationError
 from app.services.versions import VersionCatalogService, extract_mc_version_from_log
 
 router = APIRouter(prefix="/api/servers", tags=["servers"])
@@ -336,6 +337,8 @@ async def update_server(
         server = await manager.update_server(clean_id, payload)
     except ServerNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ServerUpgradeValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except (PortConflictError, ServerConflictError) as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     await _get_audit(request).record_from_request(

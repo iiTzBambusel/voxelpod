@@ -1,6 +1,6 @@
 export type BackupMode = "live" | "cold";
 export type BackupArchiveMode = "live" | "cold" | "offline";
-export type BackupTrigger = "manual" | "scheduled" | "pre_rollback";
+export type BackupTrigger = "manual" | "scheduled" | "pre_rollback" | "pre_upgrade";
 export type BackupStatus = "running" | "completed" | "failed";
 
 export interface BackupConfig {
@@ -25,6 +25,19 @@ export interface BackupConfigPayload {
   after_commands: string[];
 }
 
+export interface BackupServerMetadata {
+  mc_type: string;
+  mc_version: string;
+  detected_mc_version: string | null;
+  image: string;
+  modpack_platform: string | null;
+  modpack_project_id: string | null;
+  modpack_slug: string | null;
+  modpack_name: string | null;
+  modpack_version_id: string | null;
+  modpack_version_name: string | null;
+}
+
 export interface Backup {
   id: string;
   server_id: string;
@@ -39,6 +52,7 @@ export interface Backup {
   size_bytes: number | null;
   uncompressed_bytes: number | null;
   sha256: string | null;
+  server_metadata: BackupServerMetadata | null;
   error_message: string | null;
   created_at: string;
   completed_at: string | null;

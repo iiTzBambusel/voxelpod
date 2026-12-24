@@ -411,6 +411,9 @@ export function ServerDetailPage({ serverId, onBack, onOpenAudit }: ServerDetail
                     }
                   : prev,
               );
+              if (payload.active_operation === "none") {
+                void loadServer(true);
+              }
             }}
             onServerDeleted={onBack}
           />
@@ -473,6 +476,7 @@ export function ServerDetailPage({ serverId, onBack, onOpenAudit }: ServerDetail
       {activeTab === "backups" && (
         <div role="tabpanel">
           <BackupsPanel
+            server={server}
             serverId={server.id}
             activeOperation={server.active_operation}
             onOperationStarted={() => void loadServer(true)}

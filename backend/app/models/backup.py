@@ -69,6 +69,7 @@ class Backup(Base):
     size_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     uncompressed_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    server_metadata_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
