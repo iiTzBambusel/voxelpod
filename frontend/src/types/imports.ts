@@ -8,6 +8,27 @@ export type WorldLayout =
   | "single_dimension"
   | "mixed";
 export type ImportTargetMode = "base" | "modpack";
+export type ImportSuggestionSource =
+  | "voxelpod_backup"
+  | "modpack_manifest"
+  | "world_and_loader"
+  | "heuristics";
+
+export interface ImportSuggestion {
+  target_mode: ImportTargetMode;
+  mc_type: ServerType | null;
+  mc_version: string | null;
+  image: string | null;
+  modpack_platform: ModpackPlatform | null;
+  modpack_project_id: string | null;
+  modpack_slug: string | null;
+  modpack_name: string | null;
+  modpack_version_id: string | null;
+  modpack_version_name: string | null;
+  source: ImportSuggestionSource;
+  source_label: string;
+  confidence: "high" | "medium" | "low";
+}
 
 export interface ImportAnalysisResponse {
   import_id: string;
@@ -26,6 +47,7 @@ export interface ImportAnalysisResponse {
   ignored_files: string[];
   detected_properties: Record<string, string>;
   suggested_name: string;
+  suggestion: ImportSuggestion | null;
   warnings: string[];
 }
 

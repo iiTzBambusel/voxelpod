@@ -12,6 +12,31 @@ from app.schemas.server import ServerType
 ImportKind = Literal["world_only", "full_server"]
 WorldLayout = Literal["vanilla_integrated", "paper_split", "single_dimension", "mixed"]
 ImportTargetMode = Literal["base", "modpack"]
+ImportSuggestionSource = Literal[
+    "voxelpod_backup",
+    "modpack_manifest",
+    "world_and_loader",
+    "heuristics",
+]
+ImportSuggestionConfidence = Literal["high", "medium", "low"]
+
+
+class ImportSuggestion(BaseModel):
+    """Non-binding detected server/modpack configuration suggestion for an import archive."""
+
+    target_mode: ImportTargetMode = "base"
+    mc_type: ServerType | None = None
+    mc_version: str | None = None
+    image: str | None = None
+    modpack_platform: ModpackPlatform | None = None
+    modpack_project_id: str | None = None
+    modpack_slug: str | None = None
+    modpack_name: str | None = None
+    modpack_version_id: str | None = None
+    modpack_version_name: str | None = None
+    source: ImportSuggestionSource
+    source_label: str
+    confidence: ImportSuggestionConfidence = "medium"
 
 
 class ImportAnalysisResponse(BaseModel):
@@ -33,6 +58,7 @@ class ImportAnalysisResponse(BaseModel):
     ignored_files: list[str]
     detected_properties: dict[str, str]
     suggested_name: str
+    suggestion: ImportSuggestion | None = None
     warnings: list[str]
 
 
