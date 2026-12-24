@@ -2,9 +2,12 @@ import { useEffect, useId, useRef, useState } from "react";
 import { restoreBackup } from "../api/backups";
 import { ApiError } from "../api/client";
 import type { Backup } from "../types/backup";
+import type { Server } from "../types/server";
+import { formatServerType } from "../utils/format";
 
 interface RestoreBackupModalProps {
   open: boolean;
+  server: Server;
   serverId: string;
   backup: Backup | null;
   onClose: () => void;
@@ -13,6 +16,7 @@ interface RestoreBackupModalProps {
 
 export function RestoreBackupModal({
   open,
+  server,
   serverId,
   backup,
   onClose,
@@ -92,6 +96,24 @@ export function RestoreBackupModal({
           </div>
         </div>
       )}
+
+      {backup?.server_metadata &&
+        (backup.server_metadata.mc_type !== server.mc_type ||
+          backup.server_metadata.mc_version !== server.mc_version ||
+          backup.server_metadata.image !== server.image ||
+          backup.server_metadata.modpack_version_id !== server.modpack_version_id) && (
+          <div className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-100">
+            <p className="font-semibold">Server configuration will be restored</p>
+            <p className="mt-1">
+              {server.modpack_platform
+                ? `Modpack version: ${server.modpack_version_name ?? server.modpack_version_id ?? "Latest"} → ${backup.server_metadata.modpack_version_name ?? backup.server_metadata.modpack_version_id ?? "Latest"}`
+                : `${formatServerType(server.mc_type)} ${server.mc_version} → ${formatServerType(backup.server_metadata.mc_type)} ${backup.server_metadata.mc_version}`}
+            </p>
+            <p className="mt-1 text-[11px] opacity-90">
+              The server container will be recreated automatically to match this backup.
+            </p>
+          </div>
+        )}
 
       {error && (
         <div

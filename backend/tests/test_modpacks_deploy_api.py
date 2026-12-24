@@ -53,6 +53,19 @@ async def test_modpack_deploy_all_platforms_and_version_update_recreate(
             return httpx.Response(200, json={"data": {"id": 432}})
         if request.url.path == "/v2/search":
             return httpx.Response(200, json={"total_hits": 0, "hits": []})
+        if request.url.path == "/v2/project/mod_pack_1":
+            return httpx.Response(
+                200,
+                json={"id": "mod_pack_1", "slug": "prominence", "title": "Prominence II"},
+            )
+        if request.url.path == "/v2/project/mod_pack_1/version":
+            return httpx.Response(
+                200,
+                json=[
+                    {"id": "v2_0", "version_number": "2.0.0", "game_versions": ["1.21.1"]},
+                    {"id": "v1_0", "version_number": "1.0.0", "game_versions": ["1.21.1"]},
+                ],
+            )
         return httpx.Response(404)
 
     hub = ModpackHubService(transport=httpx.MockTransport(handler))
@@ -177,7 +190,11 @@ async def test_modpack_deploy_all_platforms_and_version_update_recreate(
             upd = client.patch(
                 f"/api/servers/{mr_id}",
                 headers=headers,
-                json={"modpack_version_id": "v2_0", "modpack_version_name": "2.0.0"},
+                json={
+                    "modpack_version_id": "v2_0",
+                    "modpack_version_name": "2.0.0",
+                    "confirm_upgrade": True,
+                },
             )
             assert upd.status_code == 200
             await app.state.server_manager.wait_for_tasks()
@@ -192,7 +209,11 @@ async def test_modpack_deploy_all_platforms_and_version_update_recreate(
             reset = client.patch(
                 f"/api/servers/{mr_id}",
                 headers=headers,
-                json={"modpack_version_id": None, "modpack_version_name": None},
+                json={
+                    "modpack_version_id": None,
+                    "modpack_version_name": None,
+                    "confirm_upgrade": True,
+                },
             )
             assert reset.status_code == 200
             await app.state.server_manager.wait_for_tasks()

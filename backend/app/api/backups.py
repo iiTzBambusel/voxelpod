@@ -205,7 +205,7 @@ async def list_backups(
     except ServerNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     return BackupListResponse(
-        items=[BackupOut.model_validate(item) for item in items],
+        items=[BackupOut.from_orm_model(item) for item in items],
         free_disk_bytes=free_bytes,
     )
 
@@ -255,7 +255,7 @@ async def create_backup(
             "skip_countdown": req.skip_countdown,
         },
     )
-    return BackupOut.model_validate(backup)
+    return BackupOut.from_orm_model(backup)
 
 
 @router.post(
@@ -305,7 +305,7 @@ async def restore_backup(
             "restart_after_restore": req.restart_after_restore,
         },
     )
-    return BackupOut.model_validate(backup)
+    return BackupOut.from_orm_model(backup)
 
 
 @router.get("/backups/{backup_id}/download")

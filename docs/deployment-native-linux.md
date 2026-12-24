@@ -38,7 +38,7 @@ id -g voxelpod
 ```bash
 sudo git clone https://github.com/iiTzBambusel/voxelpod.git /opt/voxelpod
 cd /opt/voxelpod
-sudo git checkout v0.2.5
+sudo git checkout v0.2.6
 ```
 
 Install the backend dependencies and build the static frontend:

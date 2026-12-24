@@ -575,3 +575,132 @@ def test_import_preserves_playerdata_mtime_for_zip_and_tar_zst(
             )
             assert restored_dat.is_file()
             assert abs(restored_dat.stat().st_mtime - expected_ts) <= 2.0
+
+
+def test_import_suggestion_detection_and_untrusted_metadata_filtering(
+    tmp_settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import gzip
+    import json
+    import struct
+
+    def _nbt_str(s: str) -> bytes:
+        b = s.encode("utf-8")
+        return struct.pack(">H", len(b)) + b
+
+    def _build_level_dat(ver: str) -> bytes:
+        ver_c = bytes([8]) + _nbt_str("Name") + _nbt_str(ver) + b"\x00"
+        data_c = bytes([10]) + _nbt_str("Version") + ver_c + b"\x00"
+        root_c = bytes([10]) + _nbt_str("Data") + data_c + b"\x00"
+        return gzip.compress(bytes([10]) + _nbt_str("") + root_c + b"\x00")
+
+    provider = FakeServerProvider()
+    app = create_app(settings=tmp_settings, provider=provider)
+    with TestClient(app, base_url="http://localhost:8000") as client:
+        csrf = _bootstrap_client(client, caplog)
+
+        # 1. Valid .voxelpod-meta.json -> high-confidence suggestion + stripped on finalize
+        meta_bytes = json.dumps(
+            {
+                "schema_version": 1,
+                "voxelpod_version": "0.2.6",
+                "created_at": "2026-12-24T12:00:00Z",
+                "mc_type": "PAPER",
+                "mc_version": "1.21.4",
+                "image": "itzg/minecraft-server:java21",
+            }
+        ).encode("utf-8")
+        vp_zip = _make_zip_bytes(
+            {
+                ".voxelpod-meta.json": meta_bytes,
+                "world/level.dat": _build_level_dat("1.21.4"),
+            }
+        )
+        up1 = client.post(
+            "/api/servers/import/upload",
+            headers={**ORIGIN, "X-CSRF-Token": csrf, "Content-Type": "application/octet-stream"},
+            params={"filename": "vp-backup.zip"},
+            content=vp_zip,
+        )
+        assert up1.status_code == 201
+        sug1 = up1.json()["suggestion"]
+        assert sug1["source"] == "voxelpod_backup"
+        assert sug1["mc_type"] == "PAPER"
+        assert sug1["mc_version"] == "1.21.4"
+        assert sug1["image"] == "itzg/minecraft-server:java21"
+
+        fin1 = client.post(
+            f"/api/servers/import/{up1.json()['import_id']}/finalize",
+            headers={**ORIGIN, "X-CSRF-Token": csrf},
+            json={
+                "name": "Restored Import",
+                "target_mode": "base",
+                "mc_type": "PAPER",
+                "mc_version": "1.21.4",
+                "memory_mb": 2048,
+                "accept_eula": True,
+                "auto_start": False,
+            },
+        )
+        assert fin1.status_code == 201
+        srv1_id = fin1.json()["id"]
+        _wait_server_idle(client, srv1_id)
+        assert not (tmp_settings.data_dir / "servers" / srv1_id / ".voxelpod-meta.json").exists()
+
+        # 2. Malicious/tampered .voxelpod-meta.json (forbidden image) falls back to level.dat
+        evil_meta = json.dumps(
+            {
+                "schema_version": 1,
+                "created_at": "2026-12-24T12:00:00Z",
+                "mc_type": "VANILLA",
+                "mc_version": "1.21.4",
+                "image": "evil.registry/rootkit:latest",
+            }
+        ).encode("utf-8")
+        evil_zip = _make_zip_bytes(
+            {
+                ".voxelpod-meta.json": evil_meta,
+                "world/level.dat": _build_level_dat("1.21.3"),
+                "config/paper-global.yml": b"proxies: {}",
+            }
+        )
+        up2 = client.post(
+            "/api/servers/import/upload",
+            headers={**ORIGIN, "X-CSRF-Token": csrf, "Content-Type": "application/octet-stream"},
+            params={"filename": "tampered.zip"},
+            content=evil_zip,
+        )
+        assert up2.status_code == 201
+        sug2 = up2.json()["suggestion"]
+        assert sug2["source"] == "world_and_loader"
+        assert sug2["mc_type"] == "PAPER"
+        assert sug2["mc_version"] == "1.21.3"
+        assert sug2["image"] == "itzg/minecraft-server:java21"
+
+        # 3. Modrinth manifest detection
+        mr_zip = _make_zip_bytes(
+            {
+                "modrinth.index.json": json.dumps(
+                    {
+                        "name": "Fabulously Optimized",
+                        "versionId": "6.2.0",
+                        "dependencies": {"minecraft": "1.21.1", "fabric-loader": "0.16.0"},
+                    }
+                ).encode("utf-8"),
+                "world/level.dat": _build_level_dat("1.21.1"),
+            }
+        )
+        up3 = client.post(
+            "/api/servers/import/upload",
+            headers={**ORIGIN, "X-CSRF-Token": csrf, "Content-Type": "application/octet-stream"},
+            params={"filename": "mr.zip"},
+            content=mr_zip,
+        )
+        assert up3.status_code == 201
+        sug3 = up3.json()["suggestion"]
+        assert sug3["source"] == "modpack_manifest"
+        assert sug3["mc_type"] == "FABRIC"
+        assert sug3["mc_version"] == "1.21.1"
+        assert sug3["modpack_platform"] == "modrinth"
+        assert sug3["modpack_name"] == "Fabulously Optimized"

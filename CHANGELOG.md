@@ -5,6 +5,15 @@ All notable changes to VoxelPod are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.6] - 2026-12-24
+
+### Added
+
+- **Safe Server Upgrades & Pre-Upgrade Safety Backups:** Restricted existing server type/version edits to safe forward upgrades (`Vanilla → Paper / Fabric / NeoForge / Forge`, `Paper → Vanilla`, mod loaders & modpacks type-locked, no version downgrades, `LATEST` pinning validated against detected version). Every type or version change requires explicit confirmation and automatically stops the server, creates a `pre_upgrade` safety backup (retained via `VOXELPOD_BACKUP_PRE_UPGRADE_RETENTION`, default `3`), and performs lossless `Paper → Vanilla` world conversion before recreating the container (`Vanilla → Paper` uses Paper's native migration on first start).
+- **Backup Metadata & Automatic Configuration Rollback:** All VoxelPod `.tar.zst` backups now embed secret-free server metadata (`.voxelpod-meta.json` and `backups.server_metadata_json` via Alembic migration `0010`). Restoring a backup automatically reverts server type, version, Java image, and modpack version (including container recreate) and previews configuration changes in the Restore modal.
+- **Non-Binding Import Suggestions (`level.dat` & Manifests):** Server archive analysis now pre-fills non-binding type, version, Java image, and modpack suggestions from `.voxelpod-meta.json`, Modrinth/CurseForge/FTB manifests, or a hardened read-only `level.dat` NBT reader + loader heuristics, while always keeping every setting editable.
+- **Improved Modpack Memory Recommendations:** Raised default modpack RAM pre-selection from `4 GB` to `6 GB` (`6144 MB`, gently capped to `<= 80%` of host RAM), displays FTB `Minimum` and `Recommended` specs as badges, and links directly to Modrinth/CurseForge modpack pages where platforms omit structured RAM specs.
+
 ## [0.2.5] - 2026-12-23
 
 ### Added

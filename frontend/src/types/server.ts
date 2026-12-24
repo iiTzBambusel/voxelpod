@@ -169,6 +169,7 @@ export interface ServerUpdatePayload {
   image?: string;
   modpack_version_id?: string | null;
   modpack_version_name?: string | null;
+  confirm_upgrade?: boolean;
 }
 
 export interface CommandResponse {

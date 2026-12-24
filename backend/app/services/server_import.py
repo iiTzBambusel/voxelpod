@@ -43,11 +43,13 @@ from app.services.backup_archive import (
     check_free_space,
     get_free_disk_bytes,
 )
+from app.services.import_detector import detect_import_suggestion
 from app.services.server_properties import (
     ALL_MANAGED_PROPERTY_KEYS,
     _parse_property_line,
     is_secret_property_key,
 )
+from app.services.world_layout import WorldLayoutTarget, convert_world_layout
 
 MAX_IMPORT_FILES = 250_000
 MAX_IMPORT_DEPTH = 32
@@ -515,7 +517,7 @@ def _analyze_staging(
         if (
             lowered.endswith(_UNSAFE_ROOT_EXTENSIONS)
             or lowered == "session.lock"
-            or lowered.startswith(".voxelpod-")
+            or (lowered.startswith(".voxelpod-") and lowered != ".voxelpod-meta.json")
             or lowered.startswith(".rcon-cli.")
         ):
             ignored_files.append(item.name)
@@ -550,6 +552,15 @@ def _analyze_staging(
     }
     (staging_dir / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
 
+    suggestion = detect_import_suggestion(
+        payload_dir,
+        world_name=world_name,
+        import_kind=import_kind,
+        source_layout=source_layout,
+        mods_count=mods_count,
+        plugins_count=plugins_count,
+    )
+
     return ImportAnalysisResponse(
         import_id=import_id,
         filename=filename,
@@ -567,6 +578,7 @@ def _analyze_staging(
         ignored_files=ignored_files[:20],
         detected_properties=detected_properties,
         suggested_name=_suggest_server_name(filename, world_name),
+        suggestion=suggestion,
         warnings=warnings,
     )
 
@@ -661,45 +673,6 @@ async def save_and_extract_import_upload(
     finally:
         with contextlib.suppress(OSError):
             tmp_archive.unlink(missing_ok=True)
-
-
-def _convert_world_layout(
-    payload_dir: Path,
-    world_name: str,
-    *,
-    target_layout: str,
-) -> None:
-    world_dir = payload_dir / world_name
-    nether_dir = payload_dir / f"{world_name}_nether"
-    end_dir = payload_dir / f"{world_name}_the_end"
-
-    if target_layout == "vanilla_integrated":
-        world_dir.mkdir(parents=True, exist_ok=True)
-        if nether_dir.is_dir():
-            src_dim = nether_dir / "DIM-1"
-            dst_dim = world_dir / "DIM-1"
-            if src_dim.is_dir() and not dst_dim.exists():
-                shutil.move(str(src_dim), str(dst_dim))
-            safe_remove_tree(payload_dir, nether_dir.name)
-        if end_dir.is_dir():
-            src_dim = end_dir / "DIM1"
-            dst_dim = world_dir / "DIM1"
-            if src_dim.is_dir() and not dst_dim.exists():
-                shutil.move(str(src_dim), str(dst_dim))
-            safe_remove_tree(payload_dir, end_dir.name)
-    elif target_layout == "paper_split" and world_dir.is_dir():
-        src_nether = world_dir / "DIM-1"
-        if src_nether.is_dir():
-            nether_dir.mkdir(parents=True, exist_ok=True)
-            dst_nether = nether_dir / "DIM-1"
-            if not dst_nether.exists():
-                shutil.move(str(src_nether), str(dst_nether))
-        src_end = world_dir / "DIM1"
-        if src_end.is_dir():
-            end_dir.mkdir(parents=True, exist_ok=True)
-            dst_end = end_dir / "DIM1"
-            if not dst_end.exists():
-                shutil.move(str(src_end), str(dst_end))
 
 
 def _prune_for_modpack_import(
@@ -843,10 +816,10 @@ def finalize_staging_to_server_dir(
                 shutil.move(str(item), str(world_dir / item.name))
         world_name = "world"
 
-    target_layout = (
+    target_layout: WorldLayoutTarget = (
         "paper_split" if target_mode == "base" and mc_type == "PAPER" else "vanilla_integrated"
     )
-    _convert_world_layout(payload_dir, world_name, target_layout=target_layout)
+    convert_world_layout(payload_dir, world_name, target_layout=target_layout)
 
     if target_mode == "modpack":
         _prune_for_modpack_import(

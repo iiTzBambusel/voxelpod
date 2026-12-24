@@ -2,6 +2,7 @@ import type { InitialGameSettings } from "./server";
 
 export type ModpackPlatform = "modrinth" | "curseforge" | "ftb";
 export type ModpackSort = "downloads" | "updated" | "relevance";
+export type MemoryRecommendationSource = "platform" | "default";
 
 export interface CurseForgeSettingsStatus {
   configured: boolean;
@@ -42,6 +43,7 @@ export interface ModpackVersion {
   published_at: string | null;
   recommended_java_image: string | null;
   recommended_memory_mb: number | null;
+  minimum_memory_mb: number | null;
 }
 
 export interface ModpackDetailResponse {
@@ -60,6 +62,8 @@ export interface ModpackDetailResponse {
   versions: ModpackVersion[];
   recommended_java_image: string;
   recommended_memory_mb: number;
+  minimum_memory_mb: number | null;
+  memory_recommendation_source: MemoryRecommendationSource;
 }
 
 export interface ModpackDeployPayload {

@@ -5,6 +5,7 @@ import { updateServer } from "../api/servers";
 import type { ModpackDetailResponse } from "../types/modpack";
 import type { HostMemorySummary, Server, ServerType } from "../types/server";
 import { formatServerType } from "../utils/format";
+import { getAllowedTargetTypes, isBaseVersionUpgradeAllowed } from "../utils/versions";
 import { RamOvercommitNotice } from "./RamOvercommitNotice";
 import { ServerAdvancedSettings } from "./ServerAdvancedSettings";
 import { ServerMemoryInput } from "./ServerMemoryInput";
@@ -18,7 +19,7 @@ interface EditServerModalProps {
   onUpdated: (server: Server) => void;
 }
 
-const SERVER_TYPES: ServerType[] = ["VANILLA", "PAPER", "FORGE", "NEOFORGE", "FABRIC"];
+const EDIT_FALLBACK_TYPES: ServerType[] = ["VANILLA", "PAPER", "FORGE", "NEOFORGE", "FABRIC"];
 
 export function EditServerModal({
   open,
@@ -41,6 +42,7 @@ export function EditServerModal({
   const [modpackVersionId, setModpackVersionId] = useState(server.modpack_version_id ?? "");
   const [modpackDetail, setModpackDetail] = useState<ModpackDetailResponse | null>(null);
   const [loadingModpack, setLoadingModpack] = useState(false);
+  const [confirmUpgrade, setConfirmUpgrade] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -63,6 +65,7 @@ export function EditServerModal({
       setMcLogRetentionDays(server.mc_log_retention_days);
       setModpackVersionId(server.modpack_version_id ?? "");
       setModpackDetail(null);
+      setConfirmUpgrade(false);
       setError(null);
       setFieldErrors({});
       dialog.showModal();
@@ -96,6 +99,19 @@ export function EditServerModal({
     };
   }, [open, server.modpack_platform, server.modpack_project_id]);
 
+  const isTypeOrVersionUpgrade = isModpack
+    ? modpackVersionId !== (server.modpack_version_id ?? "")
+    : mcType !== server.mc_type || mcVersion.trim() !== server.mc_version;
+
+  const allowedTargetTypes = isModpack ? [] : getAllowedTargetTypes(server.mc_type);
+  const isTypeLocked = !isModpack && allowedTargetTypes.length <= 1;
+  const effectiveMinVersion =
+    server.mc_version.toUpperCase() === "LATEST" ? server.detected_mc_version : server.mc_version;
+
+  const currentModpackIndex = modpackDetail?.versions.findIndex(
+    (v) => v.version_id === server.modpack_version_id,
+  ) ?? -1;
+
   const requiresRecreate = isModpack
     ? modpackVersionId !== (server.modpack_version_id ?? "") ||
       memoryMb !== server.memory_mb ||
@@ -114,6 +130,17 @@ export function EditServerModal({
     const errors: Record<string, string> = {};
     if (!name.trim()) {
       errors.name = "Please enter a server name.";
+    }
+    if (!isModpack && mcVersion.trim() !== server.mc_version) {
+      if (!isBaseVersionUpgradeAllowed(server.mc_version, server.detected_mc_version, mcVersion)) {
+        errors.mcVersion =
+          server.mc_version.toUpperCase() === "LATEST" && !server.detected_mc_version
+            ? "Pinning from Latest requires a detected Minecraft version (start the server once or keep Latest)."
+            : "Downgrading to an older Minecraft version is blocked. Use a backup rollback instead.";
+      }
+    }
+    if (isTypeOrVersionUpgrade && !confirmUpgrade) {
+      errors.confirmUpgrade = "Please confirm the pre-upgrade safety backup and upgrade.";
     }
     if (!Number.isFinite(memoryMb) || memoryMb < 512 || memoryMb > 65536) {
       errors.memoryMb = "Memory must be between 512 MB and 65536 MB.";
@@ -153,6 +180,7 @@ export function EditServerModal({
               mc_log_retention_days: mcLogRetentionDays,
               host_port: hostPort,
               image: image.trim(),
+              confirm_upgrade: isTypeOrVersionUpgrade ? confirmUpgrade : false,
             }
           : {
               name: name.trim(),
@@ -163,6 +191,7 @@ export function EditServerModal({
               mc_log_retention_days: mcLogRetentionDays,
               host_port: hostPort,
               image: image.trim(),
+              confirm_upgrade: isTypeOrVersionUpgrade ? confirmUpgrade : false,
             },
       );
       onUpdated(updated);
@@ -269,13 +298,19 @@ export function EditServerModal({
                       {server.modpack_version_name ?? server.modpack_version_id} (current)
                     </option>
                   )}
-                {(modpackDetail?.versions ?? []).map((ver) => (
-                  <option key={ver.version_id} value={ver.version_id}>
-                    {ver.version_name}
-                    {ver.mc_versions[0] ? ` · MC ${ver.mc_versions[0]}` : ""}
-                    {ver.release_type !== "release" ? ` (${ver.release_type})` : ""}
-                  </option>
-                ))}
+                {(modpackDetail?.versions ?? []).map((ver, idx) => {
+                  const isOlder =
+                    (!server.modpack_version_id && idx > 0) ||
+                    (currentModpackIndex >= 0 && idx > currentModpackIndex);
+                  return (
+                    <option key={ver.version_id} value={ver.version_id} disabled={isOlder}>
+                      {ver.version_name}
+                      {ver.mc_versions[0] ? ` · MC ${ver.mc_versions[0]}` : ""}
+                      {ver.release_type !== "release" ? ` (${ver.release_type})` : ""}
+                      {isOlder ? " (older — use Backup Rollback)" : ""}
+                    </option>
+                  );
+                })}
               </select>
             </div>
           </div>
@@ -287,16 +322,28 @@ export function EditServerModal({
               </label>
               <select
                 id="edit-type"
+                disabled={isTypeLocked}
                 value={mcType}
-                onChange={(e) => setMcType(e.target.value as ServerType)}
-                className="mt-1.5 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none"
+                onChange={(e) => {
+                  setMcType(e.target.value as ServerType);
+                  setConfirmUpgrade(false);
+                  setFieldErrors((prev) => ({ ...prev, confirmUpgrade: "" }));
+                }}
+                className="mt-1.5 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {SERVER_TYPES.map((typeOption) => (
-                  <option key={typeOption} value={typeOption}>
-                    {formatServerType(typeOption)}
-                  </option>
-                ))}
+                {(allowedTargetTypes.length > 0 ? allowedTargetTypes : EDIT_FALLBACK_TYPES).map(
+                  (typeOption) => (
+                    <option key={typeOption} value={typeOption}>
+                      {formatServerType(typeOption)}
+                    </option>
+                  ),
+                )}
               </select>
+              {isTypeLocked && (
+                <p className="mt-1 text-xs text-vp-muted">
+                  Mod loader type cannot be changed on an existing server.
+                </p>
+              )}
             </div>
 
             <div>
@@ -307,8 +354,18 @@ export function EditServerModal({
                 id="edit-version"
                 mcType={mcType}
                 value={mcVersion}
-                onChange={setMcVersion}
+                minVersion={effectiveMinVersion}
+                onChange={(nextVal) => {
+                  setMcVersion(nextVal);
+                  setConfirmUpgrade(false);
+                  setFieldErrors((prev) => ({ ...prev, mcVersion: "", confirmUpgrade: "" }));
+                }}
               />
+              {fieldErrors.mcVersion && (
+                <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                  {fieldErrors.mcVersion}
+                </p>
+              )}
             </div>
           </div>
         )}
@@ -386,17 +443,81 @@ export function EditServerModal({
           }
         />
 
-        <div
-          className={`rounded-lg border p-3 text-xs ${
-            requiresRecreate
-              ? "border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-200"
-              : "border-vp-border bg-vp-surface-muted text-vp-muted"
-          }`}
-        >
-          {requiresRecreate
-            ? "Runtime configuration changed: VoxelPod will recreate the container while keeping all world data on disk. Running servers will briefly restart."
-            : "Only display name and/or archived log cleanup changed: updates immediately without restarting the container."}
-        </div>
+        {isTypeOrVersionUpgrade ? (
+          <div
+            className={`rounded-xl border p-3.5 text-xs ${
+              fieldErrors.confirmUpgrade
+                ? "border-rose-500 bg-rose-500/10 text-rose-900 dark:text-rose-100"
+                : "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-100"
+            }`}
+          >
+            <p className="font-semibold">Upgrade &amp; Safety Backup</p>
+            <p className="mt-1">
+              VoxelPod will stop the server if running, create an automatic{" "}
+              <span className="font-semibold">Pre-Upgrade</span> safety backup, and recreate the
+              container for{" "}
+              <span className="font-semibold">
+                {isModpack
+                  ? `modpack version ${modpackDetail?.versions.find((v) => v.version_id === modpackVersionId)?.version_name ?? "Latest"}`
+                  : `${formatServerType(mcType)} ${mcVersion}`}
+              </span>
+              . You can revert both files and server type/version anytime via Backup Rollback.
+            </p>
+            {!isModpack && server.mc_type === "VANILLA" && mcType === "PAPER" && (
+              <p className="mt-1.5">
+                Paper automatically migrates Nether (<span className="font-mono">DIM-1</span>) and
+                End (<span className="font-mono">DIM1</span>) into{" "}
+                <span className="font-mono">world_nether</span> /{" "}
+                <span className="font-mono">world_the_end</span> on first start.
+              </p>
+            )}
+            {!isModpack && server.mc_type === "PAPER" && mcType === "VANILLA" && (
+              <p className="mt-1.5">
+                VoxelPod will merge <span className="font-mono">world_nether</span> and{" "}
+                <span className="font-mono">world_the_end</span> back into{" "}
+                <span className="font-mono">world/DIM-1</span> and{" "}
+                <span className="font-mono">world/DIM1</span> losslessly. Existing files in{" "}
+                <span className="font-mono">plugins/</span> are kept on disk but ignored by Vanilla.
+              </p>
+            )}
+            {!isModpack &&
+              server.mc_type === "VANILLA" &&
+              (mcType === "FABRIC" || mcType === "NEOFORGE" || mcType === "FORGE") && (
+                <p className="mt-1.5">
+                  Switching from Vanilla to a mod loader can only be reversed via Backup Rollback.
+                </p>
+              )}
+            <label className="mt-2.5 flex cursor-pointer items-start gap-2 font-medium">
+              <input
+                type="checkbox"
+                checked={confirmUpgrade}
+                onChange={(e) => {
+                  setConfirmUpgrade(e.target.checked);
+                  setFieldErrors((prev) => ({ ...prev, confirmUpgrade: "" }));
+                }}
+                className="mt-0.5 h-4 w-4 shrink-0 rounded accent-vp-accent"
+              />
+              <span>I understand and want VoxelPod to create a safety backup before upgrading.</span>
+            </label>
+            {fieldErrors.confirmUpgrade && (
+              <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                {fieldErrors.confirmUpgrade}
+              </p>
+            )}
+          </div>
+        ) : (
+          <div
+            className={`rounded-lg border p-3 text-xs ${
+              requiresRecreate
+                ? "border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-200"
+                : "border-vp-border bg-vp-surface-muted text-vp-muted"
+            }`}
+          >
+            {requiresRecreate
+              ? "Runtime configuration changed: VoxelPod will recreate the container while keeping all world data on disk. Running servers will briefly restart."
+              : "Only display name and/or archived log cleanup changed: updates immediately without restarting the container."}
+          </div>
+        )}
 
         <div className="flex justify-end gap-2.5 border-t border-vp-border pt-4">
           <button

@@ -16,6 +16,8 @@ import httpx
 from app import __version__
 from app.providers.base import ModpackPlatform, ModpackSpec
 from app.schemas.modpack import (
+    DEFAULT_MODPACK_MEMORY_MB,
+    MemoryRecommendationSource,
     ModpackDetailResponse,
     ModpackSearchResponse,
     ModpackSort,
@@ -469,7 +471,9 @@ class ModpackHubService:
             latest_version=latest_ver,
             versions=versions[:50],
             recommended_java_image=recommend_java_image(primary_mc),
-            recommended_memory_mb=4096,
+            recommended_memory_mb=DEFAULT_MODPACK_MEMORY_MB,
+            minimum_memory_mb=None,
+            memory_recommendation_source="default",
         )
 
     # --- CurseForge ---
@@ -640,7 +644,9 @@ class ModpackHubService:
             latest_version=latest_ver,
             versions=versions,
             recommended_java_image=recommend_java_image(primary_mc),
-            recommended_memory_mb=4096,
+            recommended_memory_mb=DEFAULT_MODPACK_MEMORY_MB,
+            minimum_memory_mb=None,
+            memory_recommendation_source="default",
         )
 
     # --- FTB ---
@@ -767,9 +773,13 @@ class ModpackHubService:
             raw_specs = entry.get("specs")
             specs: dict[str, Any] = raw_specs if isinstance(raw_specs, dict) else {}
             raw_rec = specs.get("recommended")
-            rec_mem = raw_rec if isinstance(raw_rec, int) else None
+            rec_mem = raw_rec if isinstance(raw_rec, int) and raw_rec > 0 else None
             if rec_mem is not None:
                 rec_mem = max(512, min(rec_mem, 65536))
+            raw_min = specs.get("minimum")
+            min_mem = raw_min if isinstance(raw_min, int) and raw_min > 0 else None
+            if min_mem is not None:
+                min_mem = max(512, min(min_mem, 65536))
 
             raw_type = str(entry.get("type") or "release").lower()
             rel_type = raw_type if raw_type in ("release", "beta", "alpha") else "release"
@@ -783,6 +793,7 @@ class ModpackHubService:
                     published_at=_parse_datetime(entry.get("released") or entry.get("updated")),
                     recommended_java_image=recommend_java_image(mc_ver, java_major),
                     recommended_memory_mb=rec_mem,
+                    minimum_memory_mb=min_mem,
                 )
             )
 
@@ -811,11 +822,16 @@ class ModpackHubService:
             if latest_ver and latest_ver.recommended_java_image
             else "itzg/minecraft-server:latest"
         )
-        rec_mem = (
-            latest_ver.recommended_memory_mb
-            if latest_ver and latest_ver.recommended_memory_mb
-            else 4096
-        )
+        min_mem_detail = latest_ver.minimum_memory_mb if latest_ver else None
+        mem_source: MemoryRecommendationSource = "default"
+        if latest_ver and latest_ver.recommended_memory_mb is not None:
+            rec_mem = latest_ver.recommended_memory_mb
+            mem_source = "platform"
+        elif min_mem_detail is not None:
+            rec_mem = max(min_mem_detail, 2048)
+            mem_source = "platform"
+        else:
+            rec_mem = DEFAULT_MODPACK_MEMORY_MB
 
         return ModpackDetailResponse(
             platform="ftb",
@@ -833,4 +849,6 @@ class ModpackHubService:
             versions=versions[:50],
             recommended_java_image=rec_java,
             recommended_memory_mb=rec_mem,
+            minimum_memory_mb=min_mem_detail,
+            memory_recommendation_source=mem_source,
         )

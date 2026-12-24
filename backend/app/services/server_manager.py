@@ -36,7 +36,8 @@ from app.schemas.server import (
     ServerUpdateRequest,
 )
 from app.security.crypto import SecretCipher
-from app.security.paths import PathSecurityError, safe_remove_tree
+from app.security.paths import PathSecurityError, resolve_within_root, safe_remove_tree
+from app.services.modpacks import ModpackHubService, ModpackServiceError
 from app.services.ports import allocate_port
 from app.services.rcon import RconError, send_rcon_command
 from app.services.resources import ServerStatsCache
@@ -54,7 +55,18 @@ from app.services.server_properties import (
     write_initial_game_settings,
     write_server_properties,
 )
+from app.services.server_upgrades import (
+    ServerUpgradeValidationError,
+    UpgradePlan,
+    validate_base_upgrade,
+    validate_modpack_upgrade,
+)
 from app.services.versions import VersionCatalogService
+from app.services.world_layout import (
+    WorldLayoutTarget,
+    convert_world_layout,
+    read_world_name_from_properties,
+)
 
 logger = logging.getLogger("voxelpod.servers")
 
@@ -118,7 +130,15 @@ def _server_status_event(server: Server) -> dict[str, Any]:
         "last_error": server.last_error,
         "active_operation": server.active_operation,
         "detected_mc_version": server.detected_mc_version,
+        "mc_type": server.mc_type,
+        "mc_version": server.mc_version,
+        "modpack_version_id": server.modpack_version_id,
+        "modpack_version_name": server.modpack_version_name,
+        "image": server.image,
     }
+
+
+PreUpgradeBackupHook = Callable[[str, str], Awaitable[Any]]
 
 
 class ServerManager:
@@ -134,6 +154,7 @@ class ServerManager:
         broadcaster: StatusBroadcaster | None = None,
         rcon_sender: RconSender = send_rcon_command,
         version_catalog: VersionCatalogService | None = None,
+        modpack_hub: ModpackHubService | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._provider = provider
@@ -142,10 +163,12 @@ class ServerManager:
         self.broadcaster = broadcaster or StatusBroadcaster()
         self._rcon_sender = rcon_sender
         self._version_catalog = version_catalog
+        self._modpack_hub = modpack_hub
         self._stats_cache = ServerStatsCache(ttl_seconds=2.0)
         self._tasks: set[asyncio.Task[None]] = set()
         self._on_server_deleted: Callable[[str], Awaitable[None]] | None = None
         self._on_disk_mutated: Callable[[str], None] | None = None
+        self._pre_upgrade_backup_fn: PreUpgradeBackupHook | None = None
 
     @property
     def stats_cache(self) -> ServerStatsCache:
@@ -159,6 +182,10 @@ class ServerManager:
     def set_on_disk_mutated(self, hook: Callable[[str], None]) -> None:
         """Register a callback invoked when a server's disk footprint changes."""
         self._on_disk_mutated = hook
+
+    def set_pre_upgrade_backup_fn(self, hook: PreUpgradeBackupHook) -> None:
+        """Register a callback to create a synchronous pre_upgrade safety backup."""
+        self._pre_upgrade_backup_fn = hook
 
     def _notify_disk_mutated(self, server_id: str) -> None:
         if self._on_disk_mutated is not None:
@@ -724,7 +751,7 @@ class ServerManager:
                 await self.broadcaster.publish(server_id, _server_status_event(server))
 
     async def update_server(self, server_id: str, payload: ServerUpdateRequest) -> Server:
-        """Update server metadata or recreate its container if runtime config changed."""
+        """Update server metadata or recreate/upgrade its container safely."""
         async with self._session_factory() as db:
             server = await self._require_server(db, server_id)
             if server.active_operation != "none":
@@ -733,7 +760,10 @@ class ServerManager:
                 )
 
             recreate_needed = False
-            type_or_version_changed = False
+            upgrade_plan: UpgradePlan | None = None
+            modpack_version_changed = False
+            pending_updates: dict[str, Any] = {}
+
             if server.modpack_platform is not None:
                 if payload.mc_type is not None and payload.mc_type != server.mc_type:
                     raise ServerConflictError("Cannot change server type on a modpack server.")
@@ -749,39 +779,105 @@ class ServerManager:
                             )
                         except ValueError as exc:
                             raise ServerOperationError(str(exc)) from exc
-                        server.modpack_version_id = new_ver_id
-                        server.modpack_version_name = (
+
+                        detail = None
+                        if self._modpack_hub is not None and server.modpack_project_id:
+                            cf_key: str | None = None
+                            if server.modpack_platform == "curseforge":
+                                cf_key = await get_encrypted_secret(
+                                    db,
+                                    self._cipher,
+                                    CURSEFORGE_API_KEY_SECRET,
+                                )
+                            try:
+                                detail = await self._modpack_hub.get_detail(
+                                    platform=cast(ModpackPlatform, server.modpack_platform),
+                                    project_id=server.modpack_project_id,
+                                    cf_api_key=cf_key,
+                                )
+                            except ModpackServiceError:
+                                detail = None
+
+                        validate_modpack_upgrade(
+                            current_version_id=server.modpack_version_id,
+                            target_version_id=new_ver_id,
+                            detail=detail,
+                        )
+                        if not payload.confirm_upgrade:
+                            raise ServerUpgradeValidationError(
+                                "Modpack version upgrades require explicit confirmation."
+                            )
+                        modpack_version_changed = True
+                        recreate_needed = True
+                        pending_updates["modpack_version_id"] = new_ver_id
+                        pending_updates["modpack_version_name"] = (
                             payload.modpack_version_name if new_ver_id is not None else None
                         )
-                        recreate_needed = True
                     elif (
                         "modpack_version_name" in payload.model_fields_set
                         and payload.modpack_version_name != server.modpack_version_name
                     ):
                         server.modpack_version_name = payload.modpack_version_name
             else:
-                if payload.mc_type is not None and payload.mc_type != server.mc_type:
-                    server.mc_type = payload.mc_type
-                    type_or_version_changed = True
+                target_type = payload.mc_type or server.mc_type
+                target_version = (
+                    payload.mc_version.strip()
+                    if payload.mc_version is not None
+                    else server.mc_version
+                )
+                if target_version.upper() == "LATEST":
+                    target_version = "LATEST"
+                catalog_versions: list[str] | None = None
+                if (
+                    target_type != server.mc_type or target_version != server.mc_version
+                ) and self._version_catalog is not None:
+                    if target_type in ("VANILLA", "PAPER", "FORGE", "NEOFORGE", "FABRIC"):
+                        cat = await self._version_catalog.get_versions(
+                            cast(ServerType, target_type)
+                        )
+                        catalog_versions = cat.versions or None
+
+                upgrade_plan = validate_base_upgrade(
+                    current_type=server.mc_type,
+                    current_version=server.mc_version,
+                    current_detected_version=server.detected_mc_version,
+                    target_type=target_type,
+                    target_version=target_version,
+                    catalog_versions=catalog_versions,
+                )
+                if upgrade_plan.requires_backup:
+                    if not payload.confirm_upgrade:
+                        raise ServerUpgradeValidationError(
+                            "Type or version upgrades require explicit confirmation."
+                        )
                     recreate_needed = True
-                if payload.mc_version is not None and payload.mc_version != server.mc_version:
-                    server.mc_version = payload.mc_version
-                    type_or_version_changed = True
-                    recreate_needed = True
-                if type_or_version_changed:
-                    server.detected_mc_version = await self._resolve_initial_version(
-                        server.mc_type,
-                        server.mc_version,
+                    pending_updates["mc_type"] = target_type
+                    pending_updates["mc_version"] = target_version
+                    pending_updates["detected_mc_version"] = await self._resolve_initial_version(
+                        target_type,
+                        target_version,
                     )
+
+            is_upgrade_flow = bool(
+                (upgrade_plan is not None and upgrade_plan.requires_backup)
+                or modpack_version_changed
+            )
+
             if payload.memory_mb is not None and payload.memory_mb != server.memory_mb:
-                server.memory_mb = payload.memory_mb
                 recreate_needed = True
+                if is_upgrade_flow:
+                    pending_updates["memory_mb"] = payload.memory_mb
+                else:
+                    server.memory_mb = payload.memory_mb
             if (
                 payload.use_aikar_flags is not None
                 and payload.use_aikar_flags != server.use_aikar_flags
             ):
-                server.use_aikar_flags = payload.use_aikar_flags
                 recreate_needed = True
+                if is_upgrade_flow:
+                    pending_updates["use_aikar_flags"] = payload.use_aikar_flags
+                else:
+                    server.use_aikar_flags = payload.use_aikar_flags
             if (
                 payload.mc_log_retention_days is not None
                 and payload.mc_log_retention_days != server.mc_log_retention_days
@@ -801,8 +897,11 @@ class ServerManager:
                             "A CurseForge API key must be configured in Settings "
                             "to run Java 8 CurseForge modpacks."
                         )
-                server.image = payload.image
                 recreate_needed = True
+                if is_upgrade_flow:
+                    pending_updates["image"] = payload.image
+                else:
+                    server.image = payload.image
             if payload.host_port is not None and payload.host_port != server.host_port:
                 allocated = await allocate_port(
                     db,
@@ -811,8 +910,11 @@ class ServerManager:
                     payload.host_port,
                     exclude_server_id=server_id,
                 )
-                server.host_port = allocated
                 recreate_needed = True
+                if is_upgrade_flow:
+                    pending_updates["host_port"] = allocated
+                else:
+                    server.host_port = allocated
 
             if payload.name is not None:
                 server.name = payload.name
@@ -831,6 +933,22 @@ class ServerManager:
             await db.refresh(server)
             await self.broadcaster.publish(server_id, _server_status_event(server))
 
+        if is_upgrade_flow:
+            backup_note = self._build_upgrade_backup_note(server, pending_updates)
+            self._track_task(
+                self._upgrade_and_recreate_container(
+                    server_id,
+                    old_container_id=old_container_id,
+                    was_running=was_running,
+                    pending_updates=pending_updates,
+                    target_world_layout=(
+                        upgrade_plan.target_world_layout if upgrade_plan is not None else None
+                    ),
+                    backup_note=backup_note,
+                )
+            )
+            return server
+
         self._track_task(
             self._recreate_container(
                 server_id,
@@ -839,6 +957,17 @@ class ServerManager:
             )
         )
         return server
+
+    @staticmethod
+    def _build_upgrade_backup_note(server: Server, pending_updates: dict[str, Any]) -> str:
+        if server.modpack_platform is not None:
+            new_ver = pending_updates.get("modpack_version_name") or pending_updates.get(
+                "modpack_version_id"
+            )
+            return f"Safety backup before modpack upgrade to {new_ver or 'Latest'}"[:200]
+        new_type = pending_updates.get("mc_type", server.mc_type)
+        new_ver = pending_updates.get("mc_version", server.mc_version)
+        return f"Safety backup before upgrade to {new_type} {new_ver}"[:200]
 
     async def reorder_servers(self, server_ids: list[str]) -> list[str]:
         """Persist a complete custom ordering of all existing servers."""
@@ -929,6 +1058,149 @@ class ServerManager:
                 server.operation_started_at = None
                 await db.commit()
                 await self.broadcaster.publish(server_id, _server_status_event(server))
+
+    async def _upgrade_and_recreate_container(
+        self,
+        server_id: str,
+        *,
+        old_container_id: str | None,
+        was_running: bool,
+        pending_updates: dict[str, Any],
+        target_world_layout: WorldLayoutTarget | None,
+        backup_note: str,
+    ) -> None:
+        try:
+            if old_container_id:
+                try:
+                    status = await self._provider.get_status(old_container_id)
+                    if status.state in ("running", "starting"):
+                        await self._provider.stop_server(
+                            old_container_id,
+                            timeout_seconds=self._settings.stop_timeout_seconds,
+                        )
+                        async with self._session_factory() as db:
+                            srv = await db.get(Server, server_id)
+                            if srv is not None:
+                                srv.runtime_state = "stopped"
+                                await db.commit()
+                                await self.broadcaster.publish(server_id, _server_status_event(srv))
+                except ContainerNotFoundError:
+                    pass
+
+            servers_root = resolve_within_root(self._settings.data_dir, "servers")
+            server_dir = resolve_within_root(servers_root, server_id, allow_symlinks=False)
+            if (
+                self._pre_upgrade_backup_fn is not None
+                and server_dir.is_dir()
+                and any(server_dir.iterdir())
+            ):
+                await self._pre_upgrade_backup_fn(server_id, backup_note)
+
+            if target_world_layout is not None and server_dir.is_dir():
+                world_name = await asyncio.to_thread(read_world_name_from_properties, server_dir)
+                await asyncio.to_thread(
+                    convert_world_layout,
+                    server_dir,
+                    world_name,
+                    target_layout=target_world_layout,
+                )
+                self._notify_disk_mutated(server_id)
+
+            async with self._session_factory() as db:
+                server = await db.get(Server, server_id)
+                if server is None:
+                    return
+                for field_name, field_value in pending_updates.items():
+                    setattr(server, field_name, field_value)
+                await db.commit()
+                await db.refresh(server)
+
+                rcon_password = await get_encrypted_secret(
+                    db,
+                    self._cipher,
+                    rcon_secret_key(server_id),
+                )
+                if not rcon_password:
+                    raise ServerOperationError("Missing encrypted RCON secret.")
+                spec = await self._build_create_spec(db, server, rcon_password)
+
+            if old_container_id:
+                try:
+                    await self._provider.remove_server(old_container_id, force=True)
+                except ContainerNotFoundError:
+                    pass
+
+            await self._provider.ensure_image(spec.image)
+            new_container_id = await self._provider.create_server(spec)
+            if was_running:
+                await self._provider.start_server(new_container_id)
+            status = await self._provider.get_status(new_container_id)
+        except Exception as exc:
+            async with self._session_factory() as db:
+                server = await db.get(Server, server_id)
+                if server is not None:
+                    server.last_error = str(exc)
+                    server.active_operation = "none"
+                    server.operation_started_at = None
+                    await db.commit()
+                    await self.broadcaster.publish(server_id, _server_status_event(server))
+            return
+
+        async with self._session_factory() as db:
+            server = await db.get(Server, server_id)
+            if server is not None:
+                server.container_id = new_container_id
+                server.runtime_state = status.state
+                server.runtime_health = status.health
+                server.last_exit_code = status.exit_code
+                server.last_error = None
+                server.active_operation = "none"
+                server.operation_started_at = None
+                await db.commit()
+                await self.broadcaster.publish(server_id, _server_status_event(server))
+
+    async def recreate_container_for_restore(self, server_id: str, start_after: bool) -> None:
+        """Recreate container during a metadata-reverting backup restore (lock held by caller)."""
+        async with self._session_factory() as db:
+            server = await db.get(Server, server_id)
+            if server is None:
+                return
+            old_container_id = server.container_id
+            rcon_password = await get_encrypted_secret(
+                db,
+                self._cipher,
+                rcon_secret_key(server_id),
+            )
+            if not rcon_password:
+                raise ServerOperationError("Missing encrypted RCON secret.")
+            spec = await self._build_create_spec(db, server, rcon_password)
+
+        if old_container_id:
+            try:
+                status = await self._provider.get_status(old_container_id)
+                if status.state in ("running", "starting"):
+                    await self._provider.stop_server(
+                        old_container_id,
+                        timeout_seconds=self._settings.stop_timeout_seconds,
+                    )
+                await self._provider.remove_server(old_container_id, force=True)
+            except ContainerNotFoundError:
+                pass
+
+        await self._provider.ensure_image(spec.image)
+        new_container_id = await self._provider.create_server(spec)
+        if start_after:
+            await self._provider.start_server(new_container_id)
+        status = await self._provider.get_status(new_container_id)
+
+        async with self._session_factory() as db:
+            server = await db.get(Server, server_id)
+            if server is not None:
+                server.container_id = new_container_id
+                server.runtime_state = status.state
+                server.runtime_health = status.health
+                server.last_exit_code = status.exit_code
+                await db.commit()
 
     async def start_server(self, server_id: str) -> Server:
         """Start a server container (creating it first if not yet created)."""

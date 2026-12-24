@@ -40,6 +40,13 @@ from app.services.backup_archive import (
     get_free_disk_bytes,
     inject_server_properties_rcon_password,
 )
+from app.services.backup_metadata import (
+    BackupServerMetadata,
+    build_backup_metadata_from_server,
+    extract_backup_metadata_from_tar_zst,
+    parse_backup_metadata_json,
+    serialize_backup_metadata,
+)
 from app.services.rcon import RconError, send_rcon_command
 from app.services.secrets import CURSEFORGE_API_KEY_SECRET, get_encrypted_secret
 from app.services.server_manager import (
@@ -57,6 +64,7 @@ COLD_BACKUP_COUNTDOWN_STEPS: tuple[int, ...] = (300, 60, 30, 15, 10, 5, 4, 3, 2,
 _RCON_ERROR_HINTS = ("unknown", "incorrect", "invalid", "syntax", "usage", "error")
 
 ConfigDeletedHook = Callable[[list[str]], Awaitable[None]]
+RecreateServerHook = Callable[[str, bool], Awaitable[None]]
 
 
 class BackupNotFoundError(LookupError):
@@ -121,6 +129,7 @@ class BackupManager:
         rcon_sender: RconSender = send_rcon_command,
         on_config_deleted: ConfigDeletedHook | None = None,
         on_restore_completed: Callable[[str], None] | None = None,
+        recreate_server_fn: RecreateServerHook | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._provider = provider
@@ -130,6 +139,7 @@ class BackupManager:
         self._rcon_sender = rcon_sender
         self._on_config_deleted = on_config_deleted
         self._on_restore_completed = on_restore_completed
+        self._recreate_server_fn = recreate_server_fn
         self._semaphore = asyncio.Semaphore(settings.backup_max_concurrency)
         self._tasks: set[asyncio.Task[None]] = set()
 
@@ -140,6 +150,10 @@ class BackupManager:
     def set_on_restore_completed(self, hook: Callable[[str], None]) -> None:
         """Register a callback invoked after a server restore finishes."""
         self._on_restore_completed = hook
+
+    def set_recreate_server_fn(self, hook: RecreateServerHook) -> None:
+        """Register a callback to recreate a container when restore reverts server metadata."""
+        self._recreate_server_fn = hook
 
     def _track_task(self, coro: Awaitable[None]) -> asyncio.Task[None]:
         task = asyncio.create_task(self._run_tracked(coro))
@@ -484,6 +498,8 @@ class BackupManager:
             backup_id = f"bkp_{secrets.token_hex(6)}"
             timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
             filename = f"{timestamp}_{backup_id}.tar.zst"
+            server_meta = build_backup_metadata_from_server(server)
+            metadata_bytes = serialize_backup_metadata(server_meta)
 
             backup = Backup(
                 id=backup_id,
@@ -496,6 +512,7 @@ class BackupManager:
                 status="running",
                 restart_after=restart_after,
                 note=note,
+                server_metadata_json=server_meta.model_dump_json(),
             )
             db.add(backup)
             await db.commit()
@@ -514,6 +531,7 @@ class BackupManager:
             before_commands=before_commands,
             after_commands=after_commands,
             skip_countdown=skip_countdown,
+            metadata_bytes=metadata_bytes,
         )
         if wait:
             await coro
@@ -563,6 +581,84 @@ class BackupManager:
             payload = _server_status_event(server)
         await self._broadcaster.publish(server_id, payload)
 
+    async def create_pre_upgrade_backup_for_locked_server(
+        self,
+        server_id: str,
+        *,
+        note: str,
+    ) -> Backup:
+        """Create a synchronous offline pre_upgrade backup while caller holds server lock."""
+        servers_root = resolve_within_root(self._settings.data_dir, "servers")
+        backups_root = resolve_within_root(self._settings.data_dir, "backups")
+        server_dir = resolve_within_root(servers_root, server_id, allow_symlinks=False)
+        server_backup_dir = resolve_within_root(backups_root, server_id, allow_symlinks=False)
+
+        async with self._session_factory() as db:
+            server = await self._require_server(db, server_id)
+            server_meta = build_backup_metadata_from_server(server)
+            metadata_bytes = serialize_backup_metadata(server_meta)
+            backup_id = f"bkp_{secrets.token_hex(6)}"
+            timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+            filename = f"{timestamp}_{backup_id}.tar.zst"
+            backup = Backup(
+                id=backup_id,
+                server_id=server_id,
+                config_id=None,
+                config_name=None,
+                filename=filename,
+                trigger="pre_upgrade",
+                mode="offline",
+                status="running",
+                restart_after=False,
+                note=note[:200],
+                server_metadata_json=server_meta.model_dump_json(),
+            )
+            db.add(backup)
+            await db.commit()
+            await db.refresh(backup)
+
+        try:
+            async with self._semaphore:
+                archive_result = await asyncio.to_thread(
+                    create_tar_zst_archive,
+                    server_dir,
+                    server_backup_dir,
+                    filename,
+                    zstd_level=self._settings.backup_zstd_level,
+                    min_free_bytes=self._settings.backup_min_free_bytes,
+                    metadata_bytes=metadata_bytes,
+                )
+        except Exception as exc:
+            async with self._session_factory() as db:
+                row = await db.get(Backup, backup_id)
+                if row is not None:
+                    row.status = "failed"
+                    row.error_message = str(exc)
+                    row.completed_at = datetime.now(UTC)
+                    await db.commit()
+            raise
+
+        async with self._session_factory() as db:
+            row = await db.get(Backup, backup_id)
+            if row is not None:
+                row.status = "completed"
+                row.size_bytes = archive_result.size_bytes
+                row.uncompressed_bytes = archive_result.uncompressed_bytes
+                row.sha256 = archive_result.sha256
+                row.completed_at = datetime.now(UTC)
+                await db.commit()
+                await db.refresh(row)
+                completed_backup = row
+            else:
+                completed_backup = backup
+
+        await self._apply_retention(
+            server_id,
+            config_id=None,
+            trigger="pre_upgrade",
+        )
+        return completed_backup
+
     async def _run_backup_task(
         self,
         *,
@@ -578,6 +674,7 @@ class BackupManager:
         before_commands: list[str],
         after_commands: list[str],
         skip_countdown: bool,
+        metadata_bytes: bytes | None = None,
     ) -> None:
         servers_root = resolve_within_root(self._settings.data_dir, "servers")
         backups_root = resolve_within_root(self._settings.data_dir, "backups")
@@ -627,6 +724,7 @@ class BackupManager:
                             zstd_level=self._settings.backup_zstd_level,
                             exclude_paths=exclude_paths,
                             min_free_bytes=self._settings.backup_min_free_bytes,
+                            metadata_bytes=metadata_bytes,
                         )
                 finally:
                     if stopped_for_cold and restart_after:
@@ -669,6 +767,7 @@ class BackupManager:
                             zstd_level=self._settings.backup_zstd_level,
                             exclude_paths=exclude_paths,
                             min_free_bytes=self._settings.backup_min_free_bytes,
+                            metadata_bytes=metadata_bytes,
                         )
                     finally:
                         if save_disabled:
@@ -757,6 +856,17 @@ class BackupManager:
                     .where(
                         Backup.server_id == server_id,
                         Backup.trigger == "pre_rollback",
+                        Backup.status == "completed",
+                    )
+                    .order_by(Backup.created_at.desc())
+                )
+            elif trigger == "pre_upgrade":
+                keep_count = self._settings.backup_pre_upgrade_retention
+                stmt = (
+                    select(Backup)
+                    .where(
+                        Backup.server_id == server_id,
+                        Backup.trigger == "pre_upgrade",
                         Backup.status == "completed",
                     )
                     .order_by(Backup.created_at.desc())
@@ -858,6 +968,31 @@ class BackupManager:
             rcon_password,
         )
 
+    @staticmethod
+    def _is_metadata_compatible_for_restore(
+        server: Server,
+        target_meta: BackupServerMetadata,
+    ) -> bool:
+        if server.modpack_platform is not None:
+            return (
+                target_meta.modpack_platform == server.modpack_platform
+                and target_meta.modpack_project_id == server.modpack_project_id
+            )
+        return target_meta.modpack_platform is None
+
+    @staticmethod
+    def _metadata_differs_from_server(
+        server: Server,
+        target_meta: BackupServerMetadata,
+    ) -> bool:
+        return (
+            server.mc_type != target_meta.mc_type
+            or server.mc_version != target_meta.mc_version
+            or server.image != target_meta.image
+            or server.modpack_version_id != target_meta.modpack_version_id
+            or server.modpack_version_name != target_meta.modpack_version_name
+        )
+
     async def _run_restore_task(
         self,
         *,
@@ -886,8 +1021,12 @@ class BackupManager:
 
         try:
             async with self._semaphore:
+                target_meta: BackupServerMetadata | None = None
                 async with self._session_factory() as db:
                     server = await self._require_server(db, server_id)
+                    backup_row = await db.get(Backup, backup_id)
+                    if backup_row is not None and backup_row.server_metadata_json:
+                        target_meta = parse_backup_metadata_json(backup_row.server_metadata_json)
                     container_id = server.container_id
                     was_running = (
                         server.runtime_state in ("running", "starting") and container_id is not None
@@ -899,15 +1038,36 @@ class BackupManager:
                     )
                     if not rcon_password:
                         raise ServerOperationError("Missing encrypted RCON secret.")
-                    cf_api_key: str | None = None
-                    if server.modpack_platform == "curseforge" and image_requires_cf_api_key(
-                        server.image
-                    ):
-                        cf_api_key = await get_encrypted_secret(
-                            db,
-                            self._cipher,
-                            CURSEFORGE_API_KEY_SECRET,
-                        )
+                    cf_api_key = await get_encrypted_secret(
+                        db,
+                        self._cipher,
+                        CURSEFORGE_API_KEY_SECRET,
+                    )
+
+                if target_meta is None:
+                    target_meta = await asyncio.to_thread(
+                        extract_backup_metadata_from_tar_zst,
+                        archive_path,
+                    )
+
+                effective_target_meta: BackupServerMetadata | None = None
+                if target_meta is not None and self._is_metadata_compatible_for_restore(
+                    server, target_meta
+                ):
+                    effective_target_meta = target_meta
+
+                effective_image = (
+                    effective_target_meta.image if effective_target_meta else server.image
+                )
+                if (
+                    server.modpack_platform == "curseforge"
+                    and image_requires_cf_api_key(effective_image)
+                    and not cf_api_key
+                ):
+                    raise ServerOperationError(
+                        "A CurseForge API key must be configured in Settings "
+                        "to restore this Java 8 CurseForge backup."
+                    )
 
                 if was_running and container_id is not None:
                     await self._provider.stop_server(
@@ -920,6 +1080,8 @@ class BackupManager:
                     pre_id = f"bkp_{secrets.token_hex(6)}"
                     pre_ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
                     pre_filename = f"{pre_ts}_{pre_id}.tar.zst"
+                    pre_meta = build_backup_metadata_from_server(server)
+                    pre_meta_bytes = serialize_backup_metadata(pre_meta)
                     async with self._session_factory() as db:
                         pre_backup = Backup(
                             id=pre_id,
@@ -932,6 +1094,7 @@ class BackupManager:
                             status="running",
                             restart_after=False,
                             note=f"Safety backup before restoring {backup_id}",
+                            server_metadata_json=pre_meta.model_dump_json(),
                         )
                         db.add(pre_backup)
                         await db.commit()
@@ -944,6 +1107,7 @@ class BackupManager:
                             pre_filename,
                             zstd_level=self._settings.backup_zstd_level,
                             min_free_bytes=self._settings.backup_min_free_bytes,
+                            metadata_bytes=pre_meta_bytes,
                         )
                     except Exception as exc:
                         async with self._session_factory() as db:
@@ -987,7 +1151,14 @@ class BackupManager:
                     expected_sha256=expected_sha256,
                     max_extract_bytes=max_extract_bytes,
                 )
+                metadata_changed = (
+                    effective_target_meta is not None
+                    and self._metadata_differs_from_server(server, effective_target_meta)
+                )
                 try:
+                    # Ensure secret files match the target image before swap.
+                    if effective_target_meta is not None:
+                        server.image = effective_target_meta.image
                     await self._restore_server_secrets(
                         staging_dir, server, rcon_password, cf_api_key
                     )
@@ -1001,7 +1172,25 @@ class BackupManager:
                     if staging_dir.exists():
                         await asyncio.to_thread(safe_remove_tree, servers_root, staging_dir.name)
 
-                if restart_after_restore and was_running and container_id is not None:
+                if metadata_changed and effective_target_meta is not None:
+                    async with self._session_factory() as db:
+                        srv_row = await db.get(Server, server_id)
+                        if srv_row is not None:
+                            srv_row.mc_type = effective_target_meta.mc_type
+                            srv_row.mc_version = effective_target_meta.mc_version
+                            srv_row.detected_mc_version = effective_target_meta.detected_mc_version
+                            srv_row.image = effective_target_meta.image
+                            srv_row.modpack_version_id = effective_target_meta.modpack_version_id
+                            srv_row.modpack_version_name = (
+                                effective_target_meta.modpack_version_name
+                            )
+                            await db.commit()
+                    if self._recreate_server_fn is not None:
+                        await self._recreate_server_fn(
+                            server_id,
+                            restart_after_restore and was_running,
+                        )
+                elif restart_after_restore and was_running and container_id is not None:
                     await self._provider.start_server(container_id)
                     await self._sync_container_state(server_id, container_id)
                 if self._on_restore_completed is not None:

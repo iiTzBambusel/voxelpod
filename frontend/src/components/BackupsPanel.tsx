@@ -8,12 +8,13 @@ import {
   listBackups,
 } from "../api/backups";
 import { ApiError } from "../api/client";
-import type { ActiveOperation } from "../types/server";
+import type { ActiveOperation, Server } from "../types/server";
 import type { Backup, BackupConfig } from "../types/backup";
 import { BackupConfigModal } from "./BackupConfigModal";
 import { RestoreBackupModal } from "./RestoreBackupModal";
 
 interface BackupsPanelProps {
+  server: Server;
   serverId: string;
   activeOperation: ActiveOperation;
   onOperationStarted: () => void;
@@ -50,13 +51,30 @@ function formatTriggerLabel(trigger: string): string {
   if (trigger === "pre_rollback") {
     return "Pre-Rollback";
   }
+  if (trigger === "pre_upgrade") {
+    return "Pre-Upgrade";
+  }
   if (trigger === "scheduled") {
     return "Scheduled";
   }
   return "Manual";
 }
 
+function formatBackupMetadataLabel(bkp: Backup): string | null {
+  const meta = bkp.server_metadata;
+  if (!meta) return null;
+  if (meta.modpack_platform) {
+    return `${meta.modpack_name ?? meta.mc_type} · ${meta.modpack_version_name ?? "Latest"}`;
+  }
+  const ver =
+    meta.mc_version.toUpperCase() === "LATEST" && meta.detected_mc_version
+      ? `Latest (${meta.detected_mc_version})`
+      : meta.mc_version;
+  return `${meta.mc_type} ${ver}`;
+}
+
 export function BackupsPanel({
+  server,
   serverId,
   activeOperation,
   onOperationStarted,
@@ -372,6 +390,11 @@ export function BackupsPanel({
                             ({formatTriggerLabel(bkp.trigger)})
                           </span>
                         )}
+                        {formatBackupMetadataLabel(bkp) && (
+                          <div className="mt-0.5 text-[11px] text-vp-muted">
+                            {formatBackupMetadataLabel(bkp)}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-xs text-vp-text-secondary">
                         {formatModeLabel(bkp.mode)}
@@ -458,6 +481,11 @@ export function BackupsPanel({
                         {new Date(bkp.created_at).toLocaleString()} · {formatModeLabel(bkp.mode)} ·{" "}
                         {formatBytes(bkp.size_bytes)}
                       </p>
+                      {formatBackupMetadataLabel(bkp) && (
+                        <p className="mt-0.5 text-[11px] text-vp-muted">
+                          {formatBackupMetadataLabel(bkp)}
+                        </p>
+                      )}
                     </div>
                     <span
                       className={`inline-flex shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${
@@ -527,6 +555,7 @@ export function BackupsPanel({
 
       <RestoreBackupModal
         open={restoreTarget !== null}
+        server={server}
         serverId={serverId}
         backup={restoreTarget}
         onClose={() => setRestoreTarget(null)}

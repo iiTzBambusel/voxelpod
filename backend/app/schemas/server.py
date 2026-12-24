@@ -111,6 +111,7 @@ class ServerUpdateRequest(BaseModel):
     image: str | None = Field(default=None, min_length=1, max_length=128)
     modpack_version_id: str | None = Field(default=None, max_length=128)
     modpack_version_name: str | None = Field(default=None, max_length=128)
+    confirm_upgrade: bool = False
 
     @field_validator("name")
     @classmethod

@@ -25,6 +25,7 @@ import type {
 } from "../types/modpack";
 import type { Server, ServerMetaResponse, ServerType } from "../types/server";
 import { formatBytes, formatDownloads, formatServerType } from "../utils/format";
+import { computeDefaultModpackMemoryMb } from "../utils/memory";
 import { RamOvercommitNotice } from "./RamOvercommitNotice";
 import { ServerAdvancedSettings } from "./ServerAdvancedSettings";
 import { ServerMemoryInput } from "./ServerMemoryInput";
@@ -161,7 +162,71 @@ export function ImportServerModal({
       const res = await handle.promise;
       setAnalysis(res);
       setName(res.suggested_name);
-      if (res.mods_count > 0) {
+      const sug = res.suggestion;
+      if (sug) {
+        setTargetMode(sug.target_mode);
+        if (sug.mc_type) {
+          setMcType(sug.mc_type);
+        }
+        if (sug.mc_version) {
+          setMcVersion(sug.mc_version);
+        }
+        if (sug.image) {
+          setImage(sug.image);
+        }
+        if (sug.target_mode === "modpack") {
+          const defaultMpMem = computeDefaultModpackMemoryMb(
+            null,
+            meta?.host_memory?.host_total_memory_mb,
+          );
+          setMemoryMb(defaultMpMem.memoryMb);
+          if (sug.modpack_platform) {
+            setPlatform(sug.modpack_platform);
+          }
+          if (sug.modpack_name || sug.modpack_slug) {
+            setModpackQuery(sug.modpack_name ?? sug.modpack_slug ?? "");
+          }
+          if (sug.modpack_platform && sug.modpack_project_id) {
+            const mpPlatform = sug.modpack_platform;
+            const mpProjectId = sug.modpack_project_id;
+            const mpVersionId = sug.modpack_version_id ?? "";
+            setLoadingDetail(true);
+            void getModpackDetail(mpPlatform, mpProjectId)
+              .then((det) => {
+                setSelectedModpack({
+                  platform: det.platform,
+                  project_id: det.project_id,
+                  slug: det.slug,
+                  name: det.name,
+                  summary: det.summary,
+                  author: det.author,
+                  icon_url: det.icon_url,
+                  website_url: det.website_url,
+                  downloads: det.downloads,
+                  mc_versions: det.mc_versions,
+                  loaders: det.loaders,
+                  updated_at: null,
+                });
+                setModpackDetail(det);
+                if (mpVersionId && det.versions.some((v) => v.version_id === mpVersionId)) {
+                  setSelectedVersionId(mpVersionId);
+                } else if (det.versions.length > 0) {
+                  setSelectedVersionId(det.versions[0].version_id);
+                }
+                const mpMem = computeDefaultModpackMemoryMb(
+                  det.recommended_memory_mb,
+                  meta?.host_memory?.host_total_memory_mb,
+                );
+                setMemoryMb(mpMem.memoryMb);
+                if (det.recommended_java_image) {
+                  setImage(det.recommended_java_image);
+                }
+              })
+              .catch(() => undefined)
+              .finally(() => setLoadingDetail(false));
+          }
+        }
+      } else if (res.mods_count > 0) {
         setMcType("FORGE");
       } else if (res.plugins_count > 0 || res.source_world_layout === "paper_split") {
         setMcType("PAPER");
@@ -221,6 +286,11 @@ export function ImportServerModal({
       if (det.recommended_java_image) {
         setImage(det.recommended_java_image);
       }
+      const mpMem = computeDefaultModpackMemoryMb(
+        det.recommended_memory_mb,
+        meta?.host_memory?.host_total_memory_mb,
+      );
+      setMemoryMb(mpMem.memoryMb);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load modpack versions.");
     } finally {
@@ -479,6 +549,15 @@ export function ImportServerModal({
                   </dd>
                 </div>
               </dl>
+
+              {analysis.suggestion && (
+                <div className="mt-3 rounded-lg border border-vp-border bg-vp-surface-muted px-3 py-2 text-xs text-vp-text-secondary">
+                  <span className="font-semibold text-vp-text">
+                    {analysis.suggestion.source_label}:
+                  </span>{" "}
+                  Pre-filled as a non-binding suggestion — you can change any setting below.
+                </div>
+              )}
 
               {targetWillConvertTo && (
                 <div className="mt-3 rounded-lg border border-vp-accent/35 bg-vp-accent-soft px-3 py-2 text-xs text-vp-text">
