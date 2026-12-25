@@ -4,7 +4,9 @@ interface UserMenuProps {
   username: string;
   signingOut: boolean;
   isSettingsActive?: boolean;
+  isWebhooksActive?: boolean;
   onOpenSettings: () => void;
+  onOpenWebhooks: () => void;
   onLogout: (allDevices: boolean) => void;
 }
 
@@ -22,7 +24,9 @@ export function UserMenu({
   username,
   signingOut,
   isSettingsActive = false,
+  isWebhooksActive = false,
   onOpenSettings,
+  onOpenWebhooks,
   onLogout,
 }: UserMenuProps) {
   const reactId = useId();
@@ -342,6 +346,37 @@ export function UserMenu({
               />
             </svg>
             <span>Settings</span>
+          </button>
+
+          <button
+            type="button"
+            aria-current={isWebhooksActive ? "page" : undefined}
+            onClick={() => {
+              closeMenu(false);
+              onOpenWebhooks();
+            }}
+            className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition focus:outline-none ${
+              isWebhooksActive
+                ? "bg-vp-accent-soft font-medium text-vp-accent focus:bg-vp-accent-soft"
+                : "text-vp-text-secondary hover:bg-vp-elevated hover:text-vp-text focus:bg-vp-elevated focus:text-vp-text"
+            }`}
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              className={`h-4 w-4 shrink-0 ${isWebhooksActive ? "text-vp-accent" : "text-vp-muted"}`}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M15 17H5l1.4-1.4A2 2 0 0 0 7 14.2V10a5 5 0 0 1 10 0v4.2a2 2 0 0 0 .6 1.4L19 17h-4Zm-3.5 0a1.5 1.5 0 0 1-3 0"
+                transform="translate(-2 -1.5) scale(0.95)"
+              />
+            </svg>
+            <span>System Webhooks</span>
           </button>
 
           <hr aria-hidden="true" className="my-1.5 border-vp-border" />
