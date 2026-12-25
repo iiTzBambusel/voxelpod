@@ -17,6 +17,7 @@ AuditCategory = Literal[
     "schedule",
     "player",
     "files",
+    "webhook",
     "settings",
     "security",
 ]

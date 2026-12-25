@@ -26,6 +26,7 @@ FORBIDDEN_HOST_DATA_DIRS: frozenset[str] = frozenset(
 
 _SERVER_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{2,47}$")
 _IMPORT_ID_RE = re.compile(r"^imp_[a-f0-9]{16}$")
+_WEBHOOK_ID_RE = re.compile(r"^whk_[a-f0-9]{12}$")
 _SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
 
@@ -100,6 +101,13 @@ def validate_import_id(import_id: str) -> str:
     if not _IMPORT_ID_RE.fullmatch(import_id):
         raise PathSecurityError("Invalid import_id format.")
     return import_id
+
+
+def validate_webhook_id(webhook_id: str) -> str:
+    """Validate a Discord webhook identifier."""
+    if not _WEBHOOK_ID_RE.fullmatch(webhook_id):
+        raise PathSecurityError("Invalid webhook_id format.")
+    return webhook_id
 
 
 def resolve_within_root(

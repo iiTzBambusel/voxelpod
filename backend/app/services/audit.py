@@ -34,6 +34,7 @@ SENSITIVE_KEY_FRAGMENTS: tuple[str, ...] = (
     "token",
     "api_key",
     "apikey",
+    "webhook_url",
     "cookie",
     "csrf",
     "authorization",

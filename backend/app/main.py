@@ -27,6 +27,7 @@ from app.api.settings import router as settings_router
 from app.api.setup import router as setup_router
 from app.api.system_logs import router as system_logs_router
 from app.api.updates import router as updates_router
+from app.api.webhooks import server_webhooks_router, system_webhooks_router
 from app.config import Settings
 from app.db.session import create_db_engine, create_session_factory, run_migrations
 from app.providers.base import ProviderError, ServerProvider
@@ -50,6 +51,7 @@ from app.services.setup import SetupManager
 from app.services.system_logs import SystemLogManager, get_system_log_retention_config
 from app.services.updates import UpdateCheckService
 from app.services.versions import VersionCatalogService
+from app.services.webhooks import WebhookService
 
 
 def create_app(
@@ -62,6 +64,7 @@ def create_app(
     host_resources: HostResourceMonitor | None = None,
     mojang_service: MojangProfileService | None = None,
     update_service: UpdateCheckService | None = None,
+    webhook_service: WebhookService | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application instance."""
     resolved_settings = settings or Settings()
@@ -138,6 +141,12 @@ def create_app(
         active_host_resources = host_resources or HostResourceMonitor(
             disk_path=resolved_settings.data_dir,
         )
+        owns_webhook_service = webhook_service is None
+        active_webhook_service = webhook_service or WebhookService(
+            session_factory=session_factory,
+            cipher=cipher,
+            settings=resolved_settings,
+        )
 
         server_manager = ServerManager(
             session_factory=session_factory,
@@ -147,6 +156,7 @@ def create_app(
             rcon_sender=rcon_sender,
             version_catalog=active_catalog,
             modpack_hub=active_modpack_hub,
+            webhook_service=active_webhook_service,
         )
         backup_manager = BackupManager(
             session_factory=session_factory,
@@ -155,6 +165,7 @@ def create_app(
             settings=resolved_settings,
             broadcaster=server_manager.broadcaster,
             rcon_sender=rcon_sender,
+            webhook_service=active_webhook_service,
         )
         server_metrics = ServerOverviewMetricsService(
             session_factory=session_factory,
@@ -172,6 +183,9 @@ def create_app(
             audit_service=audit_service,
             on_server_logs_pruned=server_metrics.invalidate_disk_size,
             system_logs=system_logs,
+            webhook_service=active_webhook_service,
+            host_resources=active_host_resources,
+            update_service=active_update_service,
         )
         backup_manager.set_on_config_deleted(schedule_manager.remove_schedule_jobs)
         backup_manager.set_on_restore_completed(server_metrics.invalidate_disk_size)
@@ -215,6 +229,7 @@ def create_app(
         application.state.player_manager = player_manager
         application.state.host_resources = active_host_resources
         application.state.system_logs = system_logs
+        application.state.webhook_service = active_webhook_service
         application.state.file_zip_semaphore = asyncio.Semaphore(
             resolved_settings.file_zip_max_concurrency
         )
@@ -226,6 +241,7 @@ def create_app(
             resolved_settings,
             rcon_sender=rcon_sender,
             on_state_change=server_manager.broadcaster.publish,
+            webhook_service=active_webhook_service,
         )
         try:
             await prune_all_servers_mc_logs(
@@ -253,6 +269,7 @@ def create_app(
                     cipher,
                     resolved_settings,
                     on_state_change=server_manager.broadcaster.publish,
+                    webhook_service=active_webhook_service,
                 )
             )
 
@@ -266,6 +283,9 @@ def create_app(
             await schedule_manager.shutdown()
             await backup_manager.shutdown()
             await server_manager.shutdown()
+            await active_webhook_service.shutdown()
+            if owns_webhook_service:
+                await active_webhook_service.aclose()
             if owns_update_service:
                 await active_update_service.aclose()
             if owns_mojang:
@@ -310,6 +330,8 @@ def create_app(
                     or "/players/" in request.url.path
                     or request.url.path.endswith("/files")
                     or "/files/" in request.url.path
+                    or request.url.path.endswith("/webhooks")
+                    or "/webhooks/" in request.url.path
                 )
             )
         ):
@@ -325,6 +347,8 @@ def create_app(
     app.include_router(files_router)
     app.include_router(backups_router)
     app.include_router(schedules_router)
+    app.include_router(server_webhooks_router)
+    app.include_router(system_webhooks_router)
     app.include_router(modpacks_router)
     app.include_router(settings_router)
     app.include_router(system_logs_router)

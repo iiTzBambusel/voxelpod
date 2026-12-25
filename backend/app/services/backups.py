@@ -57,6 +57,7 @@ from app.services.server_manager import (
     StatusBroadcaster,
     rcon_secret_key,
 )
+from app.services.webhooks import WebhookService
 
 logger = logging.getLogger("voxelpod.backups")
 
@@ -130,6 +131,7 @@ class BackupManager:
         on_config_deleted: ConfigDeletedHook | None = None,
         on_restore_completed: Callable[[str], None] | None = None,
         recreate_server_fn: RecreateServerHook | None = None,
+        webhook_service: WebhookService | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._provider = provider
@@ -140,6 +142,7 @@ class BackupManager:
         self._on_config_deleted = on_config_deleted
         self._on_restore_completed = on_restore_completed
         self._recreate_server_fn = recreate_server_fn
+        self._webhook_service = webhook_service
         self._semaphore = asyncio.Semaphore(settings.backup_max_concurrency)
         self._tasks: set[asyncio.Task[None]] = set()
 
@@ -682,11 +685,13 @@ class BackupManager:
         server_backup_dir = resolve_within_root(backups_root, server_id, allow_symlinks=False)
 
         container_id: str | None = None
+        server_name: str = server_id
         rcon_password: str | None = None
         async with self._session_factory() as db:
             server = await db.get(Server, server_id)
             if server is not None:
                 container_id = server.container_id
+                server_name = server.name
             rcon_password = await get_encrypted_secret(
                 db,
                 self._cipher,
@@ -799,15 +804,19 @@ class BackupManager:
             error_message = str(exc)
         finally:
             now = datetime.now(UTC)
+            backup_config_name: str | None = None
+            backup_size_bytes: int | None = None
             async with self._session_factory() as db:
                 backup = await db.get(Backup, backup_id)
                 if backup is not None:
+                    backup_config_name = backup.config_name
                     if archive_result is not None and error_message is None:
                         backup.status = "completed"
                         backup.size_bytes = archive_result.size_bytes
                         backup.uncompressed_bytes = archive_result.uncompressed_bytes
                         backup.sha256 = archive_result.sha256
                         backup.error_message = None
+                        backup_size_bytes = archive_result.size_bytes
                     else:
                         backup.status = "failed"
                         backup.error_message = error_message or "Backup failed."
@@ -820,6 +829,25 @@ class BackupManager:
                     config_id=config_id,
                     trigger=trigger,
                 )
+
+            if self._webhook_service is not None and trigger in ("manual", "scheduled"):
+                if archive_result is not None and error_message is None:
+                    self._webhook_service.notify_backup_succeeded(
+                        server_id=server_id,
+                        server_name=server_name,
+                        config_name=backup_config_name,
+                        trigger=trigger,
+                        size_bytes=backup_size_bytes,
+                    )
+                else:
+                    self._webhook_service.notify_backup_failed(
+                        server_id=server_id,
+                        server_name=server_name,
+                        operation_label="Backup",
+                        config_name=backup_config_name,
+                        trigger=trigger,
+                        error_message=error_message or "Backup failed.",
+                    )
 
             await self._release_operation(
                 server_id,
@@ -1018,15 +1046,24 @@ class BackupManager:
         error_message: str | None = None
         was_running = False
         container_id: str | None = None
+        server_name: str = server_id
+        restore_config_name: str | None = None
+        restore_trigger: str = "restore"
 
         try:
             async with self._semaphore:
                 target_meta: BackupServerMetadata | None = None
                 async with self._session_factory() as db:
                     server = await self._require_server(db, server_id)
+                    server_name = server.name
                     backup_row = await db.get(Backup, backup_id)
-                    if backup_row is not None and backup_row.server_metadata_json:
-                        target_meta = parse_backup_metadata_json(backup_row.server_metadata_json)
+                    if backup_row is not None:
+                        restore_config_name = backup_row.config_name
+                        restore_trigger = backup_row.trigger
+                        if backup_row.server_metadata_json:
+                            target_meta = parse_backup_metadata_json(
+                                backup_row.server_metadata_json
+                            )
                     container_id = server.container_id
                     was_running = (
                         server.runtime_state in ("running", "starting") and container_id is not None
@@ -1204,3 +1241,12 @@ class BackupManager:
             error_message = str(exc)
         finally:
             await self._release_operation(server_id, error_message=error_message)
+            if self._webhook_service is not None and error_message is not None:
+                self._webhook_service.notify_backup_failed(
+                    server_id=server_id,
+                    server_name=server_name,
+                    operation_label="Rollback",
+                    config_name=restore_config_name,
+                    trigger=restore_trigger,
+                    error_message=error_message,
+                )
