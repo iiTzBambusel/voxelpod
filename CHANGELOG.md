@@ -5,6 +5,12 @@ All notable changes to VoxelPod are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Discord Webhooks (Server & System Notifications):** Added per-server Discord webhooks (new `Webhooks` tab on server detail pages for backup/rollback failures, backup completions, server crashes, and separate start/stop/restart events) and global system webhooks (new `System Webhooks` page in the user menu for critical host disk/RAM usage, VoxelPod update availability, and security alerts such as login rate limits). Webhook URLs are validated against an SSRF allowlist (`discord.com` / `discordapp.com` with optional `?thread_id=...`, redirects blocked), encrypted at rest with AES-256-GCM in `app_secrets` (automatically rotated by `voxelpod-cli rotate-key`), masked in UI and audit logs, and dispatched asynchronously with per-event cooldowns and a synchronous `Test` button (Alembic migration `0011`).
+
 ## [0.2.6] - 2026-12-24
 
 ### Added
