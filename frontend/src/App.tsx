@@ -12,6 +12,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { ServerDetailPage } from "./pages/ServerDetailPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SetupPage } from "./pages/SetupPage";
+import { SystemWebhooksPage } from "./pages/SystemWebhooksPage";
 import type { AuthResponse, User } from "./types/auth";
 import type { HealthResponse } from "./types/health";
 import type { UpdateCheckResponse } from "./types/updates";
@@ -21,6 +22,7 @@ type AppRoute =
   | { page: "dashboard" }
   | { page: "audit"; serverId?: string }
   | { page: "settings" }
+  | { page: "webhooks" }
   | { page: "server"; serverId: string };
 
 function parseRoute(pathname: string, search = ""): AppRoute {
@@ -31,6 +33,9 @@ function parseRoute(pathname: string, search = ""): AppRoute {
   }
   if (pathname === "/settings" || pathname === "/settings/") {
     return { page: "settings" };
+  }
+  if (pathname === "/webhooks" || pathname === "/webhooks/") {
+    return { page: "webhooks" };
   }
   const match = /^\/servers\/([a-z0-9][a-z0-9_-]{2,47})\/?$/.exec(pathname);
   if (match) {
@@ -59,9 +64,14 @@ export default function App() {
     const current = `${currentPath}${window.location.search}`;
     const [pathname, query = ""] = path.split("?");
     if (
-      (pathname === "/settings" || pathname === "/settings/") &&
+      (pathname === "/settings" ||
+        pathname === "/settings/" ||
+        pathname === "/webhooks" ||
+        pathname === "/webhooks/") &&
       currentPath !== "/settings" &&
-      currentPath !== "/settings/"
+      currentPath !== "/settings/" &&
+      currentPath !== "/webhooks" &&
+      currentPath !== "/webhooks/"
     ) {
       setPreviousNonSettingsPath(current);
     }
@@ -268,7 +278,9 @@ export default function App() {
               username={user?.username ?? "Admin"}
               signingOut={signingOut}
               isSettingsActive={route.page === "settings"}
+              isWebhooksActive={route.page === "webhooks"}
               onOpenSettings={() => navigate("/settings")}
+              onOpenWebhooks={() => navigate("/webhooks")}
               onLogout={(allDevices) => void handleLogout(allDevices)}
             />
           </div>
@@ -295,6 +307,17 @@ export default function App() {
             onRefreshHealth={() => void loadHealth()}
             onCheckUpdates={() => void loadUpdates(true)}
             onOpenUpdateModal={() => setUpdateModalOpen(true)}
+            backLabel={
+              previousNonSettingsPath?.startsWith("/servers/")
+                ? "Back to Server"
+                : previousNonSettingsPath?.startsWith("/audit")
+                  ? "Back to Audit Log"
+                  : "Back to Servers"
+            }
+            onBack={() => navigate(previousNonSettingsPath ?? "/")}
+          />
+        ) : route.page === "webhooks" ? (
+          <SystemWebhooksPage
             backLabel={
               previousNonSettingsPath?.startsWith("/servers/")
                 ? "Back to Server"

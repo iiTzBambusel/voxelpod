@@ -107,6 +107,14 @@ class Settings(BaseSettings):
     system_log_backup_count: int = Field(default=3, ge=1, le=10)
     system_log_retention_days: int = Field(default=30, ge=0, le=3650)
 
+    # Stage 6a: Discord webhooks
+    webhook_timeout_seconds: float = Field(default=6.0, ge=1.0, le=30.0)
+    webhook_max_concurrency: int = Field(default=4, ge=1, le=16)
+    webhook_resource_check_interval_seconds: int = Field(default=300, ge=60, le=3600)
+    webhook_update_check_interval_seconds: int = Field(default=21600, ge=600, le=86400)
+    webhook_disk_critical_percent: int = Field(default=90, ge=50, le=99)
+    webhook_ram_critical_percent: int = Field(default=90, ge=50, le=99)
+
     @field_validator("host_data_dir", mode="before")
     @classmethod
     def _validate_host_data_dir(cls, value: object) -> str | None:

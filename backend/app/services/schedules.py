@@ -27,6 +27,7 @@ from app.schemas.backup import (
 )
 from app.services.audit import AuditService, sanitize_rcon_command
 from app.services.backups import BackupManager
+from app.services.resources import HostResourceMonitor
 from app.services.server_import import cleanup_expired_imports
 from app.services.server_logs import prune_all_servers_mc_logs
 from app.services.server_manager import (
@@ -35,6 +36,8 @@ from app.services.server_manager import (
     ServerNotFoundError,
 )
 from app.services.system_logs import SystemLogManager, get_system_log_retention_config
+from app.services.updates import UpdateCheckService
+from app.services.webhooks import WebhookService
 
 logger = logging.getLogger("voxelpod.schedules")
 
@@ -108,6 +111,9 @@ class ScheduleManager:
         audit_service: AuditService | None = None,
         on_server_logs_pruned: Callable[[str], None] | None = None,
         system_logs: SystemLogManager | None = None,
+        webhook_service: WebhookService | None = None,
+        host_resources: HostResourceMonitor | None = None,
+        update_service: UpdateCheckService | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._server_manager = server_manager
@@ -116,6 +122,9 @@ class ScheduleManager:
         self._audit_service = audit_service
         self._on_server_logs_pruned = on_server_logs_pruned
         self._system_logs = system_logs
+        self._webhook_service = webhook_service
+        self._host_resources = host_resources
+        self._update_service = update_service
         self._scheduler = AsyncIOScheduler(timezone=UTC)
         self._started = False
 
@@ -154,6 +163,32 @@ class ScheduleManager:
             max_instances=1,
         )
 
+        if self._webhook_service is not None and self._host_resources is not None:
+            self._scheduler.add_job(
+                self._check_webhook_resources,
+                trigger=IntervalTrigger(
+                    seconds=self._settings.webhook_resource_check_interval_seconds,
+                    timezone=UTC,
+                ),
+                id="system:webhook_resources",
+                replace_existing=True,
+                coalesce=True,
+                max_instances=1,
+            )
+
+        if self._webhook_service is not None and self._update_service is not None:
+            self._scheduler.add_job(
+                self._check_webhook_updates,
+                trigger=IntervalTrigger(
+                    seconds=self._settings.webhook_update_check_interval_seconds,
+                    timezone=UTC,
+                ),
+                id="system:webhook_updates",
+                replace_existing=True,
+                coalesce=True,
+                max_instances=1,
+            )
+
         async with self._session_factory() as db:
             schedules = list(
                 (await db.execute(select(ServerSchedule).where(ServerSchedule.enabled.is_(True))))
@@ -183,6 +218,14 @@ class ScheduleManager:
             )
             await asyncio.to_thread(self._system_logs.rotate_if_previous_day)
             await asyncio.to_thread(self._system_logs.prune_old_logs, retention_days)
+
+    async def _check_webhook_resources(self) -> None:
+        if self._webhook_service is not None and self._host_resources is not None:
+            await self._webhook_service.check_and_notify_host_resources(self._host_resources)
+
+    async def _check_webhook_updates(self) -> None:
+        if self._webhook_service is not None and self._update_service is not None:
+            await self._webhook_service.check_and_notify_update(self._update_service)
 
     async def shutdown(self) -> None:
         """Shut down APScheduler cleanly without waiting for long jobs."""

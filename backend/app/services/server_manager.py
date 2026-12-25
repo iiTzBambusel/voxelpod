@@ -62,6 +62,7 @@ from app.services.server_upgrades import (
     validate_modpack_upgrade,
 )
 from app.services.versions import VersionCatalogService
+from app.services.webhooks import WebhookService, delete_server_webhook_secrets
 from app.services.world_layout import (
     WorldLayoutTarget,
     convert_world_layout,
@@ -155,6 +156,7 @@ class ServerManager:
         rcon_sender: RconSender = send_rcon_command,
         version_catalog: VersionCatalogService | None = None,
         modpack_hub: ModpackHubService | None = None,
+        webhook_service: WebhookService | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._provider = provider
@@ -164,6 +166,7 @@ class ServerManager:
         self._rcon_sender = rcon_sender
         self._version_catalog = version_catalog
         self._modpack_hub = modpack_hub
+        self._webhook_service = webhook_service
         self._stats_cache = ServerStatsCache(ttl_seconds=2.0)
         self._tasks: set[asyncio.Task[None]] = set()
         self._on_server_deleted: Callable[[str], Awaitable[None]] | None = None
@@ -1249,6 +1252,8 @@ class ServerManager:
             await db.commit()
             await db.refresh(server)
             await self.broadcaster.publish(server_id, _server_status_event(server))
+            if self._webhook_service is not None:
+                self._webhook_service.notify_server_started(server)
             return server
 
     async def stop_server(self, server_id: str) -> Server:
@@ -1284,6 +1289,8 @@ class ServerManager:
             await db.refresh(server)
             self._notify_disk_mutated(server_id)
             await self.broadcaster.publish(server_id, _server_status_event(server))
+            if self._webhook_service is not None:
+                self._webhook_service.notify_server_stopped(server)
             return server
 
     async def restart_server(self, server_id: str) -> Server:
@@ -1318,6 +1325,8 @@ class ServerManager:
             await db.commit()
             await db.refresh(server)
             await self.broadcaster.publish(server_id, _server_status_event(server))
+            if self._webhook_service is not None:
+                self._webhook_service.notify_server_restarted(server)
             return server
 
     async def delete_server(self, server_id: str, *, delete_data: bool = False) -> None:
@@ -1347,12 +1356,16 @@ class ServerManager:
         if self._on_server_deleted is not None:
             await self._on_server_deleted(server_id)
 
+        deleted_webhook_ids: list[str] = []
         async with self._session_factory() as db:
             await delete_encrypted_secret(db, rcon_secret_key(server_id))
+            deleted_webhook_ids = await delete_server_webhook_secrets(db, server_id)
             existing = await db.get(Server, server_id)
             if existing is not None:
                 await db.delete(existing)
             await db.commit()
+        if self._webhook_service is not None and deleted_webhook_ids:
+            self._webhook_service.clear_cooldowns_for_webhooks(deleted_webhook_ids)
 
         if delete_data:
             servers_root = self._settings.data_dir / "servers"

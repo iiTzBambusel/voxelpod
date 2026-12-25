@@ -40,6 +40,7 @@ from app.services.secrets import (
 )
 from app.services.server_import import cleanup_expired_imports
 from app.services.versions import extract_mc_version_from_log
+from app.services.webhooks import WebhookService, delete_server_webhook_secrets
 
 logger = logging.getLogger("voxelpod.reconciler")
 
@@ -291,6 +292,7 @@ async def reconcile_servers(
     *,
     rcon_sender: RconSender = send_rcon_command,
     on_state_change: StateChangeCallback | None = None,
+    webhook_service: WebhookService | None = None,
 ) -> dict[str, int]:
     """Synchronize SQLite server records with Docker and recover interrupted operations."""
     if not await provider.ping():
@@ -325,6 +327,9 @@ async def reconcile_servers(
                             exc,
                         )
                 await delete_encrypted_secret(db, _rcon_secret_key(server.id))
+                deleted_webhook_ids = await delete_server_webhook_secrets(db, server.id)
+                if webhook_service is not None and deleted_webhook_ids:
+                    webhook_service.clear_cooldowns_for_webhooks(deleted_webhook_ids)
                 await db.delete(server)
                 recovered_count += 1
                 updates.append((server.id, {"type": "deleted", "server_id": server.id}))
@@ -383,9 +388,11 @@ async def handle_container_event(
     provider: ServerProvider,
     *,
     on_state_change: StateChangeCallback | None = None,
+    webhook_service: WebhookService | None = None,
 ) -> None:
     """Update a single server's runtime state from a Docker container event."""
     payload: dict[str, Any] | None = None
+    crashed_server: tuple[Server, int | None] | None = None
 
     async with session_factory() as db:
         server = await db.get(Server, event.server_id)
@@ -396,6 +403,7 @@ async def handle_container_event(
         if server.active_operation in ("deleting", "recreating"):
             return
 
+        previous_state = server.runtime_state
         if event.action == "destroy":
             if server.container_id == event.container_id:
                 server.container_id = None
@@ -421,9 +429,18 @@ async def handle_container_event(
                     status.state == "stopped" and server.detected_mc_version is None
                 ):
                     await _detect_version_from_logs(server, event.container_id, provider)
+                if (
+                    previous_state != "crashed"
+                    and status.state == "crashed"
+                    and server.active_operation not in ("deleting", "recreating", "restoring")
+                ):
+                    crashed_server = (server, status.exit_code)
 
         await db.commit()
         payload = _status_payload(server)
+
+    if crashed_server is not None and webhook_service is not None:
+        webhook_service.notify_server_crashed(crashed_server[0], exit_code=crashed_server[1])
 
     if payload is not None and on_state_change is not None:
         await on_state_change(event.server_id, payload)
@@ -436,6 +453,7 @@ async def run_event_watcher(
     settings: Settings,
     *,
     on_state_change: StateChangeCallback | None = None,
+    webhook_service: WebhookService | None = None,
 ) -> None:
     """Continuously watch Docker events with exponential backoff and reconnect reconciliation."""
     backoff_seconds = 1.0
@@ -453,6 +471,7 @@ async def run_event_watcher(
                     cipher,
                     settings,
                     on_state_change=on_state_change,
+                    webhook_service=webhook_service,
                 )
             first_connect = False
             backoff_seconds = 1.0
@@ -463,6 +482,7 @@ async def run_event_watcher(
                     session_factory,
                     provider,
                     on_state_change=on_state_change,
+                    webhook_service=webhook_service,
                 )
         except asyncio.CancelledError:
             raise

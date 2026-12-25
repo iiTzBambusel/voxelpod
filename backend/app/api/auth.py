@@ -69,6 +69,14 @@ async def login(
             summary=f"Rate-limited login attempt for '{normalized_user or 'unknown'}'",
             details={"retry_after": retry_after},
         )
+        webhook_service = getattr(request.app.state, "webhook_service", None)
+        if webhook_service is not None:
+            webhook_service.notify_security_alert(
+                event_label="Login rate limit triggered",
+                username=normalized_user or "unknown",
+                ip_address=client_ip,
+                retry_after=retry_after,
+            )
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many login attempts. Please try again later.",

@@ -19,6 +19,7 @@ import { SchedulesPanel } from "../components/SchedulesPanel";
 import { OperationBadge, RuntimeStateBadge } from "../components/ServerBadges";
 import { ServerMotdCard } from "../components/ServerMotdCard";
 import { StartOvercommitModal } from "../components/StartOvercommitModal";
+import { WebhooksPanel } from "../components/WebhooksPanel";
 import type { HostMemorySummary, Server } from "../types/server";
 import { formatServerType, resolveDisplayVersion } from "../utils/format";
 
@@ -43,15 +44,15 @@ export function ServerDetailPage({ serverId, onBack, onOpenAudit }: ServerDetail
     projectedPercent: number;
   } | null>(null);
   const [activeTab, setActiveTab] = useState<
-    "console" | "players" | "files" | "config" | "backups" | "schedules"
+    "console" | "players" | "files" | "config" | "backups" | "schedules" | "webhooks"
   >("console");
   const [focusConfigKey, setFocusConfigKey] = useState<string | null>(null);
   const [configReturnTab, setConfigReturnTab] = useState<
-    "console" | "players" | "files" | "backups" | "schedules" | null
+    "console" | "players" | "files" | "backups" | "schedules" | "webhooks" | null
   >(null);
 
   const RETURN_TAB_LABELS: Record<
-    "console" | "players" | "files" | "backups" | "schedules",
+    "console" | "players" | "files" | "backups" | "schedules" | "webhooks",
     string
   > = {
     console: "Console",
@@ -59,6 +60,7 @@ export function ServerDetailPage({ serverId, onBack, onOpenAudit }: ServerDetail
     files: "Files",
     backups: "Backups",
     schedules: "Schedules",
+    webhooks: "Webhooks",
   };
 
   const loadServer = useCallback(
@@ -365,6 +367,7 @@ export function ServerDetailPage({ serverId, onBack, onOpenAudit }: ServerDetail
             { id: "config", label: "Config" },
             { id: "backups", label: "Backups" },
             { id: "schedules", label: "Schedules" },
+            { id: "webhooks", label: "Webhooks" },
           ] as const
         ).map((tab) => (
           <button
@@ -487,6 +490,12 @@ export function ServerDetailPage({ serverId, onBack, onOpenAudit }: ServerDetail
       {activeTab === "schedules" && (
         <div role="tabpanel">
           <SchedulesPanel serverId={server.id} />
+        </div>
+      )}
+
+      {activeTab === "webhooks" && (
+        <div role="tabpanel">
+          <WebhooksPanel scope="server" serverId={server.id} />
         </div>
       )}
 

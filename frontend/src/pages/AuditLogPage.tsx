@@ -21,6 +21,7 @@ const CATEGORY_OPTIONS: Array<{ value: AuditCategory; label: string }> = [
   { value: "schedule", label: "Schedule" },
   { value: "player", label: "Player" },
   { value: "files", label: "Files" },
+  { value: "webhook", label: "Webhooks" },
   { value: "settings", label: "Settings" },
 ];
 
