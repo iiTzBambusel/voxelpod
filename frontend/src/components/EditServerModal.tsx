@@ -6,6 +6,7 @@ import type { ModpackDetailResponse } from "../types/modpack";
 import type { HostMemorySummary, Server, ServerType } from "../types/server";
 import { formatServerType } from "../utils/format";
 import { getAllowedTargetTypes, isBaseVersionUpgradeAllowed } from "../utils/versions";
+import { HelpLink } from "./HelpLink";
 import { RamOvercommitNotice } from "./RamOvercommitNotice";
 import { ServerAdvancedSettings } from "./ServerAdvancedSettings";
 import { ServerMemoryInput } from "./ServerMemoryInput";
@@ -215,9 +216,16 @@ export function EditServerModal({
       className="m-auto max-h-[90vh] w-full max-w-[95vw] overflow-y-auto rounded-2xl border border-vp-border bg-vp-surface p-4 text-vp-text shadow-2xl sm:w-[90vw] sm:max-w-5xl sm:p-6"
     >
       <div className="flex items-center justify-between gap-4 border-b border-vp-border pb-4">
-        <h1 id={titleId} className="text-lg font-semibold text-vp-text">
-          Edit Server
-        </h1>
+        <div className="flex items-center gap-2">
+          <h1 id={titleId} className="text-lg font-semibold text-vp-text">
+            Edit Server
+          </h1>
+          <HelpLink
+            to="/docs/modpacks-and-upgrades#safe-upgrades"
+            label="Safe Upgrades"
+            newTab
+          />
+        </div>
         <button
           type="button"
           onClick={onClose}

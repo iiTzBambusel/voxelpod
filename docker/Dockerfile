@@ -1,9 +1,10 @@
 # syntax=docker/dockerfile:1
 
 FROM node:24-alpine AS frontend-builder
-WORKDIR /frontend
+WORKDIR /workspace/frontend
 COPY frontend/package.json frontend/package-lock.json* ./
 RUN npm ci
+COPY docs/user-guide /workspace/docs/user-guide
 COPY frontend/ ./
 RUN npm run build
 
@@ -26,7 +27,7 @@ COPY backend/app /app/backend/app
 COPY backend/alembic /app/backend/alembic
 COPY backend/alembic.ini /app/backend/alembic.ini
 COPY backend/pyproject.toml /app/backend/pyproject.toml
-COPY --from=frontend-builder /frontend/dist /app/static
+COPY --from=frontend-builder /workspace/frontend/dist /app/static
 
 RUN printf '#!/bin/sh\nexec python -m app.cli "$@"\n' > /usr/local/bin/voxelpod-cli \
     && chmod 755 /usr/local/bin/voxelpod-cli

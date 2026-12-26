@@ -237,7 +237,7 @@ AGENTS.md
 *.sqlite
 *.sqlite3-shm
 *.sqlite3-wal
-data/
+/data/
 secrets/
 servers/
 backups/

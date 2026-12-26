@@ -11,6 +11,7 @@ import {
   updateSystemLogRetention,
   type SystemLogStatus,
 } from "../api/settings";
+import { HelpLink } from "../components/HelpLink";
 import { ThemeSwitcher } from "../components/ThemeSwitcher";
 import type { AuditSettingsOut } from "../types/audit";
 import type { HealthResponse } from "../types/health";
@@ -25,6 +26,7 @@ interface SettingsPageProps {
   onRefreshHealth?: () => void;
   onCheckUpdates?: () => void;
   onOpenUpdateModal?: () => void;
+  onOpenDocs?: (path: string) => void;
   backLabel?: string;
   onBack?: () => void;
 }
@@ -45,6 +47,7 @@ export function SettingsPage({
   onRefreshHealth,
   onCheckUpdates,
   onOpenUpdateModal,
+  onOpenDocs,
   backLabel = "Back to Servers",
   onBack,
 }: SettingsPageProps) {
@@ -322,7 +325,14 @@ export function SettingsPage({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold text-vp-text">Settings</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-semibold text-vp-text">Settings</h1>
+            <HelpLink
+              to="/docs/settings-audit-and-config"
+              label="Settings, Audit Log & CLI"
+              onNavigate={onOpenDocs}
+            />
+          </div>
           <p className="text-sm text-vp-muted">
             Manage appearance, encrypted API credentials, logs, and system health.
           </p>

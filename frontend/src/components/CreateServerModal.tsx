@@ -8,6 +8,7 @@ import {
   validateGameSettings,
 } from "../utils/gameSettings";
 import { GameSettingsFields } from "./GameSettingsFields";
+import { HelpLink } from "./HelpLink";
 import { ModpackCreateFlow } from "./ModpackCreateFlow";
 import { RamOvercommitNotice } from "./RamOvercommitNotice";
 import { ServerAdvancedSettings } from "./ServerAdvancedSettings";
@@ -173,9 +174,20 @@ export function CreateServerModal({
     >
       <div className="shrink-0 px-4 pt-4 sm:px-6 sm:pt-6">
         <div className="flex items-center justify-between gap-4 border-b border-vp-border pb-4">
-          <h1 id={titleId} className="text-lg font-semibold text-vp-text">
-            Create Minecraft Server
-          </h1>
+          <div className="flex items-center gap-2">
+            <h1 id={titleId} className="text-lg font-semibold text-vp-text">
+              Create Minecraft Server
+            </h1>
+            <HelpLink
+              to={
+                modeTab === "modpacks"
+                  ? "/docs/modpacks-and-upgrades#modpack-hub"
+                  : "/docs/dashboard-and-servers#creating-a-server"
+              }
+              label={modeTab === "modpacks" ? "Modpack Hub" : "Creating a Server"}
+              newTab
+            />
+          </div>
           <button
             type="button"
             onClick={onClose}

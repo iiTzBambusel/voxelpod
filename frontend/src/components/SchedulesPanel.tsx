@@ -3,10 +3,12 @@ import { listBackupConfigs } from "../api/backups";
 import { ApiError } from "../api/client";
 import { deleteSchedule, listSchedules, updateSchedule } from "../api/schedules";
 import type { BackupConfig, ServerSchedule } from "../types/backup";
+import { HelpLink } from "./HelpLink";
 import { ScheduleModal } from "./ScheduleModal";
 
 interface SchedulesPanelProps {
   serverId: string;
+  onOpenDocs?: (path: string) => void;
 }
 
 const WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -48,7 +50,7 @@ function formatTiming(schedule: ServerSchedule): string {
   return `Daily at ${schedule.time_of_day ?? "00:00"} UTC`;
 }
 
-export function SchedulesPanel({ serverId }: SchedulesPanelProps) {
+export function SchedulesPanel({ serverId, onOpenDocs }: SchedulesPanelProps) {
   const [schedules, setSchedules] = useState<ServerSchedule[]>([]);
   const [backupConfigs, setBackupConfigs] = useState<BackupConfig[]>([]);
   const [loading, setLoading] = useState(true);
@@ -145,7 +147,14 @@ export function SchedulesPanel({ serverId }: SchedulesPanelProps) {
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-vp-border bg-vp-surface p-4">
         <div>
-          <h2 className="text-sm font-semibold text-vp-text">Server Schedules</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold text-vp-text">Server Schedules</h2>
+            <HelpLink
+              to="/docs/backups-and-schedules#schedules"
+              label="Server Schedules"
+              onNavigate={onOpenDocs}
+            />
+          </div>
           <p className="text-xs text-vp-muted">
             Schedule automated backups, restarts, starts, shutdowns, or RCON commands.
           </p>

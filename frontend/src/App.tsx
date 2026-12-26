@@ -8,6 +8,7 @@ import { UpdateModal } from "./components/UpdateModal";
 import { UserMenu } from "./components/UserMenu";
 import { AuditLogPage } from "./pages/AuditLogPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { DocsPage } from "./pages/DocsPage";
 import { LoginPage } from "./pages/LoginPage";
 import { ServerDetailPage } from "./pages/ServerDetailPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -23,9 +24,10 @@ type AppRoute =
   | { page: "audit"; serverId?: string }
   | { page: "settings" }
   | { page: "webhooks" }
+  | { page: "docs"; slug?: string; hash?: string }
   | { page: "server"; serverId: string };
 
-function parseRoute(pathname: string, search = ""): AppRoute {
+function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
   if (pathname === "/audit" || pathname === "/audit/") {
     const params = new URLSearchParams(search);
     const serverParam = params.get("server")?.trim() || undefined;
@@ -37,11 +39,28 @@ function parseRoute(pathname: string, search = ""): AppRoute {
   if (pathname === "/webhooks" || pathname === "/webhooks/") {
     return { page: "webhooks" };
   }
+  if (pathname === "/docs" || pathname === "/docs/") {
+    const cleanHash = hash.replace(/^#/, "").trim() || undefined;
+    return { page: "docs", hash: cleanHash };
+  }
+  const docsMatch = /^\/docs\/([a-z0-9-]+)\/?$/.exec(pathname);
+  if (docsMatch) {
+    const cleanHash = hash.replace(/^#/, "").trim() || undefined;
+    return { page: "docs", slug: docsMatch[1], hash: cleanHash };
+  }
   const match = /^\/servers\/([a-z0-9][a-z0-9_-]{2,47})\/?$/.exec(pathname);
   if (match) {
     return { page: "server", serverId: match[1] };
   }
   return { page: "dashboard" };
+}
+
+function getBackLabel(path: string | null): string {
+  if (path?.startsWith("/servers/")) return "Back to Server";
+  if (path?.startsWith("/audit")) return "Back to Audit Log";
+  if (path?.startsWith("/settings")) return "Back to Settings";
+  if (path?.startsWith("/webhooks")) return "Back to System Webhooks";
+  return "Back to Servers";
 }
 
 export default function App() {
@@ -55,14 +74,19 @@ export default function App() {
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [route, setRoute] = useState(() =>
-    parseRoute(window.location.pathname, window.location.search),
+    parseRoute(window.location.pathname, window.location.search, window.location.hash),
   );
   const [previousNonSettingsPath, setPreviousNonSettingsPath] = useState<string | null>(null);
+  const [docsReturnPath, setDocsReturnPath] = useState<string | null>(null);
 
-  const navigate = useCallback((path: string) => {
+  const navigate = useCallback((path: string, options?: { fromHelpLink?: boolean }) => {
     const currentPath = window.location.pathname;
-    const current = `${currentPath}${window.location.search}`;
-    const [pathname, query = ""] = path.split("?");
+    const current = `${currentPath}${window.location.search}${window.location.hash}`;
+    const hashIdx = path.indexOf("#");
+    const pathWithoutHash = hashIdx >= 0 ? path.slice(0, hashIdx) : path;
+    const hashPart = hashIdx >= 0 ? path.slice(hashIdx) : "";
+    const [pathname, query = ""] = pathWithoutHash.split("?");
+
     if (
       (pathname === "/settings" ||
         pathname === "/settings/" ||
@@ -75,15 +99,26 @@ export default function App() {
     ) {
       setPreviousNonSettingsPath(current);
     }
+
+    if (pathname === "/docs" || pathname.startsWith("/docs/")) {
+      if (options?.fromHelpLink && currentPath !== "/docs" && !currentPath.startsWith("/docs/")) {
+        setDocsReturnPath(current);
+      } else if (!options?.fromHelpLink && currentPath !== "/docs" && !currentPath.startsWith("/docs/")) {
+        setDocsReturnPath(null);
+      }
+    } else {
+      setDocsReturnPath(null);
+    }
+
     if (current !== path) {
       window.history.pushState({}, "", path);
     }
-    setRoute(parseRoute(pathname, query ? `?${query}` : ""));
+    setRoute(parseRoute(pathname, query ? `?${query}` : "", hashPart));
   }, []);
 
   useEffect(() => {
     function handlePopState() {
-      setRoute(parseRoute(window.location.pathname, window.location.search));
+      setRoute(parseRoute(window.location.pathname, window.location.search, window.location.hash));
     }
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
@@ -255,6 +290,17 @@ export default function App() {
               >
                 Audit Log
               </button>
+              <button
+                type="button"
+                onClick={() => navigate("/docs")}
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  route.page === "docs"
+                    ? "bg-vp-accent text-white"
+                    : "text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
+                }`}
+              >
+                Help &amp; Docs
+              </button>
             </nav>
           </div>
 
@@ -307,31 +353,30 @@ export default function App() {
             onRefreshHealth={() => void loadHealth()}
             onCheckUpdates={() => void loadUpdates(true)}
             onOpenUpdateModal={() => setUpdateModalOpen(true)}
-            backLabel={
-              previousNonSettingsPath?.startsWith("/servers/")
-                ? "Back to Server"
-                : previousNonSettingsPath?.startsWith("/audit")
-                  ? "Back to Audit Log"
-                  : "Back to Servers"
-            }
+            onOpenDocs={(docPath) => navigate(docPath, { fromHelpLink: true })}
+            backLabel={getBackLabel(previousNonSettingsPath)}
             onBack={() => navigate(previousNonSettingsPath ?? "/")}
           />
         ) : route.page === "webhooks" ? (
           <SystemWebhooksPage
-            backLabel={
-              previousNonSettingsPath?.startsWith("/servers/")
-                ? "Back to Server"
-                : previousNonSettingsPath?.startsWith("/audit")
-                  ? "Back to Audit Log"
-                  : "Back to Servers"
-            }
+            backLabel={getBackLabel(previousNonSettingsPath)}
             onBack={() => navigate(previousNonSettingsPath ?? "/")}
+            onOpenDocs={(docPath) => navigate(docPath, { fromHelpLink: true })}
+          />
+        ) : route.page === "docs" ? (
+          <DocsPage
+            slug={route.slug}
+            hash={route.hash}
+            onNavigate={(docPath) => navigate(docPath)}
+            backLabel={docsReturnPath ? getBackLabel(docsReturnPath) : undefined}
+            onBack={docsReturnPath ? () => navigate(docsReturnPath) : undefined}
           />
         ) : (
           <ServerDetailPage
             serverId={route.serverId}
             onBack={() => navigate("/")}
             onOpenAudit={(id) => navigate(`/audit?server=${encodeURIComponent(id)}`)}
+            onOpenDocs={(docPath) => navigate(docPath, { fromHelpLink: true })}
           />
         )}
       </main>
@@ -340,6 +385,13 @@ export default function App() {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 text-xs text-vp-muted">
           <div className="flex flex-wrap items-center gap-3">
             <span>VoxelPod {health ? `v${health.version}` : ""}</span>
+            <button
+              type="button"
+              onClick={() => navigate("/docs")}
+              className="text-vp-muted underline-offset-2 transition hover:text-vp-text hover:underline"
+            >
+              Help &amp; Docs
+            </button>
             {hasUpdate && updateStatus?.latest_version && (
               <button
                 type="button"

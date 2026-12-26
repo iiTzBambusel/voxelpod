@@ -26,6 +26,7 @@ import type {
 import type { Server, ServerMetaResponse, ServerType } from "../types/server";
 import { formatBytes, formatDownloads, formatServerType } from "../utils/format";
 import { computeDefaultModpackMemoryMb } from "../utils/memory";
+import { HelpLink } from "./HelpLink";
 import { RamOvercommitNotice } from "./RamOvercommitNotice";
 import { ServerAdvancedSettings } from "./ServerAdvancedSettings";
 import { ServerMemoryInput } from "./ServerMemoryInput";
@@ -408,9 +409,16 @@ export function ImportServerModal({
     >
       <div className="flex items-center justify-between border-b border-vp-border px-5 py-4">
         <div>
-          <h2 id={titleId} className="text-base font-semibold text-vp-text">
-            Import Server or World Archive
-          </h2>
+          <div className="flex items-center gap-2">
+            <h2 id={titleId} className="text-base font-semibold text-vp-text">
+              Import Server or World Archive
+            </h2>
+            <HelpLink
+              to="/docs/server-import"
+              label="Importing Servers & Worlds"
+              newTab
+            />
+          </div>
           <p className="text-xs text-vp-muted">
             Upload a .zip, .tar.gz, .tgz, or .tar.zst archive of a world, server, or modpack.
           </p>

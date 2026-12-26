@@ -7,11 +7,13 @@ import type {
   WebhookScope,
   WebhookTestResponse,
 } from "../types/webhook";
+import { HelpLink } from "./HelpLink";
 import { WebhookModal } from "./WebhookModal";
 
 interface WebhooksPanelProps {
   scope: WebhookScope;
   serverId?: string;
+  onOpenDocs?: (path: string) => void;
 }
 
 function formatCooldown(seconds: number): string {
@@ -112,7 +114,7 @@ function DeleteWebhookDialog({
   );
 }
 
-export function WebhooksPanel({ scope, serverId }: WebhooksPanelProps) {
+export function WebhooksPanel({ scope, serverId, onOpenDocs }: WebhooksPanelProps) {
   const [data, setData] = useState<WebhookListResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -199,9 +201,16 @@ export function WebhooksPanel({ scope, serverId }: WebhooksPanelProps) {
     <section className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-vp-text">
-            {scope === "server" ? "Server Discord Webhooks" : "System Discord Webhooks"}
-          </h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-semibold text-vp-text">
+              {scope === "server" ? "Server Discord Webhooks" : "System Discord Webhooks"}
+            </h2>
+            <HelpLink
+              to="/docs/webhooks-and-notifications"
+              label="Discord Webhooks"
+              onNavigate={onOpenDocs}
+            />
+          </div>
           <p className="mt-0.5 text-xs text-vp-muted">
             {scope === "server"
               ? "Send embeds to Discord when this server starts, stops, crashes, or completes/fails backups."
