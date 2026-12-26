@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } fro
 import { ApiError } from "../api/client";
 import { fetchServerConfig, restartServer, updateServerConfig } from "../api/servers";
 import type { RuntimeState, ServerConfigResponse } from "../types/server";
+import { HelpLink } from "./HelpLink";
 
 interface ConfigEditorPanelProps {
   serverId: string;
@@ -12,6 +13,7 @@ interface ConfigEditorPanelProps {
   onFocusPropertyHandled?: () => void;
   returnToLabel?: string | null;
   onReturn?: () => void;
+  onOpenDocs?: (path: string) => void;
 }
 
 interface CuratedFieldDef {
@@ -206,6 +208,7 @@ export function ConfigEditorPanel({
   onFocusPropertyHandled,
   returnToLabel = null,
   onReturn,
+  onOpenDocs,
 }: ConfigEditorPanelProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const [highlightedKey, setHighlightedKey] = useState<string | null>(null);
@@ -454,12 +457,21 @@ export function ConfigEditorPanel({
         </div>
       )}
 
-      {SECTIONS.map((section) => (
+      {SECTIONS.map((section, sectionIdx) => (
         <div
           key={section}
           className="rounded-2xl border border-vp-border bg-vp-surface p-4 sm:p-5"
         >
-          <h2 className="text-sm font-semibold text-vp-text">{section}</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold text-vp-text">{section}</h2>
+            {sectionIdx === 0 && (
+              <HelpLink
+                to="/docs/files-and-config#config-editor"
+                label="Config Editor"
+                onNavigate={onOpenDocs}
+              />
+            )}
+          </div>
           <div className="mt-3.5 grid grid-cols-1 gap-4 sm:grid-cols-2">
             {CURATED_FIELDS.filter((f) => f.section === section).map((field) => {
               const current = draft[field.key] ?? field.defaultValue;

@@ -27,9 +27,15 @@ interface ServerDetailPageProps {
   serverId: string;
   onBack: () => void;
   onOpenAudit?: (serverId: string) => void;
+  onOpenDocs?: (path: string) => void;
 }
 
-export function ServerDetailPage({ serverId, onBack, onOpenAudit }: ServerDetailPageProps) {
+export function ServerDetailPage({
+  serverId,
+  onBack,
+  onOpenAudit,
+  onOpenDocs,
+}: ServerDetailPageProps) {
   const [server, setServer] = useState<Server | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -449,6 +455,7 @@ export function ServerDetailPage({ serverId, onBack, onOpenAudit }: ServerDetail
               setConfigReturnTab("files");
               setActiveTab("config");
             }}
+            onOpenDocs={onOpenDocs}
           />
         </div>
       )}
@@ -472,6 +479,7 @@ export function ServerDetailPage({ serverId, onBack, onOpenAudit }: ServerDetail
                   }
                 : undefined
             }
+            onOpenDocs={onOpenDocs}
           />
         </div>
       )}
@@ -483,19 +491,20 @@ export function ServerDetailPage({ serverId, onBack, onOpenAudit }: ServerDetail
             serverId={server.id}
             activeOperation={server.active_operation}
             onOperationStarted={() => void loadServer(true)}
+            onOpenDocs={onOpenDocs}
           />
         </div>
       )}
 
       {activeTab === "schedules" && (
         <div role="tabpanel">
-          <SchedulesPanel serverId={server.id} />
+          <SchedulesPanel serverId={server.id} onOpenDocs={onOpenDocs} />
         </div>
       )}
 
       {activeTab === "webhooks" && (
         <div role="tabpanel">
-          <WebhooksPanel scope="server" serverId={server.id} />
+          <WebhooksPanel scope="server" serverId={server.id} onOpenDocs={onOpenDocs} />
         </div>
       )}
 

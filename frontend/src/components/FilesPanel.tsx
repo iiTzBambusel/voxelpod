@@ -25,12 +25,14 @@ import type { ActiveOperation, RuntimeState } from "../types/server";
 import { formatBytes } from "../utils/format";
 import { FileActionModal, type FileActionModalState } from "./FileActionModal";
 import { FileEditorView } from "./FileEditorView";
+import { HelpLink } from "./HelpLink";
 
 interface FilesPanelProps {
   serverId: string;
   runtimeState: RuntimeState;
   activeOperation: ActiveOperation;
   onOpenConfigEditor: () => void;
+  onOpenDocs?: (path: string) => void;
 }
 
 interface UploadQueueItem {
@@ -164,6 +166,7 @@ export function FilesPanel({
   runtimeState,
   activeOperation,
   onOpenConfigEditor,
+  onOpenDocs,
 }: FilesPanelProps) {
   const [currentPath, setCurrentPath] = useState("");
   const [listing, setListing] = useState<FileListResponse | null>(null);
@@ -731,6 +734,11 @@ export function FilesPanel({
             </nav>
 
             <div className="flex flex-wrap items-center gap-2">
+              <HelpLink
+                to="/docs/files-and-config#file-explorer"
+                label="File Explorer"
+                onNavigate={onOpenDocs}
+              />
               {currentPath && (
                 <button
                   type="button"

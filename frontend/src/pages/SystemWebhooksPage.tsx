@@ -3,9 +3,10 @@ import { WebhooksPanel } from "../components/WebhooksPanel";
 interface SystemWebhooksPageProps {
   backLabel: string;
   onBack: () => void;
+  onOpenDocs?: (path: string) => void;
 }
 
-export function SystemWebhooksPage({ backLabel, onBack }: SystemWebhooksPageProps) {
+export function SystemWebhooksPage({ backLabel, onBack, onOpenDocs }: SystemWebhooksPageProps) {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -25,7 +26,7 @@ export function SystemWebhooksPage({ backLabel, onBack }: SystemWebhooksPageProp
         </button>
       </div>
 
-      <WebhooksPanel scope="system" />
+      <WebhooksPanel scope="system" onOpenDocs={onOpenDocs} />
     </div>
   );
 }

@@ -11,6 +11,7 @@ import { ApiError } from "../api/client";
 import type { ActiveOperation, Server } from "../types/server";
 import type { Backup, BackupConfig } from "../types/backup";
 import { BackupConfigModal } from "./BackupConfigModal";
+import { HelpLink } from "./HelpLink";
 import { RestoreBackupModal } from "./RestoreBackupModal";
 
 interface BackupsPanelProps {
@@ -18,6 +19,7 @@ interface BackupsPanelProps {
   serverId: string;
   activeOperation: ActiveOperation;
   onOperationStarted: () => void;
+  onOpenDocs?: (path: string) => void;
 }
 
 function formatBytes(bytes: number | null): string {
@@ -78,6 +80,7 @@ export function BackupsPanel({
   serverId,
   activeOperation,
   onOperationStarted,
+  onOpenDocs,
 }: BackupsPanelProps) {
   const [configs, setConfigs] = useState<BackupConfig[]>([]);
   const [backups, setBackups] = useState<Backup[]>([]);
@@ -271,8 +274,15 @@ export function BackupsPanel({
       </div>
 
       <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-vp-text">Backup Configurations</h2>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold text-vp-text">Backup Configurations</h2>
+            <HelpLink
+              to="/docs/backups-and-schedules#backup-profiles"
+              label="Backup Profiles"
+              onNavigate={onOpenDocs}
+            />
+          </div>
           <span className="text-xs text-vp-muted">
             Profiles define mode, retention, exclusions, and RCON hooks.
           </span>
@@ -355,7 +365,14 @@ export function BackupsPanel({
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-vp-text">Backup History</h2>
+        <div className="flex items-center gap-2">
+          <h2 className="text-sm font-semibold text-vp-text">Backup History</h2>
+          <HelpLink
+            to="/docs/backups-and-schedules#one-click-rollback"
+            label="One-Click Rollback"
+            onNavigate={onOpenDocs}
+          />
+        </div>
         {backups.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-vp-border-strong bg-vp-surface p-6 text-center text-sm text-vp-muted">
             No backups recorded for this server yet.
