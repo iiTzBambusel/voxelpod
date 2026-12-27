@@ -1,4 +1,4 @@
-import type { InitialGameSettings } from "./server";
+import type { InitialGameSettings, JvmFlagsPreset } from "./server";
 
 export type ModpackPlatform = "modrinth" | "curseforge" | "ftb";
 export type ModpackSort = "downloads" | "updated" | "relevance";
@@ -77,6 +77,7 @@ export interface ModpackDeployPayload {
   server_name: string;
   memory_mb: number;
   use_aikar_flags?: boolean;
+  jvm_flags_preset?: JvmFlagsPreset;
   mc_log_retention_days?: number;
   host_port: number | null;
   image: string;

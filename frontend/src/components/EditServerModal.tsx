@@ -3,12 +3,14 @@ import { ApiError } from "../api/client";
 import { getModpackDetail } from "../api/modpacks";
 import { updateServer } from "../api/servers";
 import type { ModpackDetailResponse } from "../types/modpack";
-import type { HostMemorySummary, Server, ServerType } from "../types/server";
-import { formatServerType } from "../utils/format";
+import type { HostMemorySummary, JvmFlagsPreset, Server, ServerType } from "../types/server";
+import { formatBytes, formatServerType } from "../utils/format";
+import { isJvmPresetCompatibleWithImage } from "../utils/jvmPresets";
 import { getAllowedTargetTypes, isBaseVersionUpgradeAllowed } from "../utils/versions";
 import { HelpLink } from "./HelpLink";
 import { RamOvercommitNotice } from "./RamOvercommitNotice";
 import { ServerAdvancedSettings } from "./ServerAdvancedSettings";
+import { ServerJvmFlagsSelect } from "./ServerJvmFlagsSelect";
 import { ServerMemoryInput } from "./ServerMemoryInput";
 import { VersionCombobox } from "./VersionCombobox";
 
@@ -16,6 +18,10 @@ interface EditServerModalProps {
   open: boolean;
   server: Server;
   hostMemory?: HostMemorySummary | null;
+  hostCpuCores?: number;
+  hostArch?: string;
+  diskFreeBytes?: number | null;
+  onOpenBackups?: () => void;
   onClose: () => void;
   onUpdated: (server: Server) => void;
 }
@@ -26,6 +32,10 @@ export function EditServerModal({
   open,
   server,
   hostMemory,
+  hostCpuCores,
+  hostArch,
+  diskFreeBytes,
+  onOpenBackups,
   onClose,
   onUpdated,
 }: EditServerModalProps) {
@@ -36,7 +46,7 @@ export function EditServerModal({
   const [mcType, setMcType] = useState<ServerType>(server.mc_type as ServerType);
   const [mcVersion, setMcVersion] = useState(server.mc_version);
   const [memoryMb, setMemoryMb] = useState(server.memory_mb);
-  const [useAikarFlags, setUseAikarFlags] = useState(server.use_aikar_flags);
+  const [jvmFlagsPreset, setJvmFlagsPreset] = useState<JvmFlagsPreset>(server.jvm_flags_preset);
   const [hostPort, setHostPort] = useState(server.host_port);
   const [image, setImage] = useState(server.image);
   const [mcLogRetentionDays, setMcLogRetentionDays] = useState(server.mc_log_retention_days);
@@ -44,6 +54,7 @@ export function EditServerModal({
   const [modpackDetail, setModpackDetail] = useState<ModpackDetailResponse | null>(null);
   const [loadingModpack, setLoadingModpack] = useState(false);
   const [confirmUpgrade, setConfirmUpgrade] = useState(false);
+  const [skipPreUpgradeBackup, setSkipPreUpgradeBackup] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -60,13 +71,14 @@ export function EditServerModal({
       setMcType(server.mc_type as ServerType);
       setMcVersion(server.mc_version);
       setMemoryMb(server.memory_mb);
-      setUseAikarFlags(server.use_aikar_flags);
+      setJvmFlagsPreset(server.jvm_flags_preset);
       setHostPort(server.host_port);
       setImage(server.image);
       setMcLogRetentionDays(server.mc_log_retention_days);
       setModpackVersionId(server.modpack_version_id ?? "");
       setModpackDetail(null);
       setConfirmUpgrade(false);
+      setSkipPreUpgradeBackup(false);
       setError(null);
       setFieldErrors({});
       dialog.showModal();
@@ -116,13 +128,13 @@ export function EditServerModal({
   const requiresRecreate = isModpack
     ? modpackVersionId !== (server.modpack_version_id ?? "") ||
       memoryMb !== server.memory_mb ||
-      useAikarFlags !== server.use_aikar_flags ||
+      jvmFlagsPreset !== server.jvm_flags_preset ||
       hostPort !== server.host_port ||
       image.trim() !== server.image
     : mcType !== server.mc_type ||
       mcVersion.trim() !== server.mc_version ||
       memoryMb !== server.memory_mb ||
-      useAikarFlags !== server.use_aikar_flags ||
+      jvmFlagsPreset !== server.jvm_flags_preset ||
       hostPort !== server.host_port ||
       image.trim() !== server.image;
 
@@ -142,6 +154,10 @@ export function EditServerModal({
     }
     if (isTypeOrVersionUpgrade && !confirmUpgrade) {
       errors.confirmUpgrade = "Please confirm the pre-upgrade safety backup and upgrade.";
+    }
+    const jvmCompat = isJvmPresetCompatibleWithImage(jvmFlagsPreset, image.trim());
+    if (!jvmCompat.compatible && jvmCompat.reason) {
+      errors.jvmFlagsPreset = jvmCompat.reason;
     }
     if (!Number.isFinite(memoryMb) || memoryMb < 512 || memoryMb > 65536) {
       errors.memoryMb = "Memory must be between 512 MB and 65536 MB.";
@@ -177,22 +193,32 @@ export function EditServerModal({
                 ? (selectedModpackVer?.version_name ?? server.modpack_version_name)
                 : null,
               memory_mb: memoryMb,
-              use_aikar_flags: useAikarFlags,
+              use_aikar_flags: jvmFlagsPreset === "aikar",
+              jvm_flags_preset: jvmFlagsPreset,
               mc_log_retention_days: mcLogRetentionDays,
               host_port: hostPort,
               image: image.trim(),
               confirm_upgrade: isTypeOrVersionUpgrade ? confirmUpgrade : false,
+              skip_pre_upgrade_backup:
+                isTypeOrVersionUpgrade && server.pre_upgrade_backup_failed
+                  ? skipPreUpgradeBackup
+                  : false,
             }
           : {
               name: name.trim(),
               mc_type: mcType,
               mc_version: mcVersion.trim(),
               memory_mb: memoryMb,
-              use_aikar_flags: useAikarFlags,
+              use_aikar_flags: jvmFlagsPreset === "aikar",
+              jvm_flags_preset: jvmFlagsPreset,
               mc_log_retention_days: mcLogRetentionDays,
               host_port: hostPort,
               image: image.trim(),
               confirm_upgrade: isTypeOrVersionUpgrade ? confirmUpgrade : false,
+              skip_pre_upgrade_backup:
+                isTypeOrVersionUpgrade && server.pre_upgrade_backup_failed
+                  ? skipPreUpgradeBackup
+                  : false,
             },
       );
       onUpdated(updated);
@@ -335,6 +361,7 @@ export function EditServerModal({
                 onChange={(e) => {
                   setMcType(e.target.value as ServerType);
                   setConfirmUpgrade(false);
+                  setSkipPreUpgradeBackup(false);
                   setFieldErrors((prev) => ({ ...prev, confirmUpgrade: "" }));
                 }}
                 className="mt-1.5 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
@@ -388,22 +415,16 @@ export function EditServerModal({
           onClearError={() => setFieldErrors((prev) => ({ ...prev, memoryMb: "" }))}
         />
 
-        <label className="flex items-start gap-2.5 text-xs text-vp-text-secondary">
-          <input
-            type="checkbox"
-            checked={useAikarFlags}
-            onChange={(e) => setUseAikarFlags(e.target.checked)}
-            className="mt-0.5 h-4 w-4 rounded accent-vp-accent"
-          />
-          <span>
-            <span className="font-medium text-vp-text">
-              Enable Aikar&apos;s JVM Flags (G1GC optimization)
-            </span>
-            <span className="block text-vp-muted">
-              Recommended for servers with 4 GB RAM or more.
-            </span>
-          </span>
-        </label>
+        <ServerJvmFlagsSelect
+          idPrefix="edit"
+          value={jvmFlagsPreset}
+          onChange={setJvmFlagsPreset}
+          memoryMb={memoryMb}
+          image={image}
+          mcType={mcType}
+          hostCpuCores={hostCpuCores}
+          hostArch={hostArch}
+        />
 
         <RamOvercommitNotice
           hostMemory={hostMemory}
@@ -505,12 +526,59 @@ export function EditServerModal({
                 }}
                 className="mt-0.5 h-4 w-4 shrink-0 rounded accent-vp-accent"
               />
-              <span>I understand and want VoxelPod to create a safety backup before upgrading.</span>
+              <span>
+                {skipPreUpgradeBackup
+                  ? "I understand and confirm this upgrade without a pre-upgrade backup."
+                  : "I understand and want VoxelPod to create a safety backup before upgrading."}
+              </span>
             </label>
             {fieldErrors.confirmUpgrade && (
               <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
                 {fieldErrors.confirmUpgrade}
               </p>
+            )}
+
+            {server.pre_upgrade_backup_failed && (
+              <div className="mt-3 rounded-lg border border-rose-500/45 bg-rose-500/10 p-3 text-xs text-rose-900 dark:text-rose-100">
+                <p className="font-semibold">Previous Pre-Upgrade Backup Failed</p>
+                {server.last_error && <p className="mt-1">{server.last_error}</p>}
+                {typeof diskFreeBytes === "number" && (
+                  <p className="mt-1">
+                    Available free space on data volume:{" "}
+                    <span className="font-mono font-semibold">{formatBytes(diskFreeBytes)}</span>
+                  </p>
+                )}
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <span>
+                    Free up disk space (e.g. remove old backups) and retry safely, or skip the
+                    backup at your own risk.
+                  </span>
+                  {onOpenBackups && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenBackups();
+                      }}
+                      className="rounded-md border border-rose-500/40 bg-vp-surface px-2.5 py-1 font-medium text-rose-700 hover:bg-rose-500/15 dark:text-rose-200"
+                    >
+                      Manage Backups
+                    </button>
+                  )}
+                </div>
+                <label className="mt-2.5 flex cursor-pointer items-start gap-2 font-semibold text-rose-800 dark:text-rose-200">
+                  <input
+                    type="checkbox"
+                    checked={skipPreUpgradeBackup}
+                    onChange={(e) => setSkipPreUpgradeBackup(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded accent-rose-600"
+                  />
+                  <span>
+                    Skip pre-upgrade safety backup and upgrade without a backup (I accept the risk
+                    of permanent world/data loss)
+                  </span>
+                </label>
+              </div>
             )}
           </div>
         ) : (
@@ -538,13 +606,19 @@ export function EditServerModal({
           <button
             type="submit"
             disabled={submitting}
-            className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
+            className={`rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 ${
+              isTypeOrVersionUpgrade && server.pre_upgrade_backup_failed && skipPreUpgradeBackup
+                ? "bg-rose-600 hover:bg-rose-500"
+                : "bg-vp-accent hover:bg-vp-accent-hover"
+            }`}
           >
             {submitting
               ? "Saving..."
-              : requiresRecreate
-                ? "Save & Recreate Container"
-                : "Save Changes"}
+              : isTypeOrVersionUpgrade && server.pre_upgrade_backup_failed && skipPreUpgradeBackup
+                ? "Upgrade Without Backup"
+                : requiresRecreate
+                  ? "Save & Recreate Container"
+                  : "Save Changes"}
           </button>
         </div>
       </form>

@@ -460,3 +460,96 @@ async def test_create_server_sets_init_and_max_memory_for_non_aikar_and_memory_f
     assert "USE_AIKAR_FLAGS=true" in aikar_env
     assert not any(item.startswith("INIT_MEMORY=") for item in aikar_env)
     assert not any(item.startswith("MAX_MEMORY=") for item in aikar_env)
+
+
+async def test_create_server_jvm_presets_swap_disabled_and_image_validation(
+    tmp_path: Path,
+) -> None:
+    captured_payloads: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/v1.47/containers/create":
+            body = json.loads(request.content.decode("utf-8"))
+            captured_payloads.append(body)
+            return httpx.Response(201, json={"Id": f"cid-{len(captured_payloads)}"})
+        if request.url.path == "/v1.47/containers/cid-oom/json":
+            return httpx.Response(
+                200,
+                json={
+                    "Config": {"Labels": {"voxelpod.managed": "true"}},
+                    "State": {"Running": False, "OOMKilled": True, "ExitCode": 137},
+                },
+            )
+        return httpx.Response(404)
+
+    with pytest.raises(ValueError, match="Java 17"):
+        ServerCreateSpec(
+            server_id="srv-bad-meowice",
+            host_port=25565,
+            rcon_password="a" * 32,
+            accept_eula=True,
+            image="itzg/minecraft-server:java8",
+            jvm_flags_preset="meowice",
+        )
+
+    with pytest.raises(ValueError, match="Java 21"):
+        ServerCreateSpec(
+            server_id="srv-bad-zgc",
+            host_port=25566,
+            rcon_password="a" * 32,
+            accept_eula=True,
+            image="itzg/minecraft-server:java17",
+            jvm_flags_preset="meowice_zgc",
+        )
+
+    provider = _make_provider(tmp_path, handler)
+    try:
+        await provider.create_server(
+            ServerCreateSpec(
+                server_id="srv-meowice",
+                host_port=25567,
+                rcon_password="c" * 32,
+                accept_eula=True,
+                memory_mb=16384,
+                image="itzg/minecraft-server:java21",
+                jvm_flags_preset="meowice",
+            )
+        )
+        await provider.create_server(
+            ServerCreateSpec(
+                server_id="srv-zgc",
+                host_port=25568,
+                rcon_password="d" * 32,
+                accept_eula=True,
+                memory_mb=16384,
+                image="itzg/minecraft-server:latest",
+                jvm_flags_preset="meowice_zgc",
+            )
+        )
+        oom_status = await provider.get_status("cid-oom")
+    finally:
+        await provider.aclose()
+
+    assert oom_status.state == "crashed"
+    assert oom_status.oom_killed is True
+    assert oom_status.exit_code == 137
+
+    meowice_payload = captured_payloads[0]
+    meowice_env = meowice_payload["Env"]
+    assert isinstance(meowice_env, list)
+    assert "MEMORY=16384M" in meowice_env
+    assert "USE_MEOWICE_FLAGS=true" in meowice_env
+    assert "USE_MEOWICE_GRAALVM_FLAGS=false" in meowice_env
+    assert "USE_MEOWICE_ZGC_FLAGS=true" not in meowice_env
+    host_cfg = meowice_payload["HostConfig"]
+    assert isinstance(host_cfg, dict)
+    expected_bytes = (16384 + 4096) * 1024 * 1024
+    assert host_cfg["Memory"] == expected_bytes
+    assert host_cfg["MemorySwap"] == expected_bytes
+
+    zgc_payload = captured_payloads[1]
+    zgc_env = zgc_payload["Env"]
+    assert isinstance(zgc_env, list)
+    assert "USE_MEOWICE_FLAGS=true" in zgc_env
+    assert "USE_MEOWICE_ZGC_FLAGS=true" in zgc_env
+    assert "USE_MEOWICE_GRAALVM_FLAGS=false" in zgc_env

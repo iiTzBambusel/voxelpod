@@ -1,17 +1,25 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "../api/client";
 import { createServer } from "../api/servers";
-import type { InitialGameSettings, Server, ServerMetaResponse, ServerType } from "../types/server";
+import type {
+  InitialGameSettings,
+  JvmFlagsPreset,
+  Server,
+  ServerMetaResponse,
+  ServerType,
+} from "../types/server";
 import { formatServerType } from "../utils/format";
 import {
   DEFAULT_GAME_SETTINGS,
   validateGameSettings,
 } from "../utils/gameSettings";
+import { isJvmPresetCompatibleWithImage } from "../utils/jvmPresets";
 import { GameSettingsFields } from "./GameSettingsFields";
 import { HelpLink } from "./HelpLink";
 import { ModpackCreateFlow } from "./ModpackCreateFlow";
 import { RamOvercommitNotice } from "./RamOvercommitNotice";
 import { ServerAdvancedSettings } from "./ServerAdvancedSettings";
+import { ServerJvmFlagsSelect } from "./ServerJvmFlagsSelect";
 import { ServerMemoryInput } from "./ServerMemoryInput";
 import { VersionCombobox } from "./VersionCombobox";
 
@@ -41,7 +49,7 @@ export function CreateServerModal({
   const [mcType, setMcType] = useState<ServerType>("VANILLA");
   const [mcVersion, setMcVersion] = useState("LATEST");
   const [memoryMb, setMemoryMb] = useState(2048);
-  const [useAikarFlags, setUseAikarFlags] = useState(false);
+  const [jvmFlagsPreset, setJvmFlagsPreset] = useState<JvmFlagsPreset>("none");
   const [portMode, setPortMode] = useState<"auto" | "manual">("auto");
   const [manualPort, setManualPort] = useState("25565");
   const [image, setImage] = useState("itzg/minecraft-server:latest");
@@ -67,7 +75,7 @@ export function CreateServerModal({
       setMcType("VANILLA");
       setMcVersion("LATEST");
       setMemoryMb(2048);
-      setUseAikarFlags(false);
+      setJvmFlagsPreset("none");
       setPortMode("auto");
       setManualPort(String(meta?.next_available_port ?? 25565));
       setImage(meta?.default_image ?? "itzg/minecraft-server:latest");
@@ -110,6 +118,10 @@ export function CreateServerModal({
     if (!acceptEula) {
       errors.acceptEula = "You must accept the Minecraft EULA to continue.";
     }
+    const jvmCompat = isJvmPresetCompatibleWithImage(jvmFlagsPreset, image);
+    if (!jvmCompat.compatible && jvmCompat.reason) {
+      errors.jvmFlagsPreset = jvmCompat.reason;
+    }
     return { errors, parsedPort };
   }
 
@@ -142,7 +154,8 @@ export function CreateServerModal({
         mc_type: mcType,
         mc_version: mcVersion.trim() || "LATEST",
         memory_mb: memoryMb,
-        use_aikar_flags: useAikarFlags,
+        use_aikar_flags: jvmFlagsPreset === "aikar",
+        jvm_flags_preset: jvmFlagsPreset,
         mc_log_retention_days: mcLogRetentionDays,
         host_port: parsedPort,
         image: image.trim() || "itzg/minecraft-server:latest",
@@ -232,7 +245,7 @@ export function CreateServerModal({
       </div>
 
       {modeTab === "modpacks" ? (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-4 sm:px-6 sm:pb-6">
+        <div className="flex min-h-0 flex-1 flex-col px-4 pb-4 sm:px-6 sm:pb-6">
           <ModpackCreateFlow
             meta={meta}
             onClose={onClose}
@@ -335,22 +348,18 @@ export function CreateServerModal({
                 onClearError={() => setFieldErrors((prev) => ({ ...prev, memoryMb: "" }))}
               />
 
-              <label className="mt-2.5 flex items-start gap-2.5 text-xs text-vp-text-secondary">
-                <input
-                  type="checkbox"
-                  checked={useAikarFlags}
-                  onChange={(e) => setUseAikarFlags(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded accent-vp-accent"
+              <div className="mt-3">
+                <ServerJvmFlagsSelect
+                  idPrefix="create"
+                  value={jvmFlagsPreset}
+                  onChange={setJvmFlagsPreset}
+                  memoryMb={memoryMb}
+                  image={image}
+                  mcType={mcType}
+                  hostCpuCores={meta?.host_cpu_cores}
+                  hostArch={meta?.host_arch}
                 />
-                <span>
-                  <span className="font-medium text-vp-text">
-                    Enable Aikar&apos;s JVM Flags (G1GC optimization)
-                  </span>
-                  <span className="block text-vp-muted">
-                    Recommended for servers with 4 GB RAM or more.
-                  </span>
-                </span>
-              </label>
+              </div>
             </div>
 
             <RamOvercommitNotice hostMemory={meta?.host_memory} additionalMemoryMb={memoryMb} />

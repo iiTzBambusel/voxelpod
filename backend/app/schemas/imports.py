@@ -6,8 +6,13 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.providers.base import ModpackPlatform, validate_allowed_image
-from app.schemas.server import ServerType
+from app.providers.base import (
+    JvmFlagsPreset,
+    ModpackPlatform,
+    validate_allowed_image,
+    validate_jvm_preset_for_image,
+)
+from app.schemas.server import ServerType, resolve_create_jvm_flags
 
 ImportKind = Literal["world_only", "full_server"]
 WorldLayout = Literal["vanilla_integrated", "paper_split", "single_dimension", "mixed"]
@@ -78,6 +83,7 @@ class ImportFinalizeRequest(BaseModel):
     keep_config_overrides: bool = False
     memory_mb: int = Field(default=2048, ge=512, le=65536)
     use_aikar_flags: bool = False
+    jvm_flags_preset: JvmFlagsPreset | None = None
     mc_log_retention_days: int = Field(default=30, ge=0, le=3650)
     host_port: int | None = Field(default=None, ge=1024, le=65535)
     image: str = Field(default="itzg/minecraft-server:latest", min_length=1, max_length=128)
@@ -104,4 +110,10 @@ class ImportFinalizeRequest(BaseModel):
                 raise ValueError("Modpack platform and project_id are required in modpack mode.")
             if self.modpack_platform == "curseforge" and not self.modpack_slug:
                 raise ValueError("CurseForge modpacks require a valid slug.")
+        preset, _ = resolve_create_jvm_flags(
+            self.jvm_flags_preset,
+            self.use_aikar_flags,
+            self.model_fields_set,
+        )
+        validate_jvm_preset_for_image(preset, self.image)
         return self

@@ -14,6 +14,8 @@ Click **+ New Server → Install Modpack** on the dashboard to browse and deploy
 - **Feed The Beast (FTB)** — Works out of the box and displays **Minimum** and **Recommended** RAM badges when provided by FTB.
 - **CurseForge** — Requires a free CurseForge API key configured under **Account Menu → Settings → Integrations**. Once saved (encrypted at rest with AES-256-GCM), CurseForge search and deployment unlock automatically.
 
+Use the searchable **Minecraft Version** combobox in the filter bar (populated from the official release catalog, with **All versions** reset and offline/custom fallback) to filter modpacks consistently across Modrinth, CurseForge, and FTB.
+
 ### Memory Defaults for Modpacks
 
 Modpacks default to **6 GB (`6144 MB`)** of RAM (gently capped to `<= 80%` of host RAM in `512 MB` steps). When Modrinth or CurseForge does not publish structured RAM requirements, VoxelPod shows a direct `https://` link to the modpack's store page so you can check the author's recommendation.
@@ -53,3 +55,7 @@ Whenever a server edit changes its **type**, **Minecraft version**, or **modpack
 
 > [!TIP]
 > If an upgrade ever behaves unexpectedly, open the server's **Backups** tab and use [One-Click Rollback](./backups-and-schedules.md#one-click-rollback) on the `pre_upgrade` backup to restore both your world files and previous server type/version.
+
+### Recovering from a Failed `pre_upgrade` Backup
+
+If the automatic `pre_upgrade` backup fails (for example due to low disk space), VoxelPod aborts the upgrade cleanly without touching your world or database configuration. When you reopen **Edit Server** for an upgrade, VoxelPod displays the failure reason, available free disk space, and a **Manage Backups** shortcut so you can free up space and retry safely. If you intentionally want to proceed without a safety backup, you can check the explicit risk confirmation (**Skip pre-upgrade safety backup**) and click **Upgrade Without Backup** (logged in the Audit Log).

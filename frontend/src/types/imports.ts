@@ -1,5 +1,5 @@
 import type { ModpackPlatform } from "./modpack";
-import type { ServerType } from "./server";
+import type { JvmFlagsPreset, ServerType } from "./server";
 
 export type ImportKind = "world_only" | "full_server";
 export type WorldLayout =
@@ -65,6 +65,7 @@ export interface ImportFinalizeRequest {
   keep_config_overrides?: boolean;
   memory_mb: number;
   use_aikar_flags: boolean;
+  jvm_flags_preset?: JvmFlagsPreset;
   mc_log_retention_days?: number;
   host_port?: number | null;
   image: string;

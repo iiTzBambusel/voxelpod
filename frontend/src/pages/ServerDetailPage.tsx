@@ -20,8 +20,9 @@ import { OperationBadge, RuntimeStateBadge } from "../components/ServerBadges";
 import { ServerMotdCard } from "../components/ServerMotdCard";
 import { StartOvercommitModal } from "../components/StartOvercommitModal";
 import { WebhooksPanel } from "../components/WebhooksPanel";
-import type { HostMemorySummary, Server } from "../types/server";
+import type { HostMemorySummary, Server, ServerMetaResponse } from "../types/server";
 import { formatServerType, resolveDisplayVersion } from "../utils/format";
+import { getJvmPresetBadgeLabel } from "../utils/jvmPresets";
 
 interface ServerDetailPageProps {
   serverId: string;
@@ -44,6 +45,7 @@ export function ServerDetailPage({
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [hostMemory, setHostMemory] = useState<HostMemorySummary | null>(null);
+  const [serverMeta, setServerMeta] = useState<ServerMetaResponse | null>(null);
   const [overcommitPrompt, setOvercommitPrompt] = useState<{
     projectedMb: number;
     hostTotalMb: number;
@@ -80,8 +82,11 @@ export function ServerDetailPage({
           fetchServerMeta().catch(() => null),
         ]);
         setServer(res);
-        if (metaRes?.host_memory) {
-          setHostMemory(metaRes.host_memory);
+        if (metaRes) {
+          setServerMeta(metaRes);
+          if (metaRes.host_memory) {
+            setHostMemory(metaRes.host_memory);
+          }
         }
         setError(null);
       } catch (err) {
@@ -202,7 +207,11 @@ export function ServerDetailPage({
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-xl font-semibold text-vp-text">{server.name}</h1>
-              <RuntimeStateBadge state={server.runtime_state} health={server.runtime_health} />
+              <RuntimeStateBadge
+                state={server.runtime_state}
+                health={server.runtime_health}
+                oomKilled={server.last_oom_killed}
+              />
               <OperationBadge operation={server.active_operation} />
             </div>
             <p className="mt-0.5 font-mono text-xs text-vp-muted">
@@ -286,7 +295,34 @@ export function ServerDetailPage({
           role="alert"
           className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-sm text-rose-700 dark:text-rose-200"
         >
-          <span className="font-semibold">Last server error:</span> {server.last_error}
+          <span className="font-semibold">
+            {server.last_oom_killed ? "Out of Memory (OOMKilled):" : "Last server error:"}
+          </span>{" "}
+          {server.last_error}
+          {server.last_oom_killed && onOpenDocs && (
+            <>
+              {" "}
+              <a
+                href="/docs/dashboard-and-servers#troubleshooting-oomkilled-exit-code-137"
+                onClick={(e) => {
+                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+                    return;
+                  }
+                  e.preventDefault();
+                  onOpenDocs("/docs/dashboard-and-servers#troubleshooting-oomkilled-exit-code-137");
+                }}
+                className="font-medium underline hover:opacity-80"
+              >
+                Troubleshoot OOMKilled &rarr;
+              </a>
+            </>
+          )}
+          {server.pre_upgrade_backup_failed && (
+            <span className="mt-1 block text-xs">
+              Free up disk space and retry the upgrade, or open <strong>Edit</strong> to upgrade
+              without a pre-upgrade backup at your own risk.
+            </span>
+          )}
         </div>
       )}
 
@@ -329,9 +365,9 @@ export function ServerDetailPage({
           <dt className="text-xs font-medium text-vp-muted">Memory Limit</dt>
           <dd className="mt-1 flex flex-wrap items-center gap-2 text-sm font-medium text-vp-text">
             <span>{server.memory_mb} MB</span>
-            {server.use_aikar_flags && (
+            {getJvmPresetBadgeLabel(server.jvm_flags_preset) && (
               <span className="rounded bg-vp-accent-soft px-1.5 py-0.5 text-[11px] font-medium text-vp-accent">
-                Aikar&apos;s Flags
+                {getJvmPresetBadgeLabel(server.jvm_flags_preset)}
               </span>
             )}
           </dd>
@@ -357,7 +393,7 @@ export function ServerDetailPage({
         serverId={server.id}
         runtimeState={server.runtime_state}
         configuredMemoryMb={server.memory_mb}
-        useAikarFlags={server.use_aikar_flags}
+        jvmFlagsPreset={server.jvm_flags_preset}
       />
 
       <div
@@ -417,6 +453,11 @@ export function ServerDetailPage({
                       active_operation: payload.active_operation,
                       detected_mc_version:
                         payload.detected_mc_version ?? prev.detected_mc_version,
+                      jvm_flags_preset: payload.jvm_flags_preset ?? prev.jvm_flags_preset,
+                      use_aikar_flags: payload.use_aikar_flags ?? prev.use_aikar_flags,
+                      pre_upgrade_backup_failed:
+                        payload.pre_upgrade_backup_failed ?? prev.pre_upgrade_backup_failed,
+                      last_oom_killed: payload.last_oom_killed ?? prev.last_oom_killed,
                     }
                   : prev,
               );
@@ -512,6 +553,10 @@ export function ServerDetailPage({
         open={editOpen}
         server={server}
         hostMemory={hostMemory}
+        hostCpuCores={serverMeta?.host_cpu_cores}
+        hostArch={serverMeta?.host_arch}
+        diskFreeBytes={serverMeta?.disk_free_bytes}
+        onOpenBackups={() => setActiveTab("backups")}
         onClose={() => setEditOpen(false)}
         onUpdated={(updated) => setServer(updated)}
       />

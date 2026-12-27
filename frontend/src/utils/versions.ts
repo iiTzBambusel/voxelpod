@@ -98,3 +98,21 @@ export function isBaseVersionUpgradeAllowed(
   }
   return true;
 }
+
+export function filterAndSortMcVersions(versions: string[], query: string): string[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) {
+    return versions;
+  }
+  const prefixMatches: string[] = [];
+  const substringMatches: string[] = [];
+  for (const ver of versions) {
+    const lowered = ver.toLowerCase();
+    if (lowered.startsWith(needle)) {
+      prefixMatches.push(ver);
+    } else if (lowered.includes(needle)) {
+      substringMatches.push(ver);
+    }
+  }
+  return [...prefixMatches, ...substringMatches];
+}

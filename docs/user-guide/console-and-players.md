@@ -13,7 +13,7 @@ The **Console** tab streams live container logs over an authenticated WebSocket 
 - **Operation Lock** — While a server is running a `Backup`, `Restoring`, or `Upgrading` operation, destructive lifecycle actions are locked to protect world integrity.
 
 > [!NOTE]
-> Above the tabs, the **Resource Stats Bar** shows live CPU %, RAM usage (in MB and % of configured limit), and active JVM/Aikar flag status.
+> Above the tabs, the **Resource Stats Bar** shows live CPU %, RAM usage (in MB and % of configured limit), and active JVM performance preset status.
 
 ## Players Tab
 

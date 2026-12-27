@@ -492,9 +492,19 @@ class DockerItzgProvider:
             "RCON_PASSWORD_FILE": f"/data/{RCON_SECRET_FILENAME}",
             "OVERRIDE_SERVER_PROPERTIES": "false",
         }
-        if spec.use_aikar_flags:
+        preset = spec.effective_jvm_flags_preset
+        if preset == "aikar":
             env_map["MEMORY"] = f"{spec.memory_mb}M"
             env_map["USE_AIKAR_FLAGS"] = "true"
+        elif preset == "meowice":
+            env_map["MEMORY"] = f"{spec.memory_mb}M"
+            env_map["USE_MEOWICE_FLAGS"] = "true"
+            env_map["USE_MEOWICE_GRAALVM_FLAGS"] = "false"
+        elif preset == "meowice_zgc":
+            env_map["MEMORY"] = f"{spec.memory_mb}M"
+            env_map["USE_MEOWICE_FLAGS"] = "true"
+            env_map["USE_MEOWICE_ZGC_FLAGS"] = "true"
+            env_map["USE_MEOWICE_GRAALVM_FLAGS"] = "false"
         else:
             env_map["INIT_MEMORY"] = f"{calculate_init_memory_mb(spec.memory_mb)}M"
             env_map["MAX_MEMORY"] = f"{spec.memory_mb}M"
@@ -524,13 +534,15 @@ class DockerItzgProvider:
                 env_map["FTB_MODPACK_VERSION_ID"] = spec.modpack.version_id
         env_list = [f"{key}={value}" for key, value in env_map.items()]
 
+        container_memory_bytes = (
+            (spec.memory_mb + calculate_container_headroom_mb(spec.memory_mb)) * 1024 * 1024
+        )
         host_config: dict[str, Any] = {
             "Privileged": False,
             "SecurityOpt": ["no-new-privileges:true"],
             "CapDrop": ["ALL"],
-            "Memory": (spec.memory_mb + calculate_container_headroom_mb(spec.memory_mb))
-            * 1024
-            * 1024,
+            "Memory": container_memory_bytes,
+            "MemorySwap": container_memory_bytes,
             "PortBindings": {
                 "25565/tcp": [
                     {
@@ -717,6 +729,7 @@ class DockerItzgProvider:
             state=runtime_state,
             health=health_str,
             exit_code=exit_code,
+            oom_killed=oom_killed,
         )
 
     async def get_stats(self, container_id: str) -> ContainerStats:

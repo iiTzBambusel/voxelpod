@@ -1,6 +1,6 @@
 export const JAVA_IMAGE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
-  { value: "itzg/minecraft-server:latest", label: "Auto (Default – Latest)" },
-  { value: "itzg/minecraft-server:java21", label: "Java 21" },
+  { value: "itzg/minecraft-server:latest", label: "Auto (Default – Java 25 · MC 26.1+)" },
+  { value: "itzg/minecraft-server:java21", label: "Java 21 (MC 1.20.5–1.21.11)" },
   { value: "itzg/minecraft-server:java17", label: "Java 17 (MC 1.18–1.20.4)" },
   { value: "itzg/minecraft-server:java8", label: "Java 8 (Legacy MC <= 1.16)" },
 ];

@@ -30,6 +30,7 @@ class FakeServerProvider:
         self.local_images: set[str] = set()
         self.external_ports: set[int] = set()
         self._containers: dict[str, tuple[ServerCreateSpec, RuntimeState]] = {}
+        self._oom_killed: set[str] = set()
         self._stats: dict[str, ContainerStats] = {}
         self._logs: dict[str, list[str]] = {}
         self._log_subscribers: dict[str, set[asyncio.Queue[str | None]]] = {}
@@ -64,6 +65,7 @@ class FakeServerProvider:
 
     async def start_server(self, container_id: str) -> None:
         spec, _ = self._require(container_id)
+        self._oom_killed.discard(container_id)
         self._containers[container_id] = (spec, "running")
         if spec.modpack is not None:
             self.append_log(
@@ -87,12 +89,14 @@ class FakeServerProvider:
     async def restart_server(self, container_id: str, timeout_seconds: int = 30) -> None:
         _ = timeout_seconds
         spec, _ = self._require(container_id)
+        self._oom_killed.discard(container_id)
         self._containers[container_id] = (spec, "running")
         self.append_log(container_id, f"[Server] Restarted server {spec.server_id}")
 
     async def remove_server(self, container_id: str, force: bool = False) -> None:
         _ = force
         self._require(container_id)
+        self._oom_killed.discard(container_id)
         del self._containers[container_id]
         self._notify_log_eof(container_id)
 
@@ -105,6 +109,7 @@ class FakeServerProvider:
             state=state,
             health=health,
             exit_code=exit_code,
+            oom_killed=(container_id in self._oom_killed),
         )
 
     async def get_stats(self, container_id: str) -> ContainerStats:
@@ -198,6 +203,13 @@ class FakeServerProvider:
     def set_state(self, container_id: str, state: RuntimeState) -> None:
         spec, _ = self._require(container_id)
         self._containers[container_id] = (spec, state)
+
+    def mark_oom_killed(self, container_id: str, oom_killed: bool = True) -> None:
+        self._require(container_id)
+        if oom_killed:
+            self._oom_killed.add(container_id)
+        else:
+            self._oom_killed.discard(container_id)
 
     def set_stats(self, container_id: str, stats: ContainerStats) -> None:
         self._require(container_id)
