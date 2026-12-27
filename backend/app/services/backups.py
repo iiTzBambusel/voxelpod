@@ -83,6 +83,10 @@ def _server_status_event(server: Server) -> dict[str, Any]:
         "last_error": server.last_error,
         "active_operation": server.active_operation,
         "detected_mc_version": server.detected_mc_version,
+        "jvm_flags_preset": server.jvm_flags_preset,
+        "use_aikar_flags": server.use_aikar_flags,
+        "pre_upgrade_backup_failed": server.pre_upgrade_backup_failed,
+        "last_oom_killed": server.last_oom_killed,
     }
 
 
@@ -1221,15 +1225,22 @@ class BackupManager:
                             srv_row.modpack_version_name = (
                                 effective_target_meta.modpack_version_name
                             )
+                            srv_row.pre_upgrade_backup_failed = False
                             await db.commit()
                     if self._recreate_server_fn is not None:
                         await self._recreate_server_fn(
                             server_id,
                             restart_after_restore and was_running,
                         )
-                elif restart_after_restore and was_running and container_id is not None:
-                    await self._provider.start_server(container_id)
-                    await self._sync_container_state(server_id, container_id)
+                else:
+                    async with self._session_factory() as db:
+                        srv_row = await db.get(Server, server_id)
+                        if srv_row is not None and srv_row.pre_upgrade_backup_failed:
+                            srv_row.pre_upgrade_backup_failed = False
+                            await db.commit()
+                    if restart_after_restore and was_running and container_id is not None:
+                        await self._provider.start_server(container_id)
+                        await self._sync_container_state(server_id, container_id)
                 if self._on_restore_completed is not None:
                     self._on_restore_completed(server_id)
         except asyncio.CancelledError:

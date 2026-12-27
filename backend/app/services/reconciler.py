@@ -63,6 +63,10 @@ def _status_payload(server: Server) -> dict[str, Any]:
         "last_error": server.last_error,
         "active_operation": server.active_operation,
         "detected_mc_version": server.detected_mc_version,
+        "jvm_flags_preset": server.jvm_flags_preset,
+        "use_aikar_flags": server.use_aikar_flags,
+        "pre_upgrade_backup_failed": server.pre_upgrade_backup_failed,
+        "last_oom_killed": server.last_oom_killed,
     }
 
 
@@ -264,6 +268,18 @@ async def _sync_server_from_docker(
     server.runtime_state = status.state
     server.runtime_health = status.health
     server.last_exit_code = status.exit_code
+    server.last_oom_killed = status.oom_killed
+    if status.state == "crashed" and status.oom_killed:
+        server.last_error = (
+            "Container terminated by Out of Memory (OOMKilled). "
+            "Increase server RAM or check memory usage."
+        )
+    elif status.state in ("running", "starting"):
+        server.last_oom_killed = False
+        if server.last_error and server.last_error.startswith(
+            "Container terminated by Out of Memory"
+        ):
+            server.last_error = None
     if status.state in ("running", "starting") or (
         status.state == "stopped" and server.detected_mc_version is None
     ):
@@ -425,6 +441,18 @@ async def handle_container_event(
                 server.runtime_state = status.state
                 server.runtime_health = status.health
                 server.last_exit_code = status.exit_code
+                server.last_oom_killed = status.oom_killed
+                if status.state == "crashed" and status.oom_killed:
+                    server.last_error = (
+                        "Container terminated by Out of Memory (OOMKilled). "
+                        "Increase server RAM or check memory usage."
+                    )
+                elif status.state in ("running", "starting"):
+                    server.last_oom_killed = False
+                    if server.last_error and server.last_error.startswith(
+                        "Container terminated by Out of Memory"
+                    ):
+                        server.last_error = None
                 if status.state in ("running", "starting") or (
                     status.state == "stopped" and server.detected_mc_version is None
                 ):

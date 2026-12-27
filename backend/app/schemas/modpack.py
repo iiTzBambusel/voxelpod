@@ -5,10 +5,16 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.providers.base import ModpackPlatform, ProviderError, validate_allowed_image
-from app.schemas.server import InitialGameSettings
+from app.providers.base import (
+    JvmFlagsPreset,
+    ModpackPlatform,
+    ProviderError,
+    validate_allowed_image,
+    validate_jvm_preset_for_image,
+)
+from app.schemas.server import InitialGameSettings, resolve_create_jvm_flags
 
 ModpackSort = Literal["downloads", "updated", "relevance"]
 MemoryRecommendationSource = Literal["platform", "default"]
@@ -117,6 +123,7 @@ class ModpackDeployRequest(BaseModel):
     server_name: str = Field(min_length=1, max_length=100)
     memory_mb: int = Field(default=DEFAULT_MODPACK_MEMORY_MB, ge=512, le=65536)
     use_aikar_flags: bool = False
+    jvm_flags_preset: JvmFlagsPreset | None = None
     mc_log_retention_days: int = Field(default=30, ge=0, le=3650)
     host_port: int | None = Field(default=None, ge=1024, le=65535)
     image: str = Field(default="itzg/minecraft-server:latest", min_length=1, max_length=128)
@@ -148,3 +155,13 @@ class ModpackDeployRequest(BaseModel):
             return validate_allowed_image(cleaned)
         except ProviderError as exc:
             raise ValueError(str(exc)) from exc
+
+    @model_validator(mode="after")
+    def _validate_jvm_preset(self) -> ModpackDeployRequest:
+        preset, _ = resolve_create_jvm_flags(
+            self.jvm_flags_preset,
+            self.use_aikar_flags,
+            self.model_fields_set,
+        )
+        validate_jvm_preset_for_image(preset, self.image)
+        return self

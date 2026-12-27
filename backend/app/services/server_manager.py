@@ -18,12 +18,15 @@ from app.models.server import Server
 from app.providers.base import (
     ActiveOperation,
     ContainerNotFoundError,
+    ContainerStatus,
+    JvmFlagsPreset,
     ModpackPlatform,
     ModpackSpec,
     ProviderError,
     ServerCreateSpec,
     ServerProvider,
     image_requires_cf_api_key,
+    validate_jvm_preset_for_image,
 )
 from app.schemas.imports import ImportFinalizeRequest
 from app.schemas.modpack import ModpackDeployRequest
@@ -34,6 +37,7 @@ from app.schemas.server import (
     ServerStatsResponse,
     ServerType,
     ServerUpdateRequest,
+    resolve_create_jvm_flags,
 )
 from app.security.crypto import SecretCipher
 from app.security.paths import PathSecurityError, resolve_within_root, safe_remove_tree
@@ -136,7 +140,30 @@ def _server_status_event(server: Server) -> dict[str, Any]:
         "modpack_version_id": server.modpack_version_id,
         "modpack_version_name": server.modpack_version_name,
         "image": server.image,
+        "jvm_flags_preset": server.jvm_flags_preset,
+        "use_aikar_flags": server.use_aikar_flags,
+        "pre_upgrade_backup_failed": server.pre_upgrade_backup_failed,
+        "last_oom_killed": server.last_oom_killed,
     }
+
+
+def _apply_container_status(server: Server, status: ContainerStatus) -> None:
+    """Apply container status and OOMKilled diagnostics onto a Server row."""
+    server.runtime_state = status.state
+    server.runtime_health = status.health
+    server.last_exit_code = status.exit_code
+    server.last_oom_killed = status.oom_killed
+    if status.state == "crashed" and status.oom_killed:
+        server.last_error = (
+            "Container terminated by Out of Memory (OOMKilled). "
+            "Increase server RAM or check memory usage."
+        )
+    elif status.state in ("running", "starting"):
+        server.last_oom_killed = False
+        if server.last_error and server.last_error.startswith(
+            "Container terminated by Out of Memory"
+        ):
+            server.last_error = None
 
 
 PreUpgradeBackupHook = Callable[[str, str], Awaitable[Any]]
@@ -352,6 +379,11 @@ class ServerManager:
             payload.mc_type,
             payload.mc_version,
         )
+        preset, use_aikar = resolve_create_jvm_flags(
+            payload.jvm_flags_preset,
+            payload.use_aikar_flags,
+            payload.model_fields_set,
+        )
         now = datetime.now(UTC)
 
         for attempt in range(2):
@@ -371,7 +403,8 @@ class ServerManager:
                     detected_mc_version=initial_detected,
                     image=payload.image,
                     memory_mb=payload.memory_mb,
-                    use_aikar_flags=payload.use_aikar_flags,
+                    use_aikar_flags=use_aikar,
+                    jvm_flags_preset=preset,
                     sort_order=top_order,
                     mc_log_retention_days=payload.mc_log_retention_days,
                     host_port=host_port,
@@ -450,6 +483,7 @@ class ServerManager:
             mc_version=server.mc_version,
             memory_mb=server.memory_mb,
             use_aikar_flags=server.use_aikar_flags,
+            jvm_flags_preset=cast(JvmFlagsPreset, server.jvm_flags_preset),
             modpack=modpack,
             cf_api_key=cf_api_key,
         )
@@ -471,6 +505,11 @@ class ServerManager:
             "curseforge": "AUTO_CURSEFORGE",
             "ftb": "FTBA",
         }
+        preset, use_aikar = resolve_create_jvm_flags(
+            payload.jvm_flags_preset,
+            payload.use_aikar_flags,
+            payload.model_fields_set,
+        )
         mc_type = mc_type_map[payload.platform]
         server_id = f"srv_{secrets.token_hex(6)}"
         rcon_password = secrets.token_urlsafe(24)
@@ -513,7 +552,8 @@ class ServerManager:
                     modpack_version_name=payload.version_name,
                     image=payload.image,
                     memory_mb=payload.memory_mb,
-                    use_aikar_flags=payload.use_aikar_flags,
+                    use_aikar_flags=use_aikar,
+                    jvm_flags_preset=preset,
                     sort_order=top_order,
                     mc_log_retention_days=payload.mc_log_retention_days,
                     host_port=host_port,
@@ -591,6 +631,11 @@ class ServerManager:
         else:
             detected_mc_version = await self._resolve_initial_version(mc_type, mc_version)
 
+        preset, use_aikar = resolve_create_jvm_flags(
+            payload.jvm_flags_preset,
+            payload.use_aikar_flags,
+            payload.model_fields_set,
+        )
         server_id = f"srv_{secrets.token_hex(6)}"
         rcon_password = secrets.token_urlsafe(24)
         now = datetime.now(UTC)
@@ -634,7 +679,8 @@ class ServerManager:
                     modpack_version_name=payload.modpack_version_name if modpack_spec else None,
                     image=payload.image,
                     memory_mb=payload.memory_mb,
-                    use_aikar_flags=payload.use_aikar_flags,
+                    use_aikar_flags=use_aikar,
+                    jvm_flags_preset=preset,
                     sort_order=top_order,
                     mc_log_retention_days=payload.mc_log_retention_days,
                     host_port=host_port,
@@ -866,21 +912,56 @@ class ServerManager:
                 or modpack_version_changed
             )
 
+            if payload.skip_pre_upgrade_backup:
+                if not is_upgrade_flow:
+                    raise ServerUpgradeValidationError(
+                        "Skipping the pre-upgrade backup is only valid during a "
+                        "type or version upgrade."
+                    )
+                if not server.pre_upgrade_backup_failed:
+                    raise ServerUpgradeValidationError(
+                        "Skipping the pre-upgrade safety backup is only allowed after a previous "
+                        "pre-upgrade backup failed."
+                    )
+
             if payload.memory_mb is not None and payload.memory_mb != server.memory_mb:
                 recreate_needed = True
                 if is_upgrade_flow:
                     pending_updates["memory_mb"] = payload.memory_mb
                 else:
                     server.memory_mb = payload.memory_mb
+
             if (
-                payload.use_aikar_flags is not None
-                and payload.use_aikar_flags != server.use_aikar_flags
+                "jvm_flags_preset" in payload.model_fields_set
+                and payload.jvm_flags_preset is not None
+            ):
+                target_preset: JvmFlagsPreset = payload.jvm_flags_preset
+            elif (
+                "use_aikar_flags" in payload.model_fields_set
+                and payload.use_aikar_flags is not None
+            ):
+                target_preset = "aikar" if payload.use_aikar_flags else "none"
+            else:
+                target_preset = cast(JvmFlagsPreset, server.jvm_flags_preset)
+
+            target_image = payload.image if payload.image is not None else server.image
+            try:
+                validate_jvm_preset_for_image(target_preset, target_image)
+            except ValueError as exc:
+                raise ServerUpgradeValidationError(str(exc)) from exc
+
+            target_use_aikar = target_preset == "aikar"
+            if (
+                target_preset != server.jvm_flags_preset
+                or target_use_aikar != server.use_aikar_flags
             ):
                 recreate_needed = True
                 if is_upgrade_flow:
-                    pending_updates["use_aikar_flags"] = payload.use_aikar_flags
+                    pending_updates["jvm_flags_preset"] = target_preset
+                    pending_updates["use_aikar_flags"] = target_use_aikar
                 else:
-                    server.use_aikar_flags = payload.use_aikar_flags
+                    server.jvm_flags_preset = target_preset
+                    server.use_aikar_flags = target_use_aikar
             if (
                 payload.mc_log_retention_days is not None
                 and payload.mc_log_retention_days != server.mc_log_retention_days
@@ -948,6 +1029,7 @@ class ServerManager:
                         upgrade_plan.target_world_layout if upgrade_plan is not None else None
                     ),
                     backup_note=backup_note,
+                    skip_pre_upgrade_backup=bool(payload.skip_pre_upgrade_backup),
                 )
             )
             return server
@@ -1071,6 +1153,7 @@ class ServerManager:
         pending_updates: dict[str, Any],
         target_world_layout: WorldLayoutTarget | None,
         backup_note: str,
+        skip_pre_upgrade_backup: bool = False,
     ) -> None:
         try:
             if old_container_id:
@@ -1093,11 +1176,24 @@ class ServerManager:
             servers_root = resolve_within_root(self._settings.data_dir, "servers")
             server_dir = resolve_within_root(servers_root, server_id, allow_symlinks=False)
             if (
-                self._pre_upgrade_backup_fn is not None
+                not skip_pre_upgrade_backup
+                and self._pre_upgrade_backup_fn is not None
                 and server_dir.is_dir()
                 and any(server_dir.iterdir())
             ):
-                await self._pre_upgrade_backup_fn(server_id, backup_note)
+                try:
+                    await self._pre_upgrade_backup_fn(server_id, backup_note)
+                except Exception as exc:
+                    async with self._session_factory() as db:
+                        server = await db.get(Server, server_id)
+                        if server is not None:
+                            server.pre_upgrade_backup_failed = True
+                            server.last_error = f"Pre-upgrade safety backup failed: {exc}"
+                            server.active_operation = "none"
+                            server.operation_started_at = None
+                            await db.commit()
+                            await self.broadcaster.publish(server_id, _server_status_event(server))
+                    return
 
             if target_world_layout is not None and server_dir.is_dir():
                 world_name = await asyncio.to_thread(read_world_name_from_properties, server_dir)
@@ -1153,12 +1249,11 @@ class ServerManager:
             server = await db.get(Server, server_id)
             if server is not None:
                 server.container_id = new_container_id
-                server.runtime_state = status.state
-                server.runtime_health = status.health
-                server.last_exit_code = status.exit_code
                 server.last_error = None
+                server.pre_upgrade_backup_failed = False
                 server.active_operation = "none"
                 server.operation_started_at = None
+                _apply_container_status(server, status)
                 await db.commit()
                 await self.broadcaster.publish(server_id, _server_status_event(server))
 
@@ -1246,9 +1341,7 @@ class ServerManager:
         async with self._session_factory() as db:
             server = await self._require_server(db, server_id)
             server.container_id = container_id
-            server.runtime_state = status.state
-            server.runtime_health = status.health
-            server.last_exit_code = status.exit_code
+            _apply_container_status(server, status)
             await db.commit()
             await db.refresh(server)
             await self.broadcaster.publish(server_id, _server_status_event(server))

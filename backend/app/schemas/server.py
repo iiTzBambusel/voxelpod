@@ -8,7 +8,12 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.providers.base import ProviderError, validate_allowed_image
+from app.providers.base import (
+    JvmFlagsPreset,
+    ProviderError,
+    validate_allowed_image,
+    validate_jvm_preset_for_image,
+)
 from app.security.paths import validate_server_id
 
 ServerType = Literal["VANILLA", "PAPER", "FORGE", "NEOFORGE", "FABRIC"]
@@ -16,6 +21,20 @@ GamemodeType = Literal["survival", "creative", "adventure", "spectator"]
 DifficultyType = Literal["peaceful", "easy", "normal", "hard"]
 SortField = Literal["custom", "created_at", "name", "host_port", "runtime_state", "memory_mb"]
 SortOrder = Literal["asc", "desc"]
+
+
+def resolve_create_jvm_flags(
+    preset: JvmFlagsPreset | None,
+    use_aikar_flags: bool,
+    fields_set: set[str],
+) -> tuple[JvmFlagsPreset, bool]:
+    """Resolve (jvm_flags_preset, use_aikar_flags) for create/import/modpack payloads."""
+    if "jvm_flags_preset" in fields_set and preset is not None:
+        return preset, preset == "aikar"
+    if use_aikar_flags:
+        return "aikar", True
+    return "none", False
+
 
 _MC_VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
 
@@ -72,6 +91,7 @@ class ServerCreateRequest(BaseModel):
     mc_version: str = Field(default="LATEST", min_length=1, max_length=32)
     memory_mb: int = Field(default=2048, ge=512, le=65536)
     use_aikar_flags: bool = False
+    jvm_flags_preset: JvmFlagsPreset | None = None
     mc_log_retention_days: int = Field(default=30, ge=0, le=3650)
     host_port: int | None = Field(default=None, ge=1024, le=65535)
     image: str = Field(default="itzg/minecraft-server:latest", min_length=1, max_length=128)
@@ -97,6 +117,16 @@ class ServerCreateRequest(BaseModel):
     def _clean_image(cls, value: str) -> str:
         return _validate_image(value)
 
+    @model_validator(mode="after")
+    def _validate_jvm_preset(self) -> ServerCreateRequest:
+        preset, _ = resolve_create_jvm_flags(
+            self.jvm_flags_preset,
+            self.use_aikar_flags,
+            self.model_fields_set,
+        )
+        validate_jvm_preset_for_image(preset, self.image)
+        return self
+
 
 class ServerUpdateRequest(BaseModel):
     """Request payload for updating server name or runtime configuration."""
@@ -106,12 +136,14 @@ class ServerUpdateRequest(BaseModel):
     mc_version: str | None = Field(default=None, min_length=1, max_length=32)
     memory_mb: int | None = Field(default=None, ge=512, le=65536)
     use_aikar_flags: bool | None = None
+    jvm_flags_preset: JvmFlagsPreset | None = None
     mc_log_retention_days: int | None = Field(default=None, ge=0, le=3650)
     host_port: int | None = Field(default=None, ge=1024, le=65535)
     image: str | None = Field(default=None, min_length=1, max_length=128)
     modpack_version_id: str | None = Field(default=None, max_length=128)
     modpack_version_name: str | None = Field(default=None, max_length=128)
     confirm_upgrade: bool = False
+    skip_pre_upgrade_backup: bool = False
 
     @field_validator("name")
     @classmethod
@@ -153,6 +185,7 @@ class ServerUpdateRequest(BaseModel):
             "mc_version",
             "memory_mb",
             "use_aikar_flags",
+            "jvm_flags_preset",
             "mc_log_retention_days",
             "host_port",
             "image",
@@ -180,6 +213,9 @@ class ServerOut(BaseModel):
     image: str
     memory_mb: int
     use_aikar_flags: bool = False
+    jvm_flags_preset: JvmFlagsPreset = "none"
+    pre_upgrade_backup_failed: bool = False
+    last_oom_killed: bool = False
     sort_order: int = 0
     mc_log_retention_days: int = 30
     host_port: int
@@ -319,6 +355,9 @@ class ServerMetaResponse(BaseModel):
     default_image: str
     mc_bind_address: str
     host_memory: HostMemorySummary
+    host_cpu_cores: int = 1
+    host_arch: str = "x86_64"
+    disk_free_bytes: int | None = None
 
 
 class VersionCatalogResponse(BaseModel):

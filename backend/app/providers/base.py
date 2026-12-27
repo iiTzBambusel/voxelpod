@@ -11,14 +11,18 @@ from typing import Literal, Protocol
 from app.security.paths import validate_server_id
 
 _IMAGE_WHITELIST_RE = re.compile(r"^itzg/minecraft-server:[A-Za-z0-9_.-]{1,64}$")
+_IMAGE_JAVA_TAG_RE = re.compile(r"^java(\d+)(?:$|-)")
 MIN_JVM_HEADROOM_MB = 512
-MAX_JVM_HEADROOM_MB = 2048
+MAX_JVM_HEADROOM_MB = 4096
 MIN_INIT_MEMORY_MB = 512
 MAX_INIT_MEMORY_MB = 2048
 
+JvmFlagsPreset = Literal["none", "aikar", "meowice", "meowice_zgc"]
+JVM_FLAGS_PRESETS: tuple[str, ...] = ("none", "aikar", "meowice", "meowice_zgc")
+
 
 def calculate_container_headroom_mb(memory_mb: int) -> int:
-    """Return scaled container memory headroom (25% of heap, clamped to 512..2048 MB)."""
+    """Return scaled container memory headroom (25% of heap, clamped to 512..4096 MB)."""
     return min(MAX_JVM_HEADROOM_MB, max(MIN_JVM_HEADROOM_MB, memory_mb // 4))
 
 
@@ -56,6 +60,13 @@ MANAGED_ENV_KEYS: frozenset[str] = frozenset(
         "FTB_MODPACK_ID",
         "FTB_MODPACK_VERSION_ID",
         "USE_AIKAR_FLAGS",
+        "USE_MEOWICE_FLAGS",
+        "USE_MEOWICE_ZGC_FLAGS",
+        "USE_MEOWICE_GRAALVM_FLAGS",
+        "USE_SIMD_FLAGS",
+        "USE_FLARE_FLAGS",
+        "JVM_OPTS",
+        "JVM_XX_OPTS",
         "OVERRIDE_SERVER_PROPERTIES",
     }
 )
@@ -115,6 +126,32 @@ def image_requires_cf_api_key(image: str) -> bool:
     return tag.lower().startswith("java8")
 
 
+def image_java_major(image: str) -> int | None:
+    """Infer Java major version from a whitelisted itzg/minecraft-server image tag."""
+    validated = validate_allowed_image(image)
+    _, tag = validated.split(":", maxsplit=1)
+    lowered = tag.lower()
+    if lowered == "latest":
+        return 25
+    match = _IMAGE_JAVA_TAG_RE.match(lowered)
+    if match:
+        return int(match.group(1))
+    return None
+
+
+def validate_jvm_preset_for_image(preset: JvmFlagsPreset, image: str) -> None:
+    """Ensure the selected JVM preset is compatible with the target Java runtime image."""
+    major = image_java_major(image)
+    if major is None:
+        return
+    if preset == "meowice" and major < 17:
+        raise ValueError("MeowIce Flags require Java 17 or newer (not compatible with Java 8).")
+    if preset == "meowice_zgc" and major < 21:
+        raise ValueError(
+            "Generational ZGC (MeowIce) requires Java 21 or newer (not compatible with Java 8/17)."
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class ModpackSpec:
     """Validated modpack coordinates for Modrinth, CurseForge, or FTB."""
@@ -159,13 +196,24 @@ class ServerCreateSpec:
     mc_version: str = "LATEST"
     memory_mb: int = 1024
     use_aikar_flags: bool = False
+    jvm_flags_preset: JvmFlagsPreset = "none"
     modpack: ModpackSpec | None = None
     cf_api_key: str | None = None
     extra_env: dict[str, str] = field(default_factory=dict)
 
+    @property
+    def effective_jvm_flags_preset(self) -> JvmFlagsPreset:
+        """Resolve effective JVM flags preset with backward compatibility for use_aikar_flags."""
+        if self.jvm_flags_preset == "none" and self.use_aikar_flags:
+            return "aikar"
+        return self.jvm_flags_preset
+
     def __post_init__(self) -> None:
         validate_server_id(self.server_id)
         validate_allowed_image(self.image)
+        if self.jvm_flags_preset not in JVM_FLAGS_PRESETS:
+            raise ValueError(f"Unsupported jvm_flags_preset: {self.jvm_flags_preset}")
+        validate_jvm_preset_for_image(self.effective_jvm_flags_preset, self.image)
         if self.accept_eula is not True:
             raise ValueError("Minecraft EULA must be explicitly accepted (accept_eula=True).")
         if not (1024 <= self.host_port <= 65535):
@@ -187,6 +235,7 @@ class ContainerStatus:
     state: RuntimeState
     health: str | None = None
     exit_code: int | None = None
+    oom_killed: bool = False
 
 
 @dataclass(frozen=True, slots=True)

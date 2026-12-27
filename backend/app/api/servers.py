@@ -6,6 +6,8 @@ import asyncio
 import contextlib
 import json
 import math
+import os
+import platform
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -131,6 +133,9 @@ async def get_server_meta(
         default_image=settings.default_mc_image,
         mc_bind_address=settings.mc_bind_address,
         host_memory=host_memory,
+        host_cpu_cores=os.cpu_count() or 1,
+        host_arch=platform.machine() or "unknown",
+        disk_free_bytes=host_resources.get_disk_free_bytes(),
     )
 
 
@@ -341,6 +346,11 @@ async def update_server(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except (PortConflictError, ServerConflictError) as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    summary = f"Updated server '{server.name}'"
+    details: dict[str, Any] = {"changed_fields": sorted(payload.model_fields_set)}
+    if payload.skip_pre_upgrade_backup:
+        summary += " (skipped pre-upgrade safety backup)"
+        details["skip_pre_upgrade_backup"] = True
     await _get_audit(request).record_from_request(
         request,
         category="server",
@@ -353,8 +363,8 @@ async def update_server(
         target_type="server",
         target_id=server.id,
         target_label=server.name,
-        summary=f"Updated server '{server.name}'",
-        details={"changed_fields": sorted(payload.model_fields_set)},
+        summary=summary,
+        details=details,
     )
     return _serialize_server_detail(server, request.app.state.settings.data_dir)
 

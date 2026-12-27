@@ -121,6 +121,11 @@ class HostResourceMonitor:
         parsed = parse_proc_meminfo(content)
         return parsed[0] if parsed is not None else None
 
+    def get_disk_free_bytes(self) -> int | None:
+        """Return free bytes on the VoxelPod data volume, or None if unavailable."""
+        disk_tuple = self._read_disk_sample()
+        return disk_tuple[2] if disk_tuple is not None else None
+
     def _read_cpu_sample(self) -> tuple[int, int] | None:
         try:
             content = self._stat_path.read_text(encoding="utf-8", errors="replace")

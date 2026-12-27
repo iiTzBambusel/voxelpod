@@ -98,7 +98,9 @@ def test_dynamic_container_headroom_scaling() -> None:
     assert calculate_container_headroom_mb(4096) == 1024
     assert calculate_container_headroom_mb(6144) == 1536
     assert calculate_container_headroom_mb(8192) == 2048
-    assert calculate_container_headroom_mb(16384) == 2048
+    assert calculate_container_headroom_mb(12288) == 3072
+    assert calculate_container_headroom_mb(16384) == 4096
+    assert calculate_container_headroom_mb(24576) == 4096
 
 
 def test_managed_env_keys_reject_aikar_and_override() -> None:

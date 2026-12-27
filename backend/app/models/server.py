@@ -38,6 +38,24 @@ class Server(Base):
         default=False,
         server_default=false(),
     )
+    jvm_flags_preset: Mapped[str] = mapped_column(
+        String(24),
+        nullable=False,
+        default="none",
+        server_default="none",
+    )
+    pre_upgrade_backup_failed: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+    )
+    last_oom_killed: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+    )
     sort_order: Mapped[int] = mapped_column(
         Integer,
         index=True,

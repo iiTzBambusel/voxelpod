@@ -383,6 +383,206 @@ async def test_modpack_downgrade_blocked_and_upgrade_aborts_when_backup_fails(
 
             after_fail = client.get(f"/api/servers/{srv_id}").json()
             assert after_fail["modpack_version_id"] == "v2"
+            assert after_fail["pre_upgrade_backup_failed"] is True
             assert "Simulated insufficient disk space" in (after_fail["last_error"] or "")
     finally:
         await hub.aclose()
+
+
+async def test_skip_pre_upgrade_backup_guard_reset_audit_and_jvm_precedence(
+    tmp_settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.WARNING, logger="voxelpod.setup")
+    settings = Settings(
+        data_dir=tmp_settings.data_dir,
+        host_data_dir=tmp_settings.host_data_dir,
+        master_key=tmp_settings.master_key,
+        enable_docker_events=False,
+    )
+    provider = FakeServerProvider()
+    app = create_app(settings=settings, provider=provider)
+
+    with TestClient(app, base_url="http://localhost:8000") as client:
+        csrf = _setup_client(client, caplog)
+        headers = {"Origin": "http://localhost:8000", "X-CSRF-Token": csrf}
+
+        created = client.post(
+            "/api/servers",
+            headers=headers,
+            json={
+                "name": "SkipGuardSMP",
+                "mc_type": "VANILLA",
+                "mc_version": "1.20.4",
+                "memory_mb": 4096,
+                "use_aikar_flags": True,
+                "accept_eula": True,
+                "auto_start": False,
+            },
+        )
+        assert created.status_code == 201
+        srv = created.json()
+        srv_id = srv["id"]
+        assert srv["jvm_flags_preset"] == "aikar"
+        assert srv["use_aikar_flags"] is True
+        assert srv["pre_upgrade_backup_failed"] is False
+        await app.state.server_manager.wait_for_tasks()
+
+        # Skipping before any failure must be rejected (400)
+        premature_skip = client.patch(
+            f"/api/servers/{srv_id}",
+            headers=headers,
+            json={
+                "mc_version": "1.21.4",
+                "confirm_upgrade": True,
+                "skip_pre_upgrade_backup": True,
+            },
+        )
+        assert premature_skip.status_code == 400
+
+        # Seed server dir and force pre_upgrade backup failure
+        srv_dir = settings.data_dir / "servers" / srv_id
+        srv_dir.mkdir(parents=True, exist_ok=True)
+        (srv_dir / "world.dat").write_text("world-data", encoding="utf-8")
+
+        async def _fail_backup(_sid: str, _note: str) -> None:
+            raise RuntimeError("No space left on device")
+
+        app.state.server_manager.set_pre_upgrade_backup_fn(_fail_backup)
+
+        failed_up = client.patch(
+            f"/api/servers/{srv_id}",
+            headers=headers,
+            json={"mc_version": "1.21.4", "confirm_upgrade": True},
+        )
+        assert failed_up.status_code == 200
+        await app.state.server_manager.wait_for_tasks()
+
+        after_fail = client.get(f"/api/servers/{srv_id}").json()
+        assert after_fail["mc_version"] == "1.20.4"
+        assert after_fail["pre_upgrade_backup_failed"] is True
+
+        # Normal start/stop/rename must NOT clear pre_upgrade_backup_failed
+        assert client.post(f"/api/servers/{srv_id}/start", headers=headers).status_code == 200
+        assert client.post(f"/api/servers/{srv_id}/stop", headers=headers).status_code == 200
+        assert (
+            client.patch(
+                f"/api/servers/{srv_id}",
+                headers=headers,
+                json={"name": "SkipGuardSMP-Renamed"},
+            ).status_code
+            == 200
+        )
+        still_failed = client.get(f"/api/servers/{srv_id}").json()
+        assert still_failed["pre_upgrade_backup_failed"] is True
+
+        # Retry with skip_pre_upgrade_backup=True succeeds and resets flag
+        retry_skip = client.patch(
+            f"/api/servers/{srv_id}",
+            headers=headers,
+            json={
+                "mc_version": "1.21.4",
+                "confirm_upgrade": True,
+                "skip_pre_upgrade_backup": True,
+                "jvm_flags_preset": "meowice",
+            },
+        )
+        assert retry_skip.status_code == 200
+        await app.state.server_manager.wait_for_tasks()
+
+        upgraded = client.get(f"/api/servers/{srv_id}").json()
+        assert upgraded["mc_version"] == "1.21.4"
+        assert upgraded["pre_upgrade_backup_failed"] is False
+        assert upgraded["jvm_flags_preset"] == "meowice"
+        assert upgraded["use_aikar_flags"] is False
+
+        audit_items = client.get(f"/api/audit?server_id={srv_id}").json()["items"]
+        assert any(
+            item["action"] == "server.updated"
+            and item["details"].get("skip_pre_upgrade_backup") is True
+            and "skipped pre-upgrade safety backup" in item["summary"]
+            for item in audit_items
+        )
+
+        # Incompatible image downgrade with active meowice_zgc must be rejected (400)
+        assert (
+            client.patch(
+                f"/api/servers/{srv_id}",
+                headers=headers,
+                json={"jvm_flags_preset": "meowice_zgc"},
+            ).status_code
+            == 200
+        )
+        await app.state.server_manager.wait_for_tasks()
+
+        bad_img = client.patch(
+            f"/api/servers/{srv_id}",
+            headers=headers,
+            json={"image": "itzg/minecraft-server:java17"},
+        )
+        assert bad_img.status_code == 400
+
+        # OOMKilled reporting via Docker event handler
+        from app.providers.base import ContainerEvent
+        from app.services.reconciler import handle_container_event
+
+        detail_before_oom = client.get(f"/api/servers/{srv_id}").json()
+        cid = detail_before_oom["container_id"]
+        assert cid
+        provider.set_state(cid, "crashed")
+        provider.mark_oom_killed(cid, True)
+        await handle_container_event(
+            ContainerEvent(action="die", container_id=cid, server_id=srv_id, exit_code=137),
+            app.state.session_factory,
+            provider,
+        )
+        oom_detail = client.get(f"/api/servers/{srv_id}").json()
+        assert oom_detail["runtime_state"] == "crashed"
+        assert oom_detail["last_oom_killed"] is True
+        assert "OOMKilled" in (oom_detail["last_error"] or "")
+
+        # Starting again clears last_oom_killed and OOM last_error
+        assert client.post(f"/api/servers/{srv_id}/start", headers=headers).status_code == 200
+        started_after_oom = client.get(f"/api/servers/{srv_id}").json()
+        assert started_after_oom["last_oom_killed"] is False
+        assert started_after_oom["last_error"] is None
+
+
+def test_alembic_0013_upgrade_backfill_and_downgrade(tmp_path) -> None:
+    import sqlite3
+    from pathlib import Path
+
+    from alembic.config import Config
+
+    from alembic import command
+
+    db_path = tmp_path / "mig_test.db"
+    cfg = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    cfg.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", f"sqlite:///{db_path}")
+
+    command.upgrade(cfg, "0012_stage_6c_totp_mfa")
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO servers (
+                id, name, mc_type, mc_version, image, memory_mb, use_aikar_flags,
+                host_port, runtime_state, active_operation, eula_accepted_at
+            ) VALUES (
+                'srv_legacy', 'Legacy', 'VANILLA', '1.21.4', 'itzg/minecraft-server:latest',
+                4096, 1, 25565, 'stopped', 'none', '2026-01-01T00:00:00Z'
+            )
+            """
+        )
+        conn.commit()
+
+    command.upgrade(cfg, "0013_stage_6d_jvm_presets_and_upgrade_retry")
+    with sqlite3.connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT jvm_flags_preset, pre_upgrade_backup_failed, last_oom_killed "
+            "FROM servers WHERE id = 'srv_legacy'"
+        ).fetchone()
+        assert row == ("aikar", 0, 0)
+
+    command.downgrade(cfg, "0012_stage_6c_totp_mfa")
+    command.upgrade(cfg, "head")
