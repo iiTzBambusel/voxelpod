@@ -789,7 +789,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                         <ServerRamCell
                           runtimeState={srv.runtime_state}
                           configuredMemoryMb={srv.memory_mb}
-                          useAikarFlags={srv.use_aikar_flags}
+                          jvmFlagsPreset={srv.jvm_flags_preset}
                           metrics={srvMetric}
                         />
                       </td>
@@ -807,6 +807,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                           <RuntimeStateBadge
                             state={srv.runtime_state}
                             health={srv.runtime_health}
+                            oomKilled={srv.last_oom_killed}
                           />
                           <OperationBadge operation={srv.active_operation} />
                         </div>
@@ -933,7 +934,11 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                           </button>
                         </div>
                       )}
-                      <RuntimeStateBadge state={srv.runtime_state} health={srv.runtime_health} />
+                      <RuntimeStateBadge
+                        state={srv.runtime_state}
+                        health={srv.runtime_health}
+                        oomKilled={srv.last_oom_killed}
+                      />
                     </div>
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-vp-muted">
@@ -949,7 +954,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                     <ServerRamCell
                       runtimeState={srv.runtime_state}
                       configuredMemoryMb={srv.memory_mb}
-                      useAikarFlags={srv.use_aikar_flags}
+                      jvmFlagsPreset={srv.jvm_flags_preset}
                       metrics={srvMetric}
                     />
                     <div className="flex items-center gap-3">

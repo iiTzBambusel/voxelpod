@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { fetchServerStats } from "../api/servers";
-import type { RuntimeState, ServerStatsResponse } from "../types/server";
+import type { JvmFlagsPreset, RuntimeState, ServerStatsResponse } from "../types/server";
+import { getJvmPresetBadgeLabel, isPreAllocatedJvmPreset } from "../utils/jvmPresets";
 
 interface ResourceStatsBarProps {
   serverId: string;
   runtimeState: RuntimeState;
   configuredMemoryMb: number;
-  useAikarFlags: boolean;
+  jvmFlagsPreset: JvmFlagsPreset;
 }
 
 function formatBytesMb(bytes: number): string {
@@ -23,8 +24,8 @@ function cpuBarColor(percent: number): string {
   return "bg-emerald-500";
 }
 
-function ramBarColor(percent: number, useAikarFlags: boolean): string {
-  if (useAikarFlags) {
+function ramBarColor(percent: number, preAllocated: boolean): string {
+  if (preAllocated) {
     if (percent >= 98) {
       return "bg-rose-500";
     }
@@ -46,8 +47,10 @@ export function ResourceStatsBar({
   serverId,
   runtimeState,
   configuredMemoryMb,
-  useAikarFlags,
+  jvmFlagsPreset,
 }: ResourceStatsBarProps) {
+  const preAllocated = isPreAllocatedJvmPreset(jvmFlagsPreset);
+  const presetLabel = getJvmPresetBadgeLabel(jvmFlagsPreset) || "JVM Flags";
   const [stats, setStats] = useState<ServerStatsResponse | null>(null);
   const isRunning = runtimeState === "running" || runtimeState === "starting";
 
@@ -123,7 +126,7 @@ export function ResourceStatsBar({
       <div className="rounded-xl border border-vp-border bg-vp-surface p-3.5">
         <div className="flex items-center justify-between text-xs">
           <span className="font-medium text-vp-muted">
-            {useAikarFlags ? "Live RAM (Aikar Pre-Allocated)" : "Live RAM Usage"}
+            {preAllocated ? `Live RAM (${presetLabel} Pre-Allocated)` : "Live RAM Usage"}
           </span>
           <span className="font-mono font-semibold text-vp-text">
             {formatBytesMb(stats.memory_usage_bytes)} / {formatBytesMb(stats.memory_limit_bytes)} (
@@ -139,7 +142,7 @@ export function ResourceStatsBar({
           className="relative mt-2 h-2 w-full overflow-hidden rounded-full bg-vp-elevated"
         >
           <div
-            className={`h-full transition-all duration-300 ${ramBarColor(memPct, useAikarFlags)}`}
+            className={`h-full transition-all duration-300 ${ramBarColor(memPct, preAllocated)}`}
             style={{ width: `${memPct}%` }}
           />
           {heapMarkerPct !== null && heapMarkerPct > 0 && heapMarkerPct < 100 && (
@@ -152,8 +155,8 @@ export function ResourceStatsBar({
           )}
         </div>
         <p className="mt-1.5 text-[11px] text-vp-subtle">
-          {useAikarFlags
-            ? `Pre-allocated by Aikar's Flags (${configuredMemoryMb} MB fixed heap + ${headroomMb} MB headroom). High OS usage is normal.`
+          {preAllocated
+            ? `Pre-allocated by ${presetLabel} (${configuredMemoryMb} MB fixed heap + ${headroomMb} MB headroom). High OS usage is normal.`
             : `JVM heap: up to ${configuredMemoryMb} MB (+${headroomMb} MB container headroom · Java retains allocated heap)`}
         </p>
       </div>

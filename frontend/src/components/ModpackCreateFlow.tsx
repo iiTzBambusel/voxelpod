@@ -8,12 +8,18 @@ import type {
   ModpackSummary,
   ModpackVersion,
 } from "../types/modpack";
-import type { InitialGameSettings, Server, ServerMetaResponse } from "../types/server";
+import type {
+  InitialGameSettings,
+  JvmFlagsPreset,
+  Server,
+  ServerMetaResponse,
+} from "../types/server";
 import { formatDownloads } from "../utils/format";
 import {
   DEFAULT_GAME_SETTINGS,
   validateGameSettings,
 } from "../utils/gameSettings";
+import { isJvmPresetCompatibleWithImage } from "../utils/jvmPresets";
 import { sanitizeHttpsHref } from "../utils/markdown";
 import {
   computeDefaultModpackMemoryMb,
@@ -22,7 +28,9 @@ import {
 import { GameSettingsFields } from "./GameSettingsFields";
 import { RamOvercommitNotice } from "./RamOvercommitNotice";
 import { ServerAdvancedSettings } from "./ServerAdvancedSettings";
+import { ServerJvmFlagsSelect } from "./ServerJvmFlagsSelect";
 import { ServerMemoryInput } from "./ServerMemoryInput";
+import { VersionCombobox } from "./VersionCombobox";
 
 interface ModpackCreateFlowProps {
   meta: ServerMetaResponse | null;
@@ -46,8 +54,7 @@ export function ModpackCreateFlow({
   const [platform, setPlatform] = useState<ModpackPlatform>("modrinth");
   const [queryInput, setQueryInput] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [mcVersionInput, setMcVersionInput] = useState("");
-  const [debouncedMcVersion, setDebouncedMcVersion] = useState("");
+  const [mcVersionFilter, setMcVersionFilter] = useState("");
   const [loader, setLoader] = useState("");
   const [sort, setSort] = useState<ModpackSort>("downloads");
 
@@ -75,7 +82,7 @@ export function ModpackCreateFlow({
   const [serverName, setServerName] = useState("");
   const [memoryMb, setMemoryMb] = useState(DEFAULT_MODPACK_MEMORY_MB);
   const [memoryCappedToHost, setMemoryCappedToHost] = useState(false);
-  const [useAikarFlags, setUseAikarFlags] = useState(false);
+  const [jvmFlagsPreset, setJvmFlagsPreset] = useState<JvmFlagsPreset>("none");
   const [portMode, setPortMode] = useState<"auto" | "manual">("auto");
   const [manualPort, setManualPort] = useState(String(meta?.next_available_port ?? 25565));
   const [image, setImage] = useState("itzg/minecraft-server:latest");
@@ -96,13 +103,6 @@ export function ModpackCreateFlow({
     return () => window.clearTimeout(timer);
   }, [queryInput]);
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setDebouncedMcVersion(mcVersionInput);
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [mcVersionInput]);
-
   const fetchPage = useCallback(
     async (targetPage: number, isReset: boolean) => {
       const reqId = ++requestIdRef.current;
@@ -121,7 +121,7 @@ export function ModpackCreateFlow({
         const res = await searchModpacks({
           platform,
           query: debouncedQuery,
-          mc_version: debouncedMcVersion,
+          mc_version: mcVersionFilter,
           loader,
           sort,
           page: targetPage,
@@ -166,7 +166,7 @@ export function ModpackCreateFlow({
         }
       }
     },
-    [platform, debouncedQuery, debouncedMcVersion, loader, sort],
+    [platform, debouncedQuery, mcVersionFilter, loader, sort],
   );
 
   useEffect(() => {
@@ -220,7 +220,7 @@ export function ModpackCreateFlow({
     );
     setMemoryMb(initialMem.memoryMb);
     setMemoryCappedToHost(initialMem.wasCapped);
-    setUseAikarFlags(false);
+    setJvmFlagsPreset("none");
     setPortMode("auto");
     setManualPort(String(meta?.next_available_port ?? 25565));
     setImage("itzg/minecraft-server:latest");
@@ -327,6 +327,10 @@ export function ModpackCreateFlow({
     if (!acceptEula) {
       errors.acceptEula = "You must accept the Minecraft EULA to continue.";
     }
+    const jvmCompat = isJvmPresetCompatibleWithImage(jvmFlagsPreset, image);
+    if (!jvmCompat.compatible && jvmCompat.reason) {
+      errors.jvmFlagsPreset = jvmCompat.reason;
+    }
     if (
       !Number.isFinite(mcLogRetentionDays) ||
       mcLogRetentionDays < 0 ||
@@ -374,7 +378,8 @@ export function ModpackCreateFlow({
         mc_version: selectedVersion?.mc_versions[0] ?? selectedPack.mc_versions[0] ?? null,
         server_name: serverName.trim(),
         memory_mb: memoryMb,
-        use_aikar_flags: useAikarFlags,
+        use_aikar_flags: jvmFlagsPreset === "aikar",
+        jvm_flags_preset: jvmFlagsPreset,
         mc_log_retention_days: mcLogRetentionDays,
         host_port: parsedPort,
         image,
@@ -555,22 +560,18 @@ export function ModpackCreateFlow({
             </div>
           )}
 
-          <label className="mt-2.5 flex items-start gap-2.5 text-xs text-vp-text-secondary">
-            <input
-              type="checkbox"
-              checked={useAikarFlags}
-              onChange={(e) => setUseAikarFlags(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded accent-vp-accent"
+          <div className="mt-3">
+            <ServerJvmFlagsSelect
+              idPrefix="mp"
+              value={jvmFlagsPreset}
+              onChange={setJvmFlagsPreset}
+              memoryMb={memoryMb}
+              image={image}
+              mcType={selectedPack.platform.toUpperCase()}
+              hostCpuCores={meta?.host_cpu_cores}
+              hostArch={meta?.host_arch}
             />
-            <span>
-              <span className="font-medium text-vp-text">
-                Enable Aikar&apos;s JVM Flags (G1GC optimization)
-              </span>
-              <span className="block text-vp-muted">
-                Recommended for servers with 4 GB RAM or more.
-              </span>
-            </span>
-          </label>
+          </div>
         </div>
 
         <RamOvercommitNotice hostMemory={meta?.host_memory} additionalMemoryMb={memoryMb} />
@@ -747,7 +748,7 @@ export function ModpackCreateFlow({
   }
 
   return (
-    <div className="mt-4 flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+    <div className="mt-4 flex min-h-0 flex-1 flex-col gap-3">
       <div className="shrink-0 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="inline-flex rounded-xl border border-vp-border bg-vp-surface-muted p-1">
@@ -783,13 +784,15 @@ export function ModpackCreateFlow({
             placeholder={`Search ${PLATFORMS.find((p) => p.key === platform)?.label ?? ""}...`}
             className="rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none sm:col-span-2 lg:col-span-5"
           />
-          <input
-            type="text"
-            aria-label="Filter by Minecraft version"
-            value={mcVersionInput}
-            onChange={(e) => setMcVersionInput(e.target.value)}
-            placeholder="MC version (e.g. 1.21.1)"
-            className="rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none lg:col-span-3"
+          <VersionCombobox
+            id="mp-mc-version-filter"
+            mode="filter"
+            mcType="VANILLA"
+            ariaLabel="Filter by Minecraft version"
+            value={mcVersionFilter}
+            onChange={setMcVersionFilter}
+            placeholder="All MC versions"
+            className="lg:col-span-3"
           />
           <select
             aria-label="Filter by mod loader"

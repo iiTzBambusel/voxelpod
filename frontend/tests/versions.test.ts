@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   compareMcVersions,
+  filterAndSortMcVersions,
   getAllowedTargetTypes,
   isBaseVersionUpgradeAllowed,
 } from "../src/utils/versions.ts";
@@ -36,5 +37,12 @@ describe("versions helpers", () => {
     assert.equal(isBaseVersionUpgradeAllowed("LATEST", null, "1.21.4"), false);
     assert.equal(isBaseVersionUpgradeAllowed("LATEST", "1.21.4", "1.21.4"), true);
     assert.equal(isBaseVersionUpgradeAllowed("LATEST", "1.21.4", "1.21.1"), false);
+  });
+
+  it("sorts prefix matches before substring matches while preserving order", () => {
+    const sample = ["26.1.2", "1.21.4", "1.20.4", "26.1", "1.12.2", "21.1"];
+    assert.deepEqual(filterAndSortMcVersions(sample, "21"), ["21.1", "1.21.4"]);
+    assert.deepEqual(filterAndSortMcVersions(sample, "26.1"), ["26.1.2", "26.1"]);
+    assert.deepEqual(filterAndSortMcVersions(sample, ""), sample);
   });
 });

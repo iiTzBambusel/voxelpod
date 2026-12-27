@@ -1,5 +1,6 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import type { HostMemorySummary } from "../types/server";
+import { calculateContainerHeadroomMb, calculateContainerLimitMb } from "../utils/jvmPresets";
 
 interface ServerMemoryInputProps {
   idPrefix: string;
@@ -252,6 +253,18 @@ export function ServerMemoryInput({
           {Number.isFinite(valueMb) && valueMb > 0 ? `${valueMb} MB` : "—"}
         </span>
       </div>
+
+      {Number.isFinite(valueMb) && valueMb > 0 && (
+        <p className="text-[11px] text-vp-subtle">
+          Docker container limit:{" "}
+          <span className="font-mono font-medium text-vp-text-secondary">
+            {formatMbAsGb(calculateContainerLimitMb(valueMb))} GB (
+            {calculateContainerLimitMb(valueMb)} MB)
+          </span>{" "}
+          — includes +{calculateContainerHeadroomMb(valueMb)} MB JVM off-heap headroom (swap
+          disabled).
+        </p>
+      )}
 
       {hostTotalMb && hostTotalMb > 0 && (
         <p className="text-[11px] text-vp-muted">

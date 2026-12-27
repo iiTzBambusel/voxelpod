@@ -1,14 +1,15 @@
-import type { RuntimeState, ServerOverviewMetrics } from "../types/server";
+import type { JvmFlagsPreset, RuntimeState, ServerOverviewMetrics } from "../types/server";
+import { isPreAllocatedJvmPreset } from "../utils/jvmPresets";
 
 interface ServerRamCellProps {
   runtimeState: RuntimeState;
   configuredMemoryMb: number;
-  useAikarFlags: boolean;
+  jvmFlagsPreset: JvmFlagsPreset;
   metrics?: ServerOverviewMetrics | null;
 }
 
-function ramBarColor(percent: number, useAikarFlags: boolean): string {
-  if (useAikarFlags) {
+function ramBarColor(percent: number, preAllocated: boolean): string {
+  if (preAllocated) {
     if (percent >= 98) return "bg-rose-500";
     if (percent >= 95) return "bg-amber-500";
     return "bg-sky-500";
@@ -41,9 +42,10 @@ function formatCompactUsageOverLimit(usedBytes: number, limitBytes: number): str
 export function ServerRamCell({
   runtimeState,
   configuredMemoryMb,
-  useAikarFlags,
+  jvmFlagsPreset,
   metrics,
 }: ServerRamCellProps) {
+  const preAllocated = isPreAllocatedJvmPreset(jvmFlagsPreset);
   const isRunning = runtimeState === "running" || runtimeState === "starting";
 
   const limitBytes =
@@ -80,7 +82,7 @@ export function ServerRamCell({
         className="relative h-2 w-16 shrink-0 overflow-hidden rounded-full bg-vp-elevated sm:w-20"
       >
         <div
-          className={`h-full transition-all duration-300 ${ramBarColor(percent, useAikarFlags)}`}
+          className={`h-full transition-all duration-300 ${ramBarColor(percent, preAllocated)}`}
           style={{ width: `${percent}%` }}
         />
         {heapMarkerPct !== null && heapMarkerPct > 0 && heapMarkerPct < 100 && (

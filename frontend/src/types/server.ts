@@ -1,6 +1,7 @@
 export type StandardServerType = "VANILLA" | "PAPER" | "FORGE" | "NEOFORGE" | "FABRIC";
 export type ModpackServerType = "MODRINTH" | "AUTO_CURSEFORGE" | "FTBA";
 export type ServerType = StandardServerType | ModpackServerType;
+export type JvmFlagsPreset = "none" | "aikar" | "meowice" | "meowice_zgc";
 export type GamemodeType = "survival" | "creative" | "adventure" | "spectator";
 export type DifficultyType = "peaceful" | "easy" | "normal" | "hard";
 
@@ -36,6 +37,9 @@ export interface Server {
   image: string;
   memory_mb: number;
   use_aikar_flags: boolean;
+  jvm_flags_preset: JvmFlagsPreset;
+  pre_upgrade_backup_failed: boolean;
+  last_oom_killed: boolean;
   sort_order: number;
   mc_log_retention_days: number;
   host_port: number;
@@ -135,6 +139,9 @@ export interface ServerMetaResponse {
   default_image: string;
   mc_bind_address: string;
   host_memory?: HostMemorySummary;
+  host_cpu_cores?: number;
+  host_arch?: string;
+  disk_free_bytes?: number | null;
 }
 
 export interface VersionCatalogResponse {
@@ -150,6 +157,7 @@ export interface ServerCreatePayload {
   mc_version: string;
   memory_mb: number;
   use_aikar_flags?: boolean;
+  jvm_flags_preset?: JvmFlagsPreset;
   mc_log_retention_days?: number;
   host_port: number | null;
   image: string;
@@ -164,12 +172,14 @@ export interface ServerUpdatePayload {
   mc_version?: string;
   memory_mb?: number;
   use_aikar_flags?: boolean;
+  jvm_flags_preset?: JvmFlagsPreset;
   mc_log_retention_days?: number;
   host_port?: number;
   image?: string;
   modpack_version_id?: string | null;
   modpack_version_name?: string | null;
   confirm_upgrade?: boolean;
+  skip_pre_upgrade_backup?: boolean;
 }
 
 export interface CommandResponse {

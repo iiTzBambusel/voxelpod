@@ -11,7 +11,7 @@ import {
 } from "react";
 import { ApiError } from "../api/client";
 import { buildConsoleWsUrl, sendServerCommand } from "../api/servers";
-import type { ActiveOperation, RuntimeState } from "../types/server";
+import type { ActiveOperation, JvmFlagsPreset, RuntimeState } from "../types/server";
 import { parseConsoleLine } from "../utils/ansi";
 
 interface ConsoleEntry {
@@ -30,6 +30,10 @@ interface StatusEventPayload {
   last_error: string | null;
   active_operation: ActiveOperation;
   detected_mc_version: string | null;
+  jvm_flags_preset?: JvmFlagsPreset;
+  use_aikar_flags?: boolean;
+  pre_upgrade_backup_failed?: boolean;
+  last_oom_killed?: boolean;
 }
 
 interface ConsolePanelProps {

@@ -50,12 +50,19 @@ const OPERATION_LABELS: Record<ActiveOperation, string> = {
 export function RuntimeStateBadge({
   state,
   health,
+  oomKilled,
 }: {
   state: RuntimeState;
   health?: string | null;
+  oomKilled?: boolean;
 }) {
   const style = STATE_STYLES[state] ?? STATE_STYLES.error;
-  const suffix = state === "starting" && health === "starting" ? " (healthcheck)" : "";
+  const suffix =
+    state === "starting" && health === "starting"
+      ? " (healthcheck)"
+      : state === "crashed" && oomKilled
+        ? " (OOMKilled)"
+        : "";
   return (
     <span
       className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${style.classes}`}
