@@ -69,7 +69,7 @@ export const USER_GUIDE_CHAPTERS_META: ReadonlyArray<UserGuideChapterMeta> = [
     slug: "settings-audit-and-config",
     title: "Settings, Audit Log & CLI",
     shortTitle: "Settings, Audit & CLI",
-    description: "Global settings, audit log filtering, VOXELPOD_* variables, and CLI recovery.",
+    description: "Two-factor authentication, global settings, audit log export, VOXELPOD_* variables, and CLI recovery.",
     fileName: "settings-audit-and-config.md",
   },
 ];

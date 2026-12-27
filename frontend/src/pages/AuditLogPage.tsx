@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { listAuditLogs } from "../api/audit";
+import { downloadAuditExport, listAuditLogs, type AuditExportFormat } from "../api/audit";
 import { ApiError } from "../api/client";
 import { listServers } from "../api/servers";
 import type { AuditCategory, AuditLogEntry, AuditLogListResponse, AuditOutcome } from "../types/audit";
@@ -82,6 +82,7 @@ export function AuditLogPage({
   const [serverId, setServerId] = useState(initialServerId ?? "");
   const [timeRange, setTimeRange] = useState<TimeRange>("all");
   const [page, setPage] = useState(1);
+  const [exporting, setExporting] = useState<AuditExportFormat | null>(null);
   const pageSize = 50;
 
   useEffect(() => {
@@ -136,6 +137,27 @@ export function AuditLogPage({
     setPage(1);
   }
 
+  async function handleExport(format: AuditExportFormat) {
+    setExporting(format);
+    setError(null);
+    try {
+      await downloadAuditExport(
+        {
+          category,
+          outcome,
+          serverId: serverId || undefined,
+          search: search.trim() || undefined,
+          fromDate: resolveFromDate(timeRange),
+        },
+        format,
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to export audit log.");
+    } finally {
+      setExporting(null);
+    }
+  }
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -157,6 +179,22 @@ export function AuditLogPage({
               {data.max_rows.toLocaleString()} entries
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => void handleExport("json")}
+            disabled={loading || exporting !== null || !data || data.total === 0}
+            className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-50"
+          >
+            {exporting === "json" ? "Exporting JSON..." : "Export JSON"}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleExport("csv")}
+            disabled={loading || exporting !== null || !data || data.total === 0}
+            className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-50"
+          >
+            {exporting === "csv" ? "Exporting CSV..." : "Export CSV"}
+          </button>
           <button
             type="button"
             onClick={() => void loadLogs()}

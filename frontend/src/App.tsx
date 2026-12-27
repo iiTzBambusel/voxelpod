@@ -347,6 +347,7 @@ export default function App() {
           />
         ) : route.page === "settings" ? (
           <SettingsPage
+            username={user?.username ?? "Admin"}
             health={health}
             updateStatus={updateStatus}
             checkingUpdates={checkingUpdates}
