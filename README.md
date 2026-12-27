@@ -14,13 +14,13 @@ A lightweight, security-focused web dashboard for deploying and managing Dockeri
 
 VoxelPod runs each Minecraft instance as an isolated sibling container (`itzg/minecraft-server`) behind an allowlisted Docker socket proxy (`wollomatic/socket-proxy`), combining a clean, straightforward web UI with native modpack deployment, RCON-synchronized backups, and strong security defaults.
 
-## Features (v0.2.6)
+## Features (v0.3.0)
 
-- **Isolated Server Lifecycle:** Run **Vanilla**, **Paper**, **Fabric**, **NeoForge**, and **Forge** servers in dedicated non-root `itzg/minecraft-server` sibling containers behind an allowlisted `wollomatic/socket-proxy`, with automatic port allocation and safe forward upgrades (`pre_upgrade` backups).
+- **Isolated Server Lifecycle:** Run **Vanilla**, **Paper**, **Fabric**, **NeoForge**, and **Forge** servers in dedicated non-root `itzg/minecraft-server` sibling containers behind an allowlisted `wollomatic/socket-proxy`, with automatic port allocation, curated JVM performance presets (Aikar, MeowIce, Generational ZGC), swap protection, and safe forward upgrades (`pre_upgrade` backups).
 - **Modpack Hub & Archive Import:** Search and deploy modpacks directly from **Modrinth**, **CurseForge**, and **Feed The Beast (FTB)**, or import existing `.zip` / `.tar.gz` / `.tar.zst` worlds and servers with automatic detection and Paper ↔ Vanilla dimension conversion.
 - **Live Console, Players & File Explorer:** Stream ANSI/`§`-colored logs over WebSocket, run internal RCON commands, manage online/offline players with cached avatars, browse/upload/edit files, and safely edit `server.properties`.
 - **Backups, Rollback & Schedules:** Create non-blocking `live` or `cold` `.tar.zst` snapshots with exclusion trees, retention rules, `APScheduler` automation, and atomic one-click rollbacks (including server type/version metadata).
-- **Discord Webhooks, Audit Log & Offline Help:** Configure encrypted server/system Discord notifications, inspect the append-only audit log, switch Light/Dark/System themes, and browse the bundled offline **Help & Docs** right inside the dashboard.
+- **Security, Discord Webhooks & Offline Help:** Optional TOTP 2FA with recovery codes, encrypted server/system Discord notifications, append-only audit log with JSON/CSV export, Light/Dark/System themes, and the bundled offline **Help & Docs** right inside the dashboard.
 
 For the full feature walkthrough with screenshots, see the [User Guide](docs/user-guide/README.md).
 
