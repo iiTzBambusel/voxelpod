@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -41,6 +43,10 @@ SENSITIVE_KEY_FRAGMENTS: tuple[str, ...] = (
     "master_key",
     "private_key",
     "credential",
+    "totp",
+    "recovery_code",
+    "mfa_code",
+    "otpauth",
 )
 
 _SENSITIVE_RCON_HEAD_COMMANDS: frozenset[str] = frozenset(
@@ -181,6 +187,38 @@ def sanitize_details(details: Mapping[str, Any] | None) -> str | None:
 
 def _escape_like_term(term: str) -> str:
     return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+CSV_EXPORT_COLUMNS: tuple[str, ...] = (
+    "id",
+    "created_at",
+    "category",
+    "action",
+    "outcome",
+    "actor_type",
+    "actor_id",
+    "actor_name",
+    "server_id",
+    "target_type",
+    "target_id",
+    "target_label",
+    "ip_address",
+    "summary",
+    "details_json",
+)
+
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def sanitize_csv_cell(value: str | None) -> str:
+    """Neutralize leading spreadsheet formula characters per OWASP CSV Injection guidance."""
+    if value is None or value == "":
+        return ""
+    if value[0] in _CSV_FORMULA_PREFIXES or value.lstrip(" \t\r\n").startswith(
+        ("=", "+", "-", "@")
+    ):
+        return f"'{value}"
+    return value
 
 
 class AuditService:
@@ -345,8 +383,8 @@ class AuditService:
             await db.commit()
         return deleted
 
-    async def list_logs(
-        self,
+    @staticmethod
+    def _build_filters(
         *,
         category: AuditCategory | None = None,
         outcome: AuditOutcome | None = None,
@@ -354,11 +392,11 @@ class AuditService:
         search: str | None = None,
         from_date: datetime | None = None,
         to_date: datetime | None = None,
-        page: int = 1,
-        page_size: int = 50,
-    ) -> tuple[list[AuditLogOut], int, int, bool]:
-        """Return paginated, filtered audit logs along with total and retention info."""
+        max_id: int | None = None,
+    ) -> list[Any]:
         filters: list[Any] = []
+        if max_id is not None:
+            filters.append(AuditLog.id <= max_id)
         if category is not None:
             filters.append(AuditLog.category == category)
         if outcome is not None:
@@ -383,6 +421,29 @@ class AuditService:
                     AuditLog.ip_address.ilike(pattern, escape="\\"),
                 )
             )
+        return filters
+
+    async def list_logs(
+        self,
+        *,
+        category: AuditCategory | None = None,
+        outcome: AuditOutcome | None = None,
+        server_id: str | None = None,
+        search: str | None = None,
+        from_date: datetime | None = None,
+        to_date: datetime | None = None,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> tuple[list[AuditLogOut], int, int, bool]:
+        """Return paginated, filtered audit logs along with total and retention info."""
+        filters = self._build_filters(
+            category=category,
+            outcome=outcome,
+            server_id=server_id,
+            search=search,
+            from_date=from_date,
+            to_date=to_date,
+        )
 
         async with self._session_factory() as db:
             retention_days, is_override = await self.get_retention_config(db)
@@ -409,6 +470,171 @@ class AuditService:
             retention_days,
             is_override,
         )
+
+    async def prepare_export_snapshot(
+        self,
+        *,
+        category: AuditCategory | None = None,
+        outcome: AuditOutcome | None = None,
+        server_id: str | None = None,
+        search: str | None = None,
+        from_date: datetime | None = None,
+        to_date: datetime | None = None,
+    ) -> tuple[int, int | None]:
+        """Return (exported_row_count, snapshot_max_id) for the active filter set."""
+        filters = self._build_filters(
+            category=category,
+            outcome=outcome,
+            server_id=server_id,
+            search=search,
+            from_date=from_date,
+            to_date=to_date,
+        )
+        async with self._session_factory() as db:
+            stmt = select(func.count(AuditLog.id), func.max(AuditLog.id))
+            if filters:
+                stmt = stmt.where(*filters)
+            row = (await db.execute(stmt)).one()
+            count = int(row[0] or 0)
+            max_id = int(row[1]) if row[1] is not None else None
+        return min(count, self._settings.audit_max_rows), max_id
+
+    async def _iter_export_batches(
+        self,
+        *,
+        category: AuditCategory | None,
+        outcome: AuditOutcome | None,
+        server_id: str | None,
+        search: str | None,
+        from_date: datetime | None,
+        to_date: datetime | None,
+        max_id: int | None,
+        batch_size: int = 500,
+    ) -> AsyncIterator[list[AuditLog]]:
+        if max_id is None:
+            return
+        filters = self._build_filters(
+            category=category,
+            outcome=outcome,
+            server_id=server_id,
+            search=search,
+            from_date=from_date,
+            to_date=to_date,
+            max_id=max_id,
+        )
+        remaining = self._settings.audit_max_rows
+        offset = 0
+        while remaining > 0:
+            limit = min(batch_size, remaining)
+            async with self._session_factory() as db:
+                stmt = (
+                    select(AuditLog)
+                    .where(*filters)
+                    .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+                    .offset(offset)
+                    .limit(limit)
+                )
+                rows = list((await db.execute(stmt)).scalars().all())
+            if not rows:
+                break
+            yield rows
+            if len(rows) < limit:
+                break
+            offset += len(rows)
+            remaining -= len(rows)
+
+    async def iter_export_json(
+        self,
+        *,
+        exported_at: datetime,
+        total: int,
+        filters_meta: dict[str, Any],
+        category: AuditCategory | None = None,
+        outcome: AuditOutcome | None = None,
+        server_id: str | None = None,
+        search: str | None = None,
+        from_date: datetime | None = None,
+        to_date: datetime | None = None,
+        max_id: int | None = None,
+    ) -> AsyncIterator[bytes]:
+        """Stream filtered audit logs as UTF-8 JSON bytes."""
+        header = {
+            "exported_at": exported_at.isoformat(),
+            "total": total,
+            "filters": filters_meta,
+        }
+        prefix = json.dumps(header, ensure_ascii=False)[:-1] + ',"items":['
+        yield prefix.encode("utf-8")
+
+        first = True
+        async for batch in self._iter_export_batches(
+            category=category,
+            outcome=outcome,
+            server_id=server_id,
+            search=search,
+            from_date=from_date,
+            to_date=to_date,
+            max_id=max_id,
+        ):
+            parts: list[str] = []
+            for row in batch:
+                item_json = AuditLogOut.from_orm_model(row).model_dump_json()
+                parts.append(item_json if first else f",{item_json}")
+                first = False
+            if parts:
+                yield "".join(parts).encode("utf-8")
+
+        yield b"]}\n"
+
+    async def iter_export_csv(
+        self,
+        *,
+        category: AuditCategory | None = None,
+        outcome: AuditOutcome | None = None,
+        server_id: str | None = None,
+        search: str | None = None,
+        from_date: datetime | None = None,
+        to_date: datetime | None = None,
+        max_id: int | None = None,
+    ) -> AsyncIterator[bytes]:
+        """Stream filtered audit logs as UTF-8 CSV bytes with formula-injection protection."""
+        buf = io.StringIO()
+        writer = csv.writer(buf, lineterminator="\r\n")
+        writer.writerow(CSV_EXPORT_COLUMNS)
+        yield buf.getvalue().encode("utf-8")
+
+        async for batch in self._iter_export_batches(
+            category=category,
+            outcome=outcome,
+            server_id=server_id,
+            search=search,
+            from_date=from_date,
+            to_date=to_date,
+            max_id=max_id,
+        ):
+            buf.seek(0)
+            buf.truncate(0)
+            for row in batch:
+                writer.writerow(
+                    [
+                        row.id,
+                        row.created_at.isoformat(),
+                        sanitize_csv_cell(row.category),
+                        sanitize_csv_cell(row.action),
+                        sanitize_csv_cell(row.outcome),
+                        sanitize_csv_cell(row.actor_type),
+                        sanitize_csv_cell(row.actor_id),
+                        sanitize_csv_cell(row.actor_name),
+                        sanitize_csv_cell(row.server_id),
+                        sanitize_csv_cell(row.target_type),
+                        sanitize_csv_cell(row.target_id),
+                        sanitize_csv_cell(row.target_label),
+                        sanitize_csv_cell(row.ip_address),
+                        sanitize_csv_cell(row.summary),
+                        sanitize_csv_cell(row.details_json),
+                    ]
+                )
+            yield buf.getvalue().encode("utf-8")
 
 
 def record_audit_event_sync(

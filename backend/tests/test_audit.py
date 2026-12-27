@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import csv
 import io
+import json
 import logging
 import re
 from datetime import UTC, datetime, timedelta
@@ -416,3 +418,72 @@ def test_cli_audit_events_rotate_key_and_reset_password(
         actions = [item["action"] for item in audit_resp.json()["items"]]
         assert "cli.rotate_key" in actions
         assert "cli.reset_password" in actions
+
+
+async def test_audit_export_json_and_csv_with_filters_and_formula_guard(
+    tmp_settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.WARNING, logger="voxelpod.setup")
+    app = create_app(settings=tmp_settings, provider=FakeServerProvider())
+
+    with TestClient(app, base_url="http://localhost:8000") as client:
+        assert client.get("/api/audit/export").status_code == 401
+        _complete_setup(client, caplog)
+
+        audit_service = app.state.audit_service
+        await audit_service.record(
+            category="server",
+            action="server.created",
+            outcome="success",
+            actor_type="user",
+            actor_name="=cmd|' /C calc'!A0",
+            server_id="srv-alpha",
+            target_label="+SUM(1,2)",
+            summary="-2+3@evil",
+            details={"note": "\t=1+1", "spaced": '  =HYPERLINK("http://evil")'},
+        )
+        await audit_service.record(
+            category="backup",
+            action="backup.failed",
+            outcome="failure",
+            actor_type="scheduler",
+            actor_name="@malicious",
+            server_id="srv-beta",
+            summary="\r=cmd|calc",
+        )
+
+        # Filtered JSON export.
+        json_resp = client.get("/api/audit/export?format=json&category=server&server_id=srv-alpha")
+        assert json_resp.status_code == 200
+        assert json_resp.headers.get("cache-control") == "no-store"
+        assert 'attachment; filename="voxelpod-audit-' in json_resp.headers["content-disposition"]
+        assert json_resp.headers["content-disposition"].endswith('.json"')
+        payload = json.loads(json_resp.text)
+        assert payload["total"] == 1
+        assert len(payload["items"]) == 1
+        assert payload["items"][0]["action"] == "server.created"
+        assert payload["filters"]["category"] == "server"
+        assert payload["filters"]["server_id"] == "srv-alpha"
+
+        # Unfiltered CSV export with OWASP formula-injection protection.
+        csv_resp = client.get("/api/audit/export?format=csv")
+        assert csv_resp.status_code == 200
+        assert csv_resp.headers.get("cache-control") == "no-store"
+        assert csv_resp.headers["content-disposition"].endswith('.csv"')
+        rows = list(csv.DictReader(io.StringIO(csv_resp.text)))
+        assert len(rows) >= 3
+
+        by_action = {row["action"]: row for row in rows}
+        srv_row = by_action["server.created"]
+        assert srv_row["actor_name"].startswith("'")
+        assert srv_row["target_label"].startswith("'")
+        assert srv_row["summary"].startswith("'")
+
+        bkp_row = by_action["backup.failed"]
+        assert bkp_row["actor_name"].startswith("'")
+        assert bkp_row["summary"].startswith("'")
+
+        # Audit log records export events.
+        actions = [item["action"] for item in client.get("/api/audit").json()["items"]]
+        assert "audit.exported" in actions
