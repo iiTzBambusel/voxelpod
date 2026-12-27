@@ -122,6 +122,14 @@ voxelpod-cli reset-password <username> [--data-dir /data] [--password-stdin]
 
 Minimum password length is 12 characters.
 
+### Disable Two-Factor Authentication (Emergency Recovery)
+
+Disables TOTP 2FA for a user, deletes encrypted TOTP secrets and recovery codes, revokes all active sessions, and records a `cli.disable_mfa` security audit event:
+
+```bash
+voxelpod-cli disable-mfa <username> [--data-dir /data]
+```
+
 ---
 
 ## Operations & Recovery
@@ -140,7 +148,7 @@ Minimum password length is 12 characters.
 - **Socket Proxy Isolation:** VoxelPod never mounts `/var/run/docker.sock` directly. `wollomatic/socket-proxy` enforces a strict HTTP method + path allowlist (no `exec`, `attach`, `volumes`, `networks`, `build`, or `prune`).
 - **Hardened Sibling Containers:** Minecraft containers run as non-root (`User: <uid>:<gid>`), `Privileged: false`, `no-new-privileges:true`, `CapDrop: ["ALL"]`, with dynamic memory headroom (`25%` of heap, clamped to `512`–`2048 MB`) and an image allowlist.
 - **Encryption at Rest:** Sensitive database fields use versioned AES-256-GCM (`v1:`) with fail-fast startup validation.
-- **Authentication & Sessions:** Argon2id password hashes, 256-bit session tokens stored only as SHA-256 digests in SQLite, `HttpOnly; SameSite=Lax` cookies, session-bound `X-CSRF-Token` headers, `Origin` verification, and dual IP + username login rate limiting.
+- **Authentication, 2FA & Sessions:** Argon2id password hashes, optional RFC 6238 TOTP two-factor authentication (160-bit secrets encrypted with AES-256-GCM in `app_secrets`, atomic time-step replay protection, 8 Argon2id-hashed single-use recovery codes, dedicated 2FA rate limiting with security webhook alerts), 256-bit session tokens stored only as SHA-256 digests in SQLite, `HttpOnly; SameSite=Lax` cookies, session-bound `X-CSRF-Token` headers, `Origin` verification, and dual IP + username login rate limiting.
 - **Input, Path & SSRF Guards:** Central `Path.resolve().is_relative_to(...)` and symlink checks for all server, backup, config, and player-data operations; tar-slip and size guards on rollback extraction; strict server-side protection for `rcon.password`, `enable-rcon`, `rcon.port`, `server-port`, `server-ip`, and `*.password`/`*.secret` keys in `server.properties`; strict Mojang texture URL allowlist without redirects for player avatars; append-only audit log with recursive secret redaction.
 
 ### Known Residual Risks (Transparent Trade-Offs)

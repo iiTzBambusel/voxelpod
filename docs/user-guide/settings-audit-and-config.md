@@ -4,19 +4,33 @@ This chapter covers global dashboard configuration, the append-only audit log, r
 
 ## Settings (`/settings`)
 
-Open **Account Menu → Settings** to manage global VoxelPod options across four categories:
+Open **Account Menu → Settings** to manage global VoxelPod options across five categories:
 
 1. **General** — Switch between **Light**, **Dark**, and **System** appearance themes.
-2. **Integrations** — Add, verify, or remove your **CurseForge API Key** (stored encrypted with AES-256-GCM) to unlock CurseForge modpack search and deployment.
-3. **Logs & Audit** — Configure **Audit Log Retention** (`1–3650` days, default `90`) and **System Log Retention** (`0–3650` days, default `30`, `0` disables auto-deletion), or download rotated VoxelPod application logs for troubleshooting.
-4. **System & Updates** — Inspect Docker proxy health, VoxelPod version, and check for new GitHub releases manually.
+2. **Security** — Enable or manage optional **Two-Factor Authentication (2FA)** via TOTP authenticator apps and single-use recovery codes.
+3. **Integrations** — Add, verify, or remove your **CurseForge API Key** (stored encrypted with AES-256-GCM) to unlock CurseForge modpack search and deployment.
+4. **Logs & Audit** — Configure **Audit Log Retention** (`1–3650` days, default `90`) and **System Log Retention** (`0–3650` days, default `30`, `0` disables auto-deletion), or download rotated VoxelPod application logs for troubleshooting.
+5. **System & Updates** — Inspect Docker proxy health, VoxelPod version, and check for new GitHub releases manually.
+
+## Two-Factor Authentication
+
+Two-factor authentication is **optional** per user account and disabled by default so local home-network setups remain frictionless. If you expose VoxelPod over a reverse proxy, enabling 2FA adds a second verification step using standard RFC 6238 TOTP (compatible with Aegis, Google Authenticator, Bitwarden, 1Password, and Apple Passwords).
+
+- **Setup:** Under **Settings → Security**, click **Enable 2FA**, confirm your current password, scan the locally rendered QR code (or copy the manual setup key), and enter the 6-digit code from your app. Enabling 2FA signs out any other active browser sessions.
+- **Recovery Codes:** After verification, VoxelPod displays **8 single-use recovery codes** (`XXXXX-XXXXX`) once. Copy or download the `.txt` file and store it safely. You can regenerate a fresh set at any time (requiring your password and a current authenticator code).
+- **Two-Step Sign-In:** When 2FA is active, signing in requires your username/password followed by a 6-digit authenticator code (or a single-use recovery code). Repeated failed attempts are rate-limited (`429`) and can trigger a `security_alert` Discord webhook.
+- **Disabling 2FA:** Disable 2FA under **Settings → Security → Disable 2FA** using your password and an authenticator or recovery code. If you lose both your authenticator device and recovery codes, use `voxelpod-cli disable-mfa <username>` on the host.
+
+> [!TIP]
+> TOTP codes depend on accurate system time (`±30s` tolerance). Ensure your host clock is synchronized via NTP if valid codes are rejected.
 
 ## Audit Log (`/audit`)
 
 Click **Audit Log** in the top navigation bar (or **View Audit Log** from a server) to inspect the append-only administrative and security event log.
 
-- **Filtering:** Filter entries by **Category** (Auth, Server, Backup, Schedule, Config, File, Player, Webhook, System), **Server**, or free-text **Search**.
-- **Secret Redaction:** Passwords, API keys, RCON credentials, and webhook URLs are automatically redacted before being recorded.
+- **Filtering:** Filter entries by **Category** (Auth, Server, Backup, Schedule, Config, File, Player, Webhook, System), **Outcome**, **Timeframe**, **Server**, or free-text **Search**.
+- **Exporting (JSON & CSV):** Click **Export JSON** or **Export CSV** in the Audit Log header to download all entries matching your current filters (`Cache-Control: no-store`). CSV exports neutralize leading spreadsheet formula characters (`=`, `+`, `-`, `@`).
+- **Secret Redaction:** Passwords, API keys, TOTP/recovery codes, RCON credentials, and webhook URLs are automatically redacted before being recorded.
 
 ## Runtime Configuration Reference
 
@@ -93,8 +107,9 @@ docker compose exec voxelpod voxelpod-cli <command>
 | Command | Purpose |
 | --- | --- |
 | `voxelpod-cli generate-key [--output /secrets/master.key] [--force]` | Generates a new 256-bit URL-safe base64 master key (`chmod 600`) |
-| `voxelpod-cli rotate-key [--old-key-file ...] (--new-key-file ... \| --new-key-env ...)` | Re-encrypts all database secrets (RCON passwords, CurseForge key, webhook URLs) to a new master key |
+| `voxelpod-cli rotate-key [--old-key-file ...] (--new-key-file ... \| --new-key-env ...)` | Re-encrypts all database secrets (RCON passwords, CurseForge key, webhook URLs, TOTP secrets) to a new master key |
 | `voxelpod-cli reset-password <username> [--password-stdin]` | Resets an administrator password, revokes all active sessions, and records an audit event |
+| `voxelpod-cli disable-mfa <username>` | Emergency recovery: disables TOTP 2FA, deletes recovery codes, and revokes all active sessions |
 
 > [!WARNING]
 > Always back up your `master.key` independently of your database. Without the active master key, encrypted RCON passwords, CurseForge credentials, and webhook URLs cannot be decrypted.

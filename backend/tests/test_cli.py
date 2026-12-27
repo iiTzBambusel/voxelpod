@@ -165,3 +165,95 @@ def test_cli_reset_password_revokes_sessions(
             ).status_code
             == 200
         )
+
+
+def test_cli_disable_mfa(
+    tmp_settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from app.security.totp import generate_totp_code
+
+    caplog.set_level(logging.WARNING, logger="voxelpod.setup")
+    app = create_app(settings=tmp_settings, provider=FakeServerProvider())
+
+    with TestClient(app, base_url="http://localhost:8000") as client:
+        token = _extract_setup_token(caplog)
+        setup_resp = client.post(
+            "/api/setup",
+            headers={"Origin": "http://localhost:8000"},
+            json={
+                "setup_token": token,
+                "username": "admin",
+                "password": "initial-password-1234",
+            },
+        )
+        assert setup_resp.status_code == 201
+        csrf = setup_resp.json()["csrf_token"]
+
+        setup_mfa = client.post(
+            "/api/auth/mfa/setup",
+            headers={"Origin": "http://localhost:8000", "X-CSRF-Token": csrf},
+            json={"current_password": "initial-password-1234"},
+        )
+        assert setup_mfa.status_code == 200
+        secret = setup_mfa.json()["secret"]
+        code = generate_totp_code(secret)
+        verify_mfa = client.post(
+            "/api/auth/mfa/verify-setup",
+            headers={"Origin": "http://localhost:8000", "X-CSRF-Token": csrf},
+            json={"code": code},
+        )
+        assert verify_mfa.status_code == 200
+
+        # Unknown user returns exit code 1.
+        assert (
+            cli_main(
+                [
+                    "disable-mfa",
+                    "missing-user",
+                    "--data-dir",
+                    tmp_settings.data_dir.as_posix(),
+                ]
+            )
+            == 1
+        )
+
+        # Valid user disables MFA, revokes active session, and logs audit event.
+        assert (
+            cli_main(
+                [
+                    "disable-mfa",
+                    "admin",
+                    "--data-dir",
+                    tmp_settings.data_dir.as_posix(),
+                ]
+            )
+            == 0
+        )
+        assert client.get("/api/auth/me").status_code == 401
+
+        # Re-running when already disabled succeeds cleanly.
+        assert (
+            cli_main(
+                [
+                    "disable-mfa",
+                    "admin",
+                    "--data-dir",
+                    tmp_settings.data_dir.as_posix(),
+                ]
+            )
+            == 0
+        )
+        assert "not enabled" in capsys.readouterr().out
+
+        # Login is single-step again and cli.disable_mfa is in the audit log.
+        login = client.post(
+            "/api/auth/login",
+            headers={"Origin": "http://localhost:8000"},
+            json={"username": "admin", "password": "initial-password-1234"},
+        )
+        assert login.status_code == 200
+        assert login.json()["mfa_required"] is False
+        actions = [item["action"] for item in client.get("/api/audit").json()["items"]]
+        assert "cli.disable_mfa" in actions

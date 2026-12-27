@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { getMfaStatus } from "../api/auth";
 import { ApiError } from "../api/client";
 import {
   SYSTEM_LOGS_DOWNLOAD_URL,
@@ -12,14 +13,18 @@ import {
   type SystemLogStatus,
 } from "../api/settings";
 import { HelpLink } from "../components/HelpLink";
+import { MfaManageModal } from "../components/MfaManageModal";
+import { MfaSetupModal } from "../components/MfaSetupModal";
 import { ThemeSwitcher } from "../components/ThemeSwitcher";
 import type { AuditSettingsOut } from "../types/audit";
+import type { MfaStatusResponse } from "../types/auth";
 import type { HealthResponse } from "../types/health";
 import type { CurseForgeSettingsStatus } from "../types/modpack";
 import type { UpdateCheckResponse } from "../types/updates";
 import { formatBytes } from "../utils/format";
 
 interface SettingsPageProps {
+  username?: string;
   health?: HealthResponse | null;
   updateStatus?: UpdateCheckResponse | null;
   checkingUpdates?: boolean;
@@ -31,16 +36,18 @@ interface SettingsPageProps {
   onBack?: () => void;
 }
 
-type SettingsCategoryId = "general" | "integrations" | "logs" | "system";
+type SettingsCategoryId = "general" | "security" | "integrations" | "logs" | "system";
 
 const SETTINGS_CATEGORIES: ReadonlyArray<{ id: SettingsCategoryId; label: string }> = [
   { id: "general", label: "General" },
+  { id: "security", label: "Security" },
   { id: "integrations", label: "Integrations" },
   { id: "logs", label: "Logs & Audit" },
   { id: "system", label: "System & Updates" },
 ];
 
 export function SettingsPage({
+  username = "Admin",
   health = null,
   updateStatus = null,
   checkingUpdates = false,
@@ -72,6 +79,10 @@ export function SettingsPage({
   const [sysLogRetentionSaving, setSysLogRetentionSaving] = useState(false);
   const [sysLogRetentionError, setSysLogRetentionError] = useState<string | null>(null);
 
+  const [mfaStatus, setMfaStatus] = useState<MfaStatusResponse | null>(null);
+  const [mfaSetupOpen, setMfaSetupOpen] = useState(false);
+  const [mfaManageMode, setMfaManageMode] = useState<"regenerate" | "disable" | null>(null);
+
   const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>("general");
   const sectionRefs = useRef<Partial<Record<SettingsCategoryId, HTMLElement | null>>>({});
   const scrollLockUntilRef = useRef(0);
@@ -79,10 +90,11 @@ export function SettingsPage({
   async function loadStatus() {
     setLoading(true);
     try {
-      const [cfData, auditData, logData] = await Promise.all([
+      const [cfData, auditData, logData, mfaData] = await Promise.all([
         getCurseForgeSettings(),
         getAuditSettings(),
         getSystemLogStatus().catch(() => null),
+        getMfaStatus().catch(() => null),
       ]);
       setStatus(cfData);
       setAuditSettings(auditData);
@@ -90,6 +102,9 @@ export function SettingsPage({
       if (logData) {
         setSystemLogStatus(logData);
         setSysLogRetentionInput(String(logData.retention_days));
+      }
+      if (mfaData) {
+        setMfaStatus(mfaData);
       }
       setError(null);
     } catch (err) {
@@ -441,6 +456,105 @@ export function SettingsPage({
                 </div>
                 <ThemeSwitcher />
               </div>
+            </div>
+          </section>
+
+          {/* Category: Security */}
+          <section
+            id="settings-security"
+            data-settings-category="security"
+            ref={(el) => {
+              sectionRefs.current.security = el;
+            }}
+            className="scroll-mt-20 space-y-4 lg:scroll-mt-6"
+          >
+            <h2 className="text-sm font-semibold text-vp-muted">Security</h2>
+            <div className="rounded-2xl border border-vp-border bg-vp-surface p-4 sm:p-6">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-vp-border pb-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base font-semibold text-vp-text">
+                      Two-Factor Authentication (2FA)
+                    </h3>
+                    <HelpLink
+                      to="/docs/settings-audit-and-config#two-factor-authentication"
+                      label="Two-Factor Authentication"
+                      onNavigate={onOpenDocs}
+                    />
+                  </div>
+                  <p className="mt-1 text-sm text-vp-muted">
+                    Add an optional TOTP authenticator app (such as Aegis, Google Authenticator,
+                    Bitwarden, or 1Password) for two-step sign-in.
+                  </p>
+                </div>
+                {!loading && mfaStatus && (
+                  <span
+                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                      mfaStatus.enabled
+                        ? "bg-emerald-500/12 text-emerald-700 ring-1 ring-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30"
+                        : "bg-vp-surface-muted text-vp-muted ring-1 ring-vp-border-strong"
+                    }`}
+                  >
+                    {mfaStatus.enabled ? "Enabled" : "Not enabled"}
+                  </span>
+                )}
+              </div>
+
+              {mfaStatus?.enabled ? (
+                <div className="mt-4 space-y-4">
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-vp-muted">
+                    {mfaStatus.enabled_at && (
+                      <span>Enabled on {new Date(mfaStatus.enabled_at).toLocaleString()}</span>
+                    )}
+                    <span
+                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-medium ${
+                        mfaStatus.recovery_codes_remaining <= 2
+                          ? "bg-amber-500/12 text-amber-800 ring-1 ring-amber-500/35 dark:bg-amber-500/15 dark:text-amber-200"
+                          : "bg-vp-surface-muted text-vp-text-secondary ring-1 ring-vp-border-strong"
+                      }`}
+                    >
+                      {mfaStatus.recovery_codes_remaining} recovery{" "}
+                      {mfaStatus.recovery_codes_remaining === 1 ? "code" : "codes"} remaining
+                    </span>
+                  </div>
+
+                  {mfaStatus.recovery_codes_remaining <= 2 && (
+                    <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
+                      You have {mfaStatus.recovery_codes_remaining} unused recovery{" "}
+                      {mfaStatus.recovery_codes_remaining === 1 ? "code" : "codes"} left. Consider
+                      regenerating a fresh set.
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setMfaManageMode("regenerate")}
+                      className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
+                    >
+                      Regenerate Recovery Codes
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMfaManageMode("disable")}
+                      className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-sm font-medium text-rose-700 hover:bg-rose-500/20 dark:text-rose-200"
+                    >
+                      Disable 2FA
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-4">
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => setMfaSetupOpen(true)}
+                    className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
+                  >
+                    Enable 2FA
+                  </button>
+                </div>
+              )}
             </div>
           </section>
 
@@ -914,6 +1028,29 @@ export function SettingsPage({
           </section>
         </div>
       </div>
+
+      <MfaSetupModal
+        open={mfaSetupOpen}
+        username={username}
+        onClose={() => setMfaSetupOpen(false)}
+        onCompleted={() => {
+          setNotice("Two-factor authentication enabled.");
+          void loadStatus();
+        }}
+      />
+
+      {mfaManageMode && (
+        <MfaManageModal
+          open={true}
+          mode={mfaManageMode}
+          username={username}
+          onClose={() => setMfaManageMode(null)}
+          onCompleted={(msg) => {
+            setNotice(msg);
+            void loadStatus();
+          }}
+        />
+      )}
     </div>
   );
 }

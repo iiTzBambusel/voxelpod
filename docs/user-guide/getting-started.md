@@ -24,7 +24,7 @@ The top header stays visible across all authenticated views:
 
 Click your avatar initials in the top-right corner to open the account menu:
 
-- **Settings** — Appearance (Light, Dark, System theme), CurseForge API key, audit and system log retention, downloadable system logs, and update checks.
+- **Settings** — Appearance (Light, Dark, System theme), optional Two-Factor Authentication (2FA), CurseForge API key, audit and system log retention, downloadable system logs, and update checks.
 - **System Webhooks** — Global Discord webhook notifications for host resources, VoxelPod updates, and login security alerts.
 - **Sign out** — Ends your current browser session.
 - **Sign out all devices** — Revokes all active sessions for your account across every browser and device.
