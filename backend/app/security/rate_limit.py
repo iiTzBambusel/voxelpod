@@ -100,6 +100,11 @@ class AuthRateLimiter:
     SETUP_GLOBAL_FAILURE_LIMIT = 10
     SETUP_GLOBAL_WINDOW_SECONDS = 300
 
+    MFA_IP_LIMIT = 10
+    MFA_IP_WINDOW_SECONDS = 60
+    MFA_USER_FAILURE_LIMIT = 5
+    MFA_USER_WINDOW_SECONDS = 300
+
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._limiter = SlidingWindowRateLimiter(clock=clock)
 
@@ -168,3 +173,40 @@ class AuthRateLimiter:
             "global",
             window_seconds=self.SETUP_GLOBAL_WINDOW_SECONDS,
         )
+
+    async def check_mfa(self, client_ip: str, subject_key: str) -> tuple[bool, int]:
+        """Check per-IP attempt limit and per-subject failure limit for 2FA verification."""
+        ip_ok, ip_retry = await self._limiter.check_and_record(
+            "mfa_ip",
+            client_ip,
+            limit=self.MFA_IP_LIMIT,
+            window_seconds=self.MFA_IP_WINDOW_SECONDS,
+        )
+        if not ip_ok:
+            return False, ip_retry
+
+        if subject_key:
+            user_ok, user_retry = await self._limiter.check_only(
+                "mfa_user_fail",
+                subject_key,
+                limit=self.MFA_USER_FAILURE_LIMIT,
+                window_seconds=self.MFA_USER_WINDOW_SECONDS,
+            )
+            if not user_ok:
+                return False, user_retry
+
+        return True, 0
+
+    async def record_mfa_failure(self, subject_key: str) -> None:
+        """Record a failed 2FA verification attempt."""
+        if subject_key:
+            await self._limiter.record(
+                "mfa_user_fail",
+                subject_key,
+                window_seconds=self.MFA_USER_WINDOW_SECONDS,
+            )
+
+    async def reset_mfa_failures(self, subject_key: str) -> None:
+        """Clear failed 2FA verification attempts after success."""
+        if subject_key:
+            await self._limiter.reset("mfa_user_fail", subject_key)

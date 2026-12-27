@@ -191,6 +191,26 @@ async def revoke_all_user_sessions(db: AsyncSession, user_id: int) -> int:
     return int(result.rowcount or 0)
 
 
+async def revoke_other_user_sessions(
+    db: AsyncSession,
+    user_id: int,
+    *,
+    keep_session_id: int,
+) -> int:
+    """Delete all active sessions for a user except the current session."""
+    result = cast(
+        CursorResult[Any],
+        await db.execute(
+            delete(UserSession).where(
+                UserSession.user_id == user_id,
+                UserSession.id != keep_session_id,
+            )
+        ),
+    )
+    await db.flush()
+    return int(result.rowcount or 0)
+
+
 async def reset_user_password(
     db: AsyncSession,
     *,

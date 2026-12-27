@@ -122,6 +122,11 @@ async def complete_initial_setup(
 
     set_session_cookie(response, raw_token, request, settings)
     return AuthResponse(
-        user=UserOut(id=user.id, username=user.username, role=user.role),
+        user=UserOut(
+            id=user.id,
+            username=user.username,
+            role=user.role,
+            mfa_enabled=user.mfa_enabled,
+        ),
         csrf_token=session_obj.csrf_token,
     )

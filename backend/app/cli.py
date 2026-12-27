@@ -9,8 +9,11 @@ import os
 import sys
 from pathlib import Path
 
+from sqlalchemy import select
+
 from app.config import Settings
 from app.db.session import create_db_engine, create_session_factory, run_migrations
+from app.models.auth import User
 from app.security.crypto import (
     MasterKeyError,
     SecretCipher,
@@ -21,7 +24,8 @@ from app.security.crypto import (
 )
 from app.security.paths import ensure_data_directories
 from app.services.audit import AuditService, record_audit_event_sync
-from app.services.auth import reset_user_password
+from app.services.auth import normalize_username, reset_user_password
+from app.services.mfa import disable_user_mfa
 from app.services.secrets import rotate_database_secrets
 
 
@@ -182,6 +186,66 @@ def _cmd_reset_password(args: argparse.Namespace) -> int:
     return 0
 
 
+async def _disable_mfa_async(
+    settings: Settings,
+    username: str,
+) -> tuple[bool, bool, int, str] | None:
+    ensure_data_directories(settings.data_dir)
+    run_migrations(settings.sync_database_url)
+    engine = create_db_engine(settings.database_url)
+    try:
+        session_factory = create_session_factory(engine)
+        async with session_factory() as db:
+            normalized = normalize_username(username)
+            result = await db.execute(select(User).where(User.username_normalized == normalized))
+            user = result.scalar_one_or_none()
+            if user is None:
+                return None
+
+            was_enabled, revoked = await disable_user_mfa(db, user, revoke_sessions=True)
+            if was_enabled:
+                audit_service = AuditService(session_factory=session_factory, settings=settings)
+                await audit_service.record(
+                    category="security",
+                    action="cli.disable_mfa",
+                    outcome="success",
+                    actor_type="cli",
+                    actor_name="voxelpod-cli",
+                    target_type="user",
+                    target_id=user.id,
+                    target_label=user.username,
+                    summary=(
+                        f"Disabled 2FA and revoked {revoked} session(s) "
+                        f"for '{user.username}' via CLI"
+                    ),
+                    details={"revoked_sessions": revoked},
+                    db=db,
+                )
+            await db.commit()
+            return True, was_enabled, revoked, user.username
+    finally:
+        await engine.dispose()
+
+
+def _cmd_disable_mfa(args: argparse.Namespace) -> int:
+    settings = Settings(data_dir=args.data_dir) if args.data_dir else Settings()
+    outcome = asyncio.run(_disable_mfa_async(settings, args.username))
+    if outcome is None:
+        sys.stderr.write(f"Error: User '{args.username}' not found.\n")
+        return 1
+
+    _, was_enabled, revoked, resolved_username = outcome
+    if not was_enabled:
+        sys.stdout.write(f"Two-factor authentication is not enabled for '{resolved_username}'.\n")
+        return 0
+
+    sys.stdout.write(
+        f"Disabled two-factor authentication for '{resolved_username}' "
+        f"and revoked {revoked} active session(s).\n"
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Create the CLI argument parser."""
     parser = argparse.ArgumentParser(
@@ -249,6 +313,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="Read the new password from standard input instead of prompting interactively.",
     )
     rst_parser.set_defaults(func=_cmd_reset_password)
+
+    mfa_parser = subparsers.add_parser(
+        "disable-mfa",
+        help="Emergency recovery: disable TOTP 2FA for a user and revoke active sessions.",
+    )
+    mfa_parser.add_argument("username", type=str, help="Username whose 2FA should be disabled.")
+    mfa_parser.add_argument(
+        "--data-dir",
+        type=Path,
+        default=None,
+        help="Override VOXELPOD_DATA_DIR.",
+    )
+    mfa_parser.set_defaults(func=_cmd_disable_mfa)
 
     return parser
 

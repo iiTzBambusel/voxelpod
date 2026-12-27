@@ -100,3 +100,29 @@ async def test_two_tier_login_rate_limiting_and_recovery(
     allowed_11th, retry_11th = await ip_limiter.check_login("203.0.113.10", "user99")
     assert allowed_11th is False
     assert retry_11th >= 1
+
+
+async def test_mfa_rate_limiting_buckets() -> None:
+    clock = FakeClock()
+    limiter = AuthRateLimiter(clock=clock)
+
+    for _ in range(5):
+        allowed, _ = await limiter.check_mfa("198.51.100.1", "admin")
+        assert allowed is True
+        await limiter.record_mfa_failure("admin")
+
+    blocked, retry = await limiter.check_mfa("198.51.100.2", "admin")
+    assert blocked is False
+    assert retry >= 1
+
+    await limiter.reset_mfa_failures("admin")
+    allowed_after_reset, _ = await limiter.check_mfa("198.51.100.2", "admin")
+    assert allowed_after_reset is True
+
+    ip_limiter = AuthRateLimiter(clock=clock)
+    for idx in range(10):
+        allowed, _ = await ip_limiter.check_mfa("203.0.113.50", f"user{idx}")
+        assert allowed is True
+    ip_blocked, ip_retry = await ip_limiter.check_mfa("203.0.113.50", "user99")
+    assert ip_blocked is False
+    assert ip_retry >= 1

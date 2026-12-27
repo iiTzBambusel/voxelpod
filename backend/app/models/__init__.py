@@ -2,7 +2,7 @@
 
 from app.db.base import AppMeta, Base
 from app.models.audit import AuditLog
-from app.models.auth import User, UserSession
+from app.models.auth import MfaLoginChallenge, MfaRecoveryCode, User, UserSession
 from app.models.backup import Backup, BackupConfig, ServerSchedule
 from app.models.secret import AppSecret
 from app.models.server import Server
@@ -15,6 +15,8 @@ __all__ = [
     "Backup",
     "BackupConfig",
     "Base",
+    "MfaLoginChallenge",
+    "MfaRecoveryCode",
     "Server",
     "ServerSchedule",
     "User",
