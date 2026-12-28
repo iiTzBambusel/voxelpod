@@ -14,7 +14,6 @@ from typing import Annotated, Any
 from fastapi import (
     APIRouter,
     Depends,
-    HTTPException,
     Query,
     Request,
     Response,
@@ -25,6 +24,7 @@ from fastapi import (
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import Settings
+from app.errors import AppHTTPException, ErrorCode
 from app.models.server import Server
 from app.providers.base import SUPPORTED_MC_TYPES, ProviderError, ServerProvider
 from app.schemas.server import (
@@ -93,9 +93,10 @@ def _validate_id_or_404(server_id: str) -> str:
     try:
         return validate_server_id(server_id)
     except PathSecurityError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Server not found.",
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
         ) from exc
 
 
@@ -235,8 +236,18 @@ async def create_server(
     manager = _get_manager(request)
     try:
         server = await manager.create_server(payload)
-    except (PortConflictError, ServerConflictError) as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except PortConflictError as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_PORT_CONFLICT,
+        ) from exc
+    except ServerConflictError as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_CONFLICT,
+        ) from exc
     await _get_audit(request).record_from_request(
         request,
         category="server",
@@ -277,9 +288,10 @@ async def get_servers_overview_metrics(
             try:
                 parsed_ids.append(validate_server_id(cleaned))
             except PathSecurityError as exc:
-                raise HTTPException(
+                raise AppHTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="Invalid server ID in server_ids filter.",
+                    error_code=ErrorCode.SERVERS_INVALID_ID_FILTER,
                 ) from exc
     metrics_service: ServerOverviewMetricsService = request.app.state.server_metrics
     return await metrics_service.get_overview_metrics(parsed_ids)
@@ -296,7 +308,11 @@ async def reorder_servers(
     try:
         ordered = await manager.reorder_servers(payload.server_ids)
     except ServerConflictError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_CONFLICT,
+        ) from exc
     await _get_audit(request).record_from_request(
         request,
         category="server",
@@ -324,7 +340,11 @@ async def get_server(
     try:
         server = await manager.get_server(clean_id)
     except ServerNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
     return _serialize_server_detail(server, request.app.state.settings.data_dir)
 
 
@@ -341,11 +361,29 @@ async def update_server(
     try:
         server = await manager.update_server(clean_id, payload)
     except ServerNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
     except ServerUpgradeValidationError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    except (PortConflictError, ServerConflictError) as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_UPGRADE_VALIDATION,
+        ) from exc
+    except PortConflictError as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_PORT_CONFLICT,
+        ) from exc
+    except ServerConflictError as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_CONFLICT,
+        ) from exc
     summary = f"Updated server '{server.name}'"
     details: dict[str, Any] = {"changed_fields": sorted(payload.model_fields_set)}
     if payload.skip_pre_upgrade_backup:
@@ -382,17 +420,30 @@ async def delete_server(
     try:
         existing = await manager.get_server(clean_id)
     except ServerNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
     try:
         await manager.delete_server(clean_id, delete_data=delete_data)
     except ServerNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
     except ServerConflictError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_CONFLICT,
+        ) from exc
     except ServerOperationError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(exc),
+            error_code=ErrorCode.SERVERS_OPERATION_FAILED,
         ) from exc
     await _get_audit(request).record_from_request(
         request,
@@ -424,11 +475,23 @@ async def start_server(
     try:
         server = await manager.start_server(clean_id)
     except ServerNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
     except ServerConflictError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_CONFLICT,
+        ) from exc
     except ServerOperationError as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_OPERATION_FAILED,
+        ) from exc
     await _get_audit(request).record_from_request(
         request,
         category="server",
@@ -458,11 +521,23 @@ async def stop_server(
     try:
         server = await manager.stop_server(clean_id)
     except ServerNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
     except ServerConflictError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_CONFLICT,
+        ) from exc
     except ServerOperationError as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_OPERATION_FAILED,
+        ) from exc
     await _get_audit(request).record_from_request(
         request,
         category="server",
@@ -492,11 +567,23 @@ async def restart_server(
     try:
         server = await manager.restart_server(clean_id)
     except ServerNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
     except ServerConflictError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_CONFLICT,
+        ) from exc
     except ServerOperationError as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_OPERATION_FAILED,
+        ) from exc
     await _get_audit(request).record_from_request(
         request,
         category="server",
@@ -527,11 +614,23 @@ async def send_command(
     try:
         output, executed_at = await manager.execute_rcon_command(clean_id, payload.command)
     except ServerNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
     except ServerConflictError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_CONFLICT,
+        ) from exc
     except ServerOperationError as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_OPERATION_FAILED,
+        ) from exc
     safe_command = sanitize_rcon_command(payload.command)
     await _get_audit(request).record_from_request(
         request,
@@ -562,7 +661,11 @@ async def get_server_stats(
     try:
         return await manager.get_server_stats(clean_id)
     except ServerNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
 
 
 @router.get("/{server_id}/config", response_model=ServerConfigResponse)
@@ -577,9 +680,17 @@ async def get_server_config(
     try:
         return await manager.get_server_config(clean_id)
     except ServerNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
     except (ConfigValidationError, PathSecurityError) as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_CONFIG_INVALID,
+        ) from exc
 
 
 @router.put("/{server_id}/config", response_model=ServerConfigResponse)
@@ -595,15 +706,34 @@ async def update_server_config(
     try:
         result = await manager.update_server_config(clean_id, payload)
     except ServerNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
     except ServerConflictError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
-    except (ManagedPropertyError, ConfigValidationError, PathSecurityError) as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_CONFLICT,
+        ) from exc
+    except ManagedPropertyError as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_MANAGED_PROPERTY_LOCKED,
+        ) from exc
+    except (ConfigValidationError, PathSecurityError) as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_CONFIG_INVALID,
+        ) from exc
     except ServerOperationError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(exc),
+            error_code=ErrorCode.SERVERS_OPERATION_FAILED,
         ) from exc
     changed_keys = sorted(payload.properties.keys())
     await _get_audit(request).record_from_request(

@@ -5,10 +5,11 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from fastapi.responses import StreamingResponse
 
 from app.config import Settings
+from app.errors import AppHTTPException, ErrorCode
 from app.schemas.audit import AuditCategory, AuditLogListResponse, AuditOutcome
 from app.security.dependencies import AuthContext, require_auth
 from app.security.paths import PathSecurityError, validate_server_id
@@ -23,9 +24,10 @@ def _validate_server_id_filter(server_id: str | None) -> str | None:
     try:
         return validate_server_id(server_id.strip())
     except PathSecurityError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Invalid server_id filter.",
+            error_code=ErrorCode.AUDIT_INVALID_SERVER_FILTER,
         ) from exc
 
 

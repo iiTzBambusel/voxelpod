@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, Request, Response, status
 
+from app.errors import AppHTTPException, ErrorCode
 from app.schemas.backup import (
     ServerScheduleCreateRequest,
     ServerScheduleOut,
@@ -37,9 +38,10 @@ def _validate_server_or_404(server_id: str) -> str:
     try:
         return validate_server_id(server_id)
     except PathSecurityError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Server not found.",
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
         ) from exc
 
 
@@ -47,9 +49,10 @@ def _validate_schedule_or_404(schedule_id: str) -> str:
     try:
         return validate_schedule_id(schedule_id)
     except PathSecurityError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Schedule not found.",
+            error_code=ErrorCode.SCHEDULES_NOT_FOUND,
         ) from exc
 
 
@@ -65,7 +68,11 @@ async def list_schedules(
     try:
         return await manager.list_schedules(clean_server_id)
     except ServerNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
 
 
 @router.post("", response_model=ServerScheduleOut, status_code=status.HTTP_201_CREATED)
@@ -81,18 +88,27 @@ async def create_schedule(
         try:
             validate_backup_config_id(payload.backup_config_id)
         except PathSecurityError as exc:
-            raise HTTPException(
+            raise AppHTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=str(exc),
+                error_code=ErrorCode.SCHEDULES_INVALID_BACKUP_CONFIG,
             ) from exc
 
     manager = _get_schedule_manager(request)
     try:
         created = await manager.create_schedule(clean_server_id, payload)
     except ServerNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
     except ServerConflictError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            error_code=ErrorCode.SCHEDULES_CONFLICT,
+        ) from exc
     await _get_audit(request).record_from_request(
         request,
         category="schedule",
@@ -126,18 +142,33 @@ async def update_schedule(
         try:
             validate_backup_config_id(payload.backup_config_id)
         except PathSecurityError as exc:
-            raise HTTPException(
+            raise AppHTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=str(exc),
+                error_code=ErrorCode.SCHEDULES_INVALID_BACKUP_CONFIG,
             ) from exc
 
     manager = _get_schedule_manager(request)
     try:
         updated = await manager.update_schedule(clean_server_id, clean_schedule_id, payload)
-    except (ServerNotFoundError, ScheduleNotFoundError) as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ServerNotFoundError as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
+    except ScheduleNotFoundError as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SCHEDULES_NOT_FOUND,
+        ) from exc
     except ServerConflictError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            error_code=ErrorCode.SCHEDULES_CONFLICT,
+        ) from exc
     await _get_audit(request).record_from_request(
         request,
         category="schedule",
@@ -169,8 +200,18 @@ async def delete_schedule(
     manager = _get_schedule_manager(request)
     try:
         await manager.delete_schedule(clean_server_id, clean_schedule_id)
-    except (ServerNotFoundError, ScheduleNotFoundError) as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ServerNotFoundError as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
+    except ScheduleNotFoundError as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SCHEDULES_NOT_FOUND,
+        ) from exc
     await _get_audit(request).record_from_request(
         request,
         category="schedule",

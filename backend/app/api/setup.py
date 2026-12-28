@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import Settings
+from app.errors import AppHTTPException, ErrorCode
 from app.schemas.auth import AuthResponse, SetupRequest, SetupStatusResponse, UserOut
 from app.security.dependencies import set_session_cookie
 from app.security.network import get_client_ip, verify_request_origin
@@ -39,9 +40,10 @@ async def complete_initial_setup(
     """Verify the one-time setup token and create the initial administrator account."""
     settings: Settings = request.app.state.settings
     if not verify_request_origin(request, settings):
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid request origin.",
+            error_code=ErrorCode.AUTH_INVALID_ORIGIN,
         )
 
     rate_limiter: AuthRateLimiter = request.app.state.rate_limiter
@@ -58,9 +60,11 @@ async def complete_initial_setup(
             summary="Rate-limited initial setup attempt",
             details={"reason": "rate_limited", "retry_after": retry_after},
         )
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many setup attempts. Please try again later.",
+            error_code=ErrorCode.SETUP_RATE_LIMITED,
+            error_params={"seconds": retry_after},
             headers={"Retry-After": str(retry_after)},
         )
 
@@ -95,9 +99,10 @@ async def complete_initial_setup(
             )
             await db.commit()
     except SetupAlreadyCompletedError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Initial setup has already been completed.",
+            error_code=ErrorCode.SETUP_ALREADY_COMPLETED,
         ) from exc
     except InvalidSetupTokenError as exc:
         await rate_limiter.record_setup_failure()
@@ -110,14 +115,16 @@ async def complete_initial_setup(
             summary="Rejected initial setup attempt with invalid setup token",
             details={"reason": "invalid_token"},
         )
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid setup token.",
+            error_code=ErrorCode.SETUP_INVALID_TOKEN,
         ) from exc
     except ValueError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
+            error_code=ErrorCode.SETUP_VALIDATION_ERROR,
         ) from exc
 
     set_session_cookie(response, raw_token, request, settings)

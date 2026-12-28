@@ -36,6 +36,8 @@ FROM backend-base AS test
 COPY backend/requirements-dev.txt /app/backend/requirements-dev.txt
 RUN pip install --no-cache-dir -r /app/backend/requirements-dev.txt
 COPY backend/tests /app/backend/tests
+COPY frontend/src/i18n/locales/en/errors.json /app/frontend/src/i18n/locales/en/errors.json
+COPY frontend/src/i18n/locales/de/errors.json /app/frontend/src/i18n/locales/de/errors.json
 
 FROM backend-base AS runtime
 ARG VOXELPOD_UID=1000

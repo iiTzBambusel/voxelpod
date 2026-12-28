@@ -5,8 +5,9 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, Request, Response, status
 
+from app.errors import AppHTTPException, ErrorCode
 from app.schemas.player import (
     PlayerActionResponse,
     PlayerReasonRequest,
@@ -50,9 +51,10 @@ def _validate_server_or_404(server_id: str) -> str:
     try:
         return validate_server_id(server_id)
     except PathSecurityError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Server not found.",
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
         ) from exc
 
 
@@ -63,25 +65,35 @@ async def _run_player_action(
     clean_id = _validate_server_or_404(server_id)
     try:
         return await action(clean_id)
-    except (ServerNotFoundError, PlayerNotFoundError, PathSecurityError) as exc:
-        raise HTTPException(
+    except ServerNotFoundError as exc:
+        raise AppHTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
+    except (PlayerNotFoundError, PathSecurityError) as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.PLAYERS_NOT_FOUND,
         ) from exc
     except ServerConflictError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
+            error_code=ErrorCode.SERVERS_CONFLICT,
         ) from exc
     except PlayerValidationError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
+            error_code=ErrorCode.PLAYERS_VALIDATION_ERROR,
         ) from exc
     except (ServerOperationError, PlayerUpstreamError) as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),
+            error_code=ErrorCode.PLAYERS_UPSTREAM_ERROR,
         ) from exc
 
 
@@ -96,15 +108,23 @@ async def get_server_players(
     manager = _get_player_manager(request)
     try:
         return await manager.get_players(clean_id)
-    except (ServerNotFoundError, PathSecurityError) as exc:
-        raise HTTPException(
+    except ServerNotFoundError as exc:
+        raise AppHTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
+    except PathSecurityError as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.PLAYERS_NOT_FOUND,
         ) from exc
     except PlayerValidationError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
+            error_code=ErrorCode.PLAYERS_VALIDATION_ERROR,
         ) from exc
 
 
@@ -367,17 +387,19 @@ async def get_player_avatar(
     try:
         clean_uuid = normalize_mc_uuid(player_uuid)
     except ValueError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Player avatar not found.",
+            error_code=ErrorCode.PLAYERS_AVATAR_NOT_FOUND,
         ) from exc
 
     mojang = _get_mojang_service(request)
     png_bytes = await mojang.get_skin_png(clean_uuid)
     if png_bytes is None:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Player avatar not found.",
+            error_code=ErrorCode.PLAYERS_AVATAR_NOT_FOUND,
         )
 
     return Response(
