@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError } from "../api/client";
 import {
   fetchServerMeta,
   getServer,
@@ -7,6 +6,9 @@ import {
   startServer,
   stopServer,
 } from "../api/servers";
+import { translateApiError } from "../i18n/apiErrors";
+import { useI18n } from "../i18n/I18nContext";
+import { renderRichText } from "../i18n/richText";
 import { BackupsPanel } from "../components/BackupsPanel";
 import { ConfigEditorPanel } from "../components/ConfigEditorPanel";
 import { ConsolePanel } from "../components/ConsolePanel";
@@ -22,7 +24,7 @@ import { StartOvercommitModal } from "../components/StartOvercommitModal";
 import { WebhooksPanel } from "../components/WebhooksPanel";
 import type { HostMemorySummary, Server, ServerMetaResponse } from "../types/server";
 import { formatServerType, resolveDisplayVersion } from "../utils/format";
-import { getJvmPresetBadgeLabel } from "../utils/jvmPresets";
+import { getJvmPresetMeta } from "../utils/jvmPresets";
 
 interface ServerDetailPageProps {
   serverId: string;
@@ -37,6 +39,7 @@ export function ServerDetailPage({
   onOpenAudit,
   onOpenDocs,
 }: ServerDetailPageProps) {
+  const { t } = useI18n();
   const [server, setServer] = useState<Server | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -63,12 +66,12 @@ export function ServerDetailPage({
     "console" | "players" | "files" | "backups" | "schedules" | "webhooks",
     string
   > = {
-    console: "Console",
-    players: "Players",
-    files: "Files",
-    backups: "Backups",
-    schedules: "Schedules",
-    webhooks: "Webhooks",
+    console: t("server.detail.tab_console"),
+    players: t("server.detail.tab_players"),
+    files: t("server.detail.tab_files"),
+    backups: t("server.detail.tab_backups"),
+    schedules: t("server.detail.tab_schedules"),
+    webhooks: t("server.detail.tab_webhooks"),
   };
 
   const loadServer = useCallback(
@@ -90,18 +93,14 @@ export function ServerDetailPage({
         }
         setError(null);
       } catch (err) {
-        if (err instanceof ApiError) {
-          setError(err.message);
-        } else {
-          setError("Failed to load server details.");
-        }
+        setError(translateApiError(err, t, "server.detail.err_load"));
       } finally {
         if (!silent) {
           setLoading(false);
         }
       }
     },
-    [serverId],
+    [serverId, t],
   );
 
   useEffect(() => {
@@ -152,11 +151,13 @@ export function ServerDetailPage({
       setServer(updated);
       setOvercommitPrompt(null);
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError(`Failed to ${action} server.`);
-      }
+      const fallbackKey =
+        action === "start"
+          ? "server.detail.err_action_start"
+          : action === "stop"
+            ? "server.detail.err_action_stop"
+            : "server.detail.err_action_restart";
+      setError(translateApiError(err, t, fallbackKey));
     } finally {
       setBusy(false);
     }
@@ -165,7 +166,7 @@ export function ServerDetailPage({
   if (loading && !server) {
     return (
       <div className="rounded-2xl border border-vp-border bg-vp-surface p-8 text-center text-sm text-vp-muted">
-        Loading server...
+        {t("server.detail.loading")}
       </div>
     );
   }
@@ -178,13 +179,13 @@ export function ServerDetailPage({
           onClick={onBack}
           className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-sm text-vp-text-secondary hover:bg-vp-elevated"
         >
-          &larr; Back to Dashboard
+          &larr; {t("server.detail.back_to_dashboard")}
         </button>
         <div
           role="alert"
           className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-4 text-sm text-rose-700 dark:text-rose-200"
         >
-          {error ?? "Server not found."}
+          {error ?? t("server.detail.not_found")}
         </div>
       </div>
     );
@@ -192,6 +193,7 @@ export function ServerDetailPage({
 
   const locked = server.active_operation !== "none" || busy;
   const isRunning = server.runtime_state === "running" || server.runtime_state === "starting";
+  const presetBadgeLabel = getJvmPresetMeta(server.jvm_flags_preset, t).badgeLabel;
 
   return (
     <div className="space-y-5">
@@ -202,7 +204,7 @@ export function ServerDetailPage({
             onClick={onBack}
             className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
           >
-            &larr; Servers
+            &larr; {t("server.detail.back_to_servers")}
           </button>
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
@@ -215,10 +217,11 @@ export function ServerDetailPage({
               <OperationBadge operation={server.active_operation} />
             </div>
             <p className="mt-0.5 font-mono text-xs text-vp-muted">
-              {server.id} · Port :{server.host_port} · {formatServerType(server.mc_type)}
+              {server.id} · {t("server.detail.port_label", { port: server.host_port })} ·{" "}
+              {formatServerType(server.mc_type)}
               {server.modpack_platform
-                ? ` · ${server.modpack_name ?? server.modpack_project_id} (${server.modpack_version_name ?? "Latest"})`
-                : ` ${resolveDisplayVersion(server.mc_version, server.detected_mc_version).primary}`}
+                ? ` · ${server.modpack_name ?? server.modpack_project_id} (${server.modpack_version_name ?? t("common.format.latest")})`
+                : ` ${resolveDisplayVersion(server.mc_version, server.detected_mc_version, t).primary}`}
             </p>
           </div>
         </div>
@@ -232,7 +235,7 @@ export function ServerDetailPage({
                 onClick={() => void handleAction("stop")}
                 className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-sm font-medium text-amber-800 hover:bg-amber-500/20 disabled:opacity-40 dark:text-amber-200"
               >
-                Stop
+                {t("server.detail.action_stop")}
               </button>
               <button
                 type="button"
@@ -240,7 +243,7 @@ export function ServerDetailPage({
                 onClick={() => void handleAction("restart")}
                 className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3.5 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
               >
-                Restart
+                {t("server.detail.action_restart")}
               </button>
             </>
           ) : (
@@ -250,7 +253,7 @@ export function ServerDetailPage({
               onClick={() => void handleAction("start")}
               className="rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
             >
-              Start
+              {t("server.detail.action_start")}
             </button>
           )}
           <button
@@ -259,7 +262,7 @@ export function ServerDetailPage({
             onClick={() => setEditOpen(true)}
             className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3.5 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
           >
-            Edit
+            {t("server.detail.action_edit")}
           </button>
           {onOpenAudit && (
             <button
@@ -267,7 +270,7 @@ export function ServerDetailPage({
               onClick={() => onOpenAudit(server.id)}
               className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3.5 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
             >
-              Audit Log
+              {t("server.detail.action_audit")}
             </button>
           )}
           <button
@@ -276,7 +279,7 @@ export function ServerDetailPage({
             onClick={() => setDeleteOpen(true)}
             className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 py-2 text-sm font-medium text-rose-700 hover:bg-rose-500/20 disabled:opacity-40 dark:text-rose-200"
           >
-            Delete
+            {t("server.detail.action_delete")}
           </button>
         </div>
       </div>
@@ -296,7 +299,9 @@ export function ServerDetailPage({
           className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-sm text-rose-700 dark:text-rose-200"
         >
           <span className="font-semibold">
-            {server.last_oom_killed ? "Out of Memory (OOMKilled):" : "Last server error:"}
+            {server.last_oom_killed
+              ? t("server.detail.oom_title")
+              : t("server.detail.last_error_title")}
           </span>{" "}
           {server.last_error}
           {server.last_oom_killed && onOpenDocs && (
@@ -313,14 +318,15 @@ export function ServerDetailPage({
                 }}
                 className="font-medium underline hover:opacity-80"
               >
-                Troubleshoot OOMKilled &rarr;
+                {t("server.detail.troubleshoot_oom")} &rarr;
               </a>
             </>
           )}
           {server.pre_upgrade_backup_failed && (
             <span className="mt-1 block text-xs">
-              Free up disk space and retry the upgrade, or open <strong>Edit</strong> to upgrade
-              without a pre-upgrade backup at your own risk.
+              {renderRichText(t("server.detail.pre_upgrade_failed_hint"), {
+                bold: (content) => <strong>{content}</strong>,
+              })}
             </span>
           )}
         </div>
@@ -329,7 +335,9 @@ export function ServerDetailPage({
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-xl border border-vp-border bg-vp-surface p-3.5">
           <dt className="text-xs font-medium text-vp-muted">
-            {server.modpack_platform ? "Modpack" : "Server Type"}
+            {server.modpack_platform
+              ? t("server.detail.meta_modpack")
+              : t("server.detail.meta_server_type")}
           </dt>
           <dd className="mt-1 text-sm font-medium text-vp-text">
             {server.modpack_platform
@@ -339,20 +347,26 @@ export function ServerDetailPage({
         </div>
         <div className="rounded-xl border border-vp-border bg-vp-surface p-3.5">
           <dt className="text-xs font-medium text-vp-muted">
-            {server.modpack_platform ? "Modpack Version" : "Minecraft Version"}
+            {server.modpack_platform
+              ? t("server.detail.meta_modpack_version")
+              : t("server.detail.meta_mc_version")}
           </dt>
           <dd className="mt-1 flex items-center gap-2 text-sm font-medium text-vp-text">
             {server.modpack_platform ? (
-              <span>{server.modpack_version_name ?? "Latest"}</span>
+              <span>{server.modpack_version_name ?? t("common.format.latest")}</span>
             ) : (
               (() => {
-                const ver = resolveDisplayVersion(server.mc_version, server.detected_mc_version);
+                const ver = resolveDisplayVersion(
+                  server.mc_version,
+                  server.detected_mc_version,
+                  t,
+                );
                 return (
                   <>
                     <span>{ver.primary}</span>
                     {ver.isLatestTag && (
                       <span className="rounded bg-vp-surface-muted px-1.5 py-0.5 text-[11px] font-normal text-vp-muted">
-                        Auto-Latest
+                        {t("server.detail.meta_auto_latest")}
                       </span>
                     )}
                   </>
@@ -362,18 +376,22 @@ export function ServerDetailPage({
           </dd>
         </div>
         <div className="rounded-xl border border-vp-border bg-vp-surface p-3.5">
-          <dt className="text-xs font-medium text-vp-muted">Memory Limit</dt>
+          <dt className="text-xs font-medium text-vp-muted">
+            {t("server.detail.meta_memory_limit")}
+          </dt>
           <dd className="mt-1 flex flex-wrap items-center gap-2 text-sm font-medium text-vp-text">
             <span>{server.memory_mb} MB</span>
-            {getJvmPresetBadgeLabel(server.jvm_flags_preset) && (
+            {presetBadgeLabel && (
               <span className="rounded bg-vp-accent-soft px-1.5 py-0.5 text-[11px] font-medium text-vp-accent">
-                {getJvmPresetBadgeLabel(server.jvm_flags_preset)}
+                {presetBadgeLabel}
               </span>
             )}
           </dd>
         </div>
         <div className="rounded-xl border border-vp-border bg-vp-surface p-3.5">
-          <dt className="text-xs font-medium text-vp-muted">Host Port</dt>
+          <dt className="text-xs font-medium text-vp-muted">
+            {t("server.detail.meta_host_port")}
+          </dt>
           <dd className="mt-1 font-mono text-sm font-medium text-vp-text">:{server.host_port}</dd>
         </div>
       </dl>
@@ -398,18 +416,18 @@ export function ServerDetailPage({
 
       <div
         role="tablist"
-        aria-label="Server sections"
+        aria-label={t("server.detail.tabs_aria")}
         className="flex items-center gap-1 overflow-x-auto border-b border-vp-border pb-2"
       >
         {(
           [
-            { id: "console", label: "Console" },
-            { id: "players", label: "Players" },
-            { id: "files", label: "Files" },
-            { id: "config", label: "Config" },
-            { id: "backups", label: "Backups" },
-            { id: "schedules", label: "Schedules" },
-            { id: "webhooks", label: "Webhooks" },
+            { id: "console", labelKey: "server.detail.tab_console" },
+            { id: "players", labelKey: "server.detail.tab_players" },
+            { id: "files", labelKey: "server.detail.tab_files" },
+            { id: "config", labelKey: "server.detail.tab_config" },
+            { id: "backups", labelKey: "server.detail.tab_backups" },
+            { id: "schedules", labelKey: "server.detail.tab_schedules" },
+            { id: "webhooks", labelKey: "server.detail.tab_webhooks" },
           ] as const
         ).map((tab) => (
           <button
@@ -429,7 +447,7 @@ export function ServerDetailPage({
                 : "text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
             }`}
           >
-            {tab.label}
+            {t(tab.labelKey)}
           </button>
         ))}
       </div>

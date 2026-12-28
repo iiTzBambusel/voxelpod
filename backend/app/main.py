@@ -8,9 +8,11 @@ import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Request, Response, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
 
 from app import __version__
 from app.api.audit import router as audit_router
@@ -30,6 +32,7 @@ from app.api.updates import router as updates_router
 from app.api.webhooks import server_webhooks_router, system_webhooks_router
 from app.config import Settings
 from app.db.session import create_db_engine, create_session_factory, run_migrations
+from app.errors import AppHTTPException, ErrorCode, sanitize_validation_errors
 from app.providers.base import ProviderError, ServerProvider
 from app.providers.docker_itzg import DockerItzgProvider
 from app.security.crypto import SecretCipher, load_master_key
@@ -305,6 +308,36 @@ def create_app(
         lifespan=lifespan,
     )
 
+    @app.exception_handler(AppHTTPException)
+    async def app_http_exception_handler(
+        _request: Request,
+        exc: AppHTTPException,
+    ) -> JSONResponse:
+        content: dict[str, Any] = {
+            "detail": exc.detail,
+            "error_code": str(exc.error_code),
+        }
+        if exc.error_params:
+            content["error_params"] = exc.error_params
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=content,
+            headers=exc.headers,
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def request_validation_exception_handler(
+        _request: Request,
+        exc: RequestValidationError,
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            content={
+                "detail": sanitize_validation_errors(exc.errors()),
+                "error_code": str(ErrorCode.VALIDATION_FAILED),
+            },
+        )
+
     @app.middleware("http")
     async def add_security_headers(
         request: Request,
@@ -369,19 +402,31 @@ def _mount_spa(app: FastAPI, static_root: Path) -> None:
     @app.get("/{full_path:path}", include_in_schema=False)
     async def serve_spa(full_path: str) -> FileResponse:
         if full_path.startswith("api/") or full_path == "api":
-            raise HTTPException(status_code=404, detail="Not found")
+            raise AppHTTPException(
+                404,
+                detail="Not found",
+                error_code=ErrorCode.COMMON_NOT_FOUND,
+            )
 
         if full_path:
             try:
                 candidate = resolve_within_root(static_root, full_path, allow_symlinks=False)
             except PathSecurityError as exc:
-                raise HTTPException(status_code=404, detail="Not found") from exc
+                raise AppHTTPException(
+                    404,
+                    detail="Not found",
+                    error_code=ErrorCode.COMMON_NOT_FOUND,
+                ) from exc
             if candidate.is_file():
                 return FileResponse(candidate)
 
         if index_file.is_file():
             return FileResponse(index_file)
-        raise HTTPException(status_code=404, detail="Frontend not built")
+        raise AppHTTPException(
+            404,
+            detail="Frontend not built",
+            error_code=ErrorCode.COMMON_FRONTEND_NOT_BUILT,
+        )
 
 
 app = create_app()

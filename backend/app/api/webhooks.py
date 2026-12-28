@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, Request, Response, status
 
+from app.errors import AppHTTPException, ErrorCode
 from app.schemas.webhook import (
     WebhookCreateRequest,
     WebhookListResponse,
@@ -46,8 +47,10 @@ def _validate_server_or_404(server_id: str) -> str:
     try:
         return validate_server_id(server_id)
     except PathSecurityError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Server not found."
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Server not found.",
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
         ) from exc
 
 
@@ -55,9 +58,10 @@ def _validate_webhook_or_404(webhook_id: str) -> str:
     try:
         return validate_webhook_id(webhook_id)
     except PathSecurityError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Webhook not found.",
+            error_code=ErrorCode.WEBHOOKS_NOT_FOUND,
         ) from exc
 
 
@@ -75,7 +79,11 @@ async def list_server_webhooks(
     try:
         return await _get_service(request).list_webhooks("server", server_id=clean_server_id)
     except WebhookServerNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
 
 
 @server_webhooks_router.post("", response_model=WebhookOut, status_code=status.HTTP_201_CREATED)
@@ -94,14 +102,23 @@ async def create_server_webhook(
             server_id=clean_server_id,
         )
     except WebhookServerNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
     except WebhookValidationError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
+            error_code=ErrorCode.WEBHOOKS_VALIDATION_ERROR,
         ) from exc
     except WebhookLimitError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            error_code=ErrorCode.WEBHOOKS_LIMIT_REACHED,
+        ) from exc
 
     await _get_audit(request).record_from_request(
         request,
@@ -145,12 +162,23 @@ async def update_server_webhook(
             payload,
             server_id=clean_server_id,
         )
-    except (WebhookServerNotFoundError, WebhookNotFoundError) as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except WebhookServerNotFoundError as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
+    except WebhookNotFoundError as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.WEBHOOKS_NOT_FOUND,
+        ) from exc
     except WebhookValidationError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
+            error_code=ErrorCode.WEBHOOKS_VALIDATION_ERROR,
         ) from exc
 
     await _get_audit(request).record_from_request(
@@ -192,8 +220,18 @@ async def delete_server_webhook(
             clean_webhook_id,
             server_id=clean_server_id,
         )
-    except (WebhookServerNotFoundError, WebhookNotFoundError) as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except WebhookServerNotFoundError as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
+    except WebhookNotFoundError as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.WEBHOOKS_NOT_FOUND,
+        ) from exc
 
     await _get_audit(request).record_from_request(
         request,
@@ -229,8 +267,18 @@ async def test_server_webhook(
             clean_webhook_id,
             server_id=clean_server_id,
         )
-    except (WebhookServerNotFoundError, WebhookNotFoundError) as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except WebhookServerNotFoundError as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
+    except WebhookNotFoundError as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.WEBHOOKS_NOT_FOUND,
+        ) from exc
 
     await _get_audit(request).record_from_request(
         request,
@@ -271,12 +319,17 @@ async def create_system_webhook(
     try:
         created = await _get_service(request).create_webhook("system", payload)
     except WebhookValidationError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
+            error_code=ErrorCode.WEBHOOKS_VALIDATION_ERROR,
         ) from exc
     except WebhookLimitError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            error_code=ErrorCode.WEBHOOKS_LIMIT_REACHED,
+        ) from exc
 
     await _get_audit(request).record_from_request(
         request,
@@ -313,11 +366,16 @@ async def update_system_webhook(
     try:
         updated = await _get_service(request).update_webhook("system", clean_webhook_id, payload)
     except WebhookNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.WEBHOOKS_NOT_FOUND,
+        ) from exc
     except WebhookValidationError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
+            error_code=ErrorCode.WEBHOOKS_VALIDATION_ERROR,
         ) from exc
 
     await _get_audit(request).record_from_request(
@@ -353,7 +411,11 @@ async def delete_system_webhook(
     try:
         deleted = await _get_service(request).delete_webhook("system", clean_webhook_id)
     except WebhookNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.WEBHOOKS_NOT_FOUND,
+        ) from exc
 
     await _get_audit(request).record_from_request(
         request,
@@ -383,7 +445,11 @@ async def test_system_webhook(
     try:
         result = await _get_service(request).test_webhook("system", clean_webhook_id)
     except WebhookNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.WEBHOOKS_NOT_FOUND,
+        ) from exc
 
     await _get_audit(request).record_from_request(
         request,

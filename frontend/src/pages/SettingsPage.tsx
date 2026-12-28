@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { getMfaStatus } from "../api/auth";
-import { ApiError } from "../api/client";
 import {
   SYSTEM_LOGS_DOWNLOAD_URL,
   deleteCurseForgeKey,
@@ -13,9 +12,13 @@ import {
   type SystemLogStatus,
 } from "../api/settings";
 import { HelpLink } from "../components/HelpLink";
+import { LanguageSwitcher } from "../components/LanguageSwitcher";
 import { MfaManageModal } from "../components/MfaManageModal";
 import { MfaSetupModal } from "../components/MfaSetupModal";
 import { ThemeSwitcher } from "../components/ThemeSwitcher";
+import { useI18n } from "../i18n/I18nContext";
+import { translateApiError } from "../i18n/apiErrors";
+import { renderRichText } from "../i18n/richText";
 import type { AuditSettingsOut } from "../types/audit";
 import type { MfaStatusResponse } from "../types/auth";
 import type { HealthResponse } from "../types/health";
@@ -38,12 +41,12 @@ interface SettingsPageProps {
 
 type SettingsCategoryId = "general" | "security" | "integrations" | "logs" | "system";
 
-const SETTINGS_CATEGORIES: ReadonlyArray<{ id: SettingsCategoryId; label: string }> = [
-  { id: "general", label: "General" },
-  { id: "security", label: "Security" },
-  { id: "integrations", label: "Integrations" },
-  { id: "logs", label: "Logs & Audit" },
-  { id: "system", label: "System & Updates" },
+const SETTINGS_CATEGORY_IDS: ReadonlyArray<SettingsCategoryId> = [
+  "general",
+  "security",
+  "integrations",
+  "logs",
+  "system",
 ];
 
 export function SettingsPage({
@@ -55,9 +58,11 @@ export function SettingsPage({
   onCheckUpdates,
   onOpenUpdateModal,
   onOpenDocs,
-  backLabel = "Back to Servers",
+  backLabel,
   onBack,
 }: SettingsPageProps) {
+  const { locale, t, formatDateTime, formatNumber } = useI18n();
+  const resolvedBackLabel = backLabel ?? t("docs.back_default");
   const [status, setStatus] = useState<CurseForgeSettingsStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [apiKey, setApiKey] = useState("");
@@ -87,7 +92,7 @@ export function SettingsPage({
   const sectionRefs = useRef<Partial<Record<SettingsCategoryId, HTMLElement | null>>>({});
   const scrollLockUntilRef = useRef(0);
 
-  async function loadStatus() {
+  const loadStatus = useCallback(async () => {
     setLoading(true);
     try {
       const [cfData, auditData, logData, mfaData] = await Promise.all([
@@ -108,11 +113,11 @@ export function SettingsPage({
       }
       setError(null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load settings.");
+      setError(translateApiError(err, t, "settings.errors.load_settings"));
     } finally {
       setLoading(false);
     }
-  }
+  }, [t]);
 
   async function refreshSystemLogStatus() {
     setRefreshingLogs(true);
@@ -121,7 +126,7 @@ export function SettingsPage({
       setSystemLogStatus(logData);
       setSysLogRetentionInput(String(logData.retention_days));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load system log status.");
+      setError(translateApiError(err, t, "settings.errors.load_system_logs"));
     } finally {
       setRefreshingLogs(false);
     }
@@ -129,10 +134,10 @@ export function SettingsPage({
 
   useEffect(() => {
     void loadStatus();
-  }, []);
+  }, [loadStatus]);
 
   useEffect(() => {
-    const elements = SETTINGS_CATEGORIES.map((cat) => sectionRefs.current[cat.id]).filter(
+    const elements = SETTINGS_CATEGORY_IDS.map((catId) => sectionRefs.current[catId]).filter(
       (el): el is HTMLElement => el !== null && el !== undefined,
     );
     if (elements.length === 0) {
@@ -152,15 +157,15 @@ export function SettingsPage({
       }
       const docHeight = document.documentElement.scrollHeight;
       if (scrollY + window.innerHeight >= docHeight - 24) {
-        setActiveCategory(SETTINGS_CATEGORIES[SETTINGS_CATEGORIES.length - 1].id);
+        setActiveCategory(SETTINGS_CATEGORY_IDS[SETTINGS_CATEGORY_IDS.length - 1]);
         return;
       }
       if (visibleSet.size === 0) {
         return;
       }
-      for (const cat of SETTINGS_CATEGORIES) {
-        if (visibleSet.has(cat.id)) {
-          setActiveCategory(cat.id);
+      for (const catId of SETTINGS_CATEGORY_IDS) {
+        if (visibleSet.has(catId)) {
+          setActiveCategory(catId);
           return;
         }
       }
@@ -218,7 +223,7 @@ export function SettingsPage({
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!apiKey.trim() || apiKey.trim().length < 8) {
-      setFieldError("Please enter a valid CurseForge API key (minimum 8 characters).");
+      setFieldError(t("settings.errors.cf_key_invalid"));
       return;
     }
     setFieldError(null);
@@ -229,9 +234,9 @@ export function SettingsPage({
       const updated = await saveCurseForgeKey(apiKey.trim(), verify);
       setStatus(updated);
       setApiKey("");
-      setNotice("CurseForge API key encrypted and saved.");
+      setNotice(t("settings.notices.cf_key_saved"));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save CurseForge API key.");
+      setError(translateApiError(err, t, "settings.errors.cf_key_save"));
     } finally {
       setSaving(false);
     }
@@ -244,9 +249,9 @@ export function SettingsPage({
     try {
       const updated = await deleteCurseForgeKey();
       setStatus(updated);
-      setNotice("CurseForge API key removed.");
+      setNotice(t("settings.notices.cf_key_removed"));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to remove CurseForge API key.");
+      setError(translateApiError(err, t, "settings.errors.cf_key_remove"));
     } finally {
       setRemoving(false);
     }
@@ -256,7 +261,7 @@ export function SettingsPage({
     event.preventDefault();
     const parsed = Number.parseInt(retentionInput.trim(), 10);
     if (!Number.isInteger(parsed) || parsed < 1 || parsed > 3650) {
-      setRetentionError("Retention days must be a whole number between 1 and 3650.");
+      setRetentionError(t("settings.errors.audit_retention_range"));
       return;
     }
     setRetentionError(null);
@@ -267,9 +272,9 @@ export function SettingsPage({
       const updated = await updateAuditSettings(parsed);
       setAuditSettings(updated);
       setRetentionInput(String(updated.retention_days));
-      setNotice(`Audit log retention updated to ${updated.retention_days} days.`);
+      setNotice(t("settings.notices.audit_retention_updated", { days: updated.retention_days }));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to update audit retention.");
+      setError(translateApiError(err, t, "settings.errors.audit_retention_save"));
     } finally {
       setRetentionSaving(false);
     }
@@ -284,9 +289,9 @@ export function SettingsPage({
       const updated = await updateAuditSettings(null);
       setAuditSettings(updated);
       setRetentionInput(String(updated.retention_days));
-      setNotice(`Audit log retention reset to default (${updated.retention_days} days).`);
+      setNotice(t("settings.notices.audit_retention_reset", { days: updated.retention_days }));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to reset audit retention.");
+      setError(translateApiError(err, t, "settings.errors.audit_retention_reset"));
     } finally {
       setRetentionSaving(false);
     }
@@ -296,7 +301,7 @@ export function SettingsPage({
     event.preventDefault();
     const parsed = Number.parseInt(sysLogRetentionInput.trim(), 10);
     if (!Number.isInteger(parsed) || parsed < 0 || parsed > 3650) {
-      setSysLogRetentionError("Retention days must be a whole number between 0 and 3650.");
+      setSysLogRetentionError(t("settings.errors.syslog_retention_range"));
       return;
     }
     setSysLogRetentionError(null);
@@ -309,11 +314,11 @@ export function SettingsPage({
       setSysLogRetentionInput(String(updated.retention_days));
       setNotice(
         updated.retention_days === 0
-          ? "System log automatic deletion disabled."
-          : `System log retention updated to ${updated.retention_days} days.`,
+          ? t("settings.notices.syslog_cleanup_disabled")
+          : t("settings.notices.syslog_retention_updated", { days: updated.retention_days }),
       );
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to update system log retention.");
+      setError(translateApiError(err, t, "settings.errors.syslog_retention_save"));
     } finally {
       setSysLogRetentionSaving(false);
     }
@@ -328,9 +333,9 @@ export function SettingsPage({
       const updated = await updateSystemLogRetention(null);
       setSystemLogStatus(updated);
       setSysLogRetentionInput(String(updated.retention_days));
-      setNotice(`System log retention reset to default (${updated.retention_days} days).`);
+      setNotice(t("settings.notices.syslog_retention_reset", { days: updated.retention_days }));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to reset system log retention.");
+      setError(translateApiError(err, t, "settings.errors.syslog_retention_reset"));
     } finally {
       setSysLogRetentionSaving(false);
     }
@@ -341,16 +346,14 @@ export function SettingsPage({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-xl font-semibold text-vp-text">Settings</h1>
+            <h1 className="text-xl font-semibold text-vp-text">{t("settings.header.title")}</h1>
             <HelpLink
               to="/docs/settings-audit-and-config"
-              label="Settings, Audit Log & CLI"
+              label={t("settings.header.help_label")}
               onNavigate={onOpenDocs}
             />
           </div>
-          <p className="text-sm text-vp-muted">
-            Manage appearance, encrypted API credentials, logs, and system health.
-          </p>
+          <p className="text-sm text-vp-muted">{t("settings.header.subtitle")}</p>
         </div>
         {onBack && (
           <button
@@ -358,32 +361,32 @@ export function SettingsPage({
             onClick={onBack}
             className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-sm font-medium text-vp-text-secondary transition hover:bg-vp-elevated hover:text-vp-text"
           >
-            &larr; {backLabel}
+            &larr; {resolvedBackLabel}
           </button>
         )}
       </div>
 
       {/* Mobile sticky horizontal category bar */}
       <nav
-        aria-label="Settings categories"
+        aria-label={t("settings.header.categories_aria")}
         className="sticky top-0 z-10 -mx-4 border-b border-vp-border bg-vp-bg/95 px-4 py-2.5 backdrop-blur-sm sm:-mx-6 sm:px-6 lg:hidden"
       >
         <div className="flex gap-1.5 overflow-x-auto">
-          {SETTINGS_CATEGORIES.map((cat) => {
-            const active = activeCategory === cat.id;
+          {SETTINGS_CATEGORY_IDS.map((catId) => {
+            const active = activeCategory === catId;
             return (
               <button
-                key={cat.id}
+                key={catId}
                 type="button"
                 aria-current={active ? "true" : undefined}
-                onClick={() => scrollToCategory(cat.id)}
+                onClick={() => scrollToCategory(catId)}
                 className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                   active
                     ? "bg-vp-accent text-white"
                     : "border border-vp-border bg-vp-surface text-vp-text-secondary hover:bg-vp-elevated"
                 }`}
               >
-                {cat.label}
+                {t(`settings.categories.${catId}`)}
               </button>
             );
           })}
@@ -393,25 +396,25 @@ export function SettingsPage({
       <div className="lg:grid lg:grid-cols-[210px_minmax(0,1fr)] lg:items-start lg:gap-8">
         {/* Desktop sticky left sidebar */}
         <nav
-          aria-label="Settings categories"
+          aria-label={t("settings.header.categories_aria")}
           className="hidden lg:sticky lg:top-6 lg:block"
         >
           <ul className="space-y-1">
-            {SETTINGS_CATEGORIES.map((cat) => {
-              const active = activeCategory === cat.id;
+            {SETTINGS_CATEGORY_IDS.map((catId) => {
+              const active = activeCategory === catId;
               return (
-                <li key={cat.id}>
+                <li key={catId}>
                   <button
                     type="button"
                     aria-current={active ? "true" : undefined}
-                    onClick={() => scrollToCategory(cat.id)}
+                    onClick={() => scrollToCategory(catId)}
                     className={`w-full rounded-lg border-l-2 px-3 py-2 text-left text-sm font-medium transition ${
                       active
                         ? "border-vp-accent bg-vp-accent-soft text-vp-accent"
                         : "border-transparent text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
                     }`}
                   >
-                    {cat.label}
+                    {t(`settings.categories.${catId}`)}
                   </button>
                 </li>
               );
@@ -444,17 +447,36 @@ export function SettingsPage({
             }}
             className="scroll-mt-20 space-y-4 lg:scroll-mt-6"
           >
-            <h2 className="text-sm font-semibold text-vp-muted">General</h2>
-            <div className="rounded-2xl border border-vp-border bg-vp-surface p-4 sm:p-6">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <h3 className="text-base font-semibold text-vp-text">Appearance</h3>
-                  <p className="mt-1 text-sm text-vp-muted">
-                    Theme preference is stored locally in this browser. Live Console stays dark for
-                    log readability.
-                  </p>
+            <h2 className="text-sm font-semibold text-vp-muted">
+              {t("settings.categories.general")}
+            </h2>
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-vp-border bg-vp-surface p-4 sm:p-6">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <h3 className="text-base font-semibold text-vp-text">
+                      {t("settings.general.appearance_title")}
+                    </h3>
+                    <p className="mt-1 text-sm text-vp-muted">
+                      {t("settings.general.appearance_desc")}
+                    </p>
+                  </div>
+                  <ThemeSwitcher />
                 </div>
-                <ThemeSwitcher />
+              </div>
+
+              <div className="rounded-2xl border border-vp-border bg-vp-surface p-4 sm:p-6">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <h3 className="text-base font-semibold text-vp-text">
+                      {t("settings.general.language_title")}
+                    </h3>
+                    <p className="mt-1 text-sm text-vp-muted">
+                      {t("settings.general.language_desc")}
+                    </p>
+                  </div>
+                  <LanguageSwitcher />
+                </div>
               </div>
             </div>
           </section>
@@ -468,23 +490,24 @@ export function SettingsPage({
             }}
             className="scroll-mt-20 space-y-4 lg:scroll-mt-6"
           >
-            <h2 className="text-sm font-semibold text-vp-muted">Security</h2>
+            <h2 className="text-sm font-semibold text-vp-muted">
+              {t("settings.categories.security")}
+            </h2>
             <div className="rounded-2xl border border-vp-border bg-vp-surface p-4 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-4 border-b border-vp-border pb-4">
                 <div>
                   <div className="flex items-center gap-2">
                     <h3 className="text-base font-semibold text-vp-text">
-                      Two-Factor Authentication (2FA)
+                      {t("settings.security.mfa_title")}
                     </h3>
                     <HelpLink
                       to="/docs/settings-audit-and-config#two-factor-authentication"
-                      label="Two-Factor Authentication"
+                      label={t("settings.security.mfa_help_label")}
                       onNavigate={onOpenDocs}
                     />
                   </div>
                   <p className="mt-1 text-sm text-vp-muted">
-                    Add an optional TOTP authenticator app (such as Aegis, Google Authenticator,
-                    Bitwarden, or 1Password) for two-step sign-in.
+                    {t("settings.security.mfa_desc")}
                   </p>
                 </div>
                 {!loading && mfaStatus && (
@@ -495,7 +518,9 @@ export function SettingsPage({
                         : "bg-vp-surface-muted text-vp-muted ring-1 ring-vp-border-strong"
                     }`}
                   >
-                    {mfaStatus.enabled ? "Enabled" : "Not enabled"}
+                    {mfaStatus.enabled
+                      ? t("settings.security.mfa_enabled")
+                      : t("settings.security.mfa_not_enabled")}
                   </span>
                 )}
               </div>
@@ -504,7 +529,11 @@ export function SettingsPage({
                 <div className="mt-4 space-y-4">
                   <div className="flex flex-wrap items-center gap-3 text-xs text-vp-muted">
                     {mfaStatus.enabled_at && (
-                      <span>Enabled on {new Date(mfaStatus.enabled_at).toLocaleString()}</span>
+                      <span>
+                        {t("settings.security.mfa_enabled_on", {
+                          date: formatDateTime(mfaStatus.enabled_at),
+                        })}
+                      </span>
                     )}
                     <span
                       className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-medium ${
@@ -513,16 +542,23 @@ export function SettingsPage({
                           : "bg-vp-surface-muted text-vp-text-secondary ring-1 ring-vp-border-strong"
                       }`}
                     >
-                      {mfaStatus.recovery_codes_remaining} recovery{" "}
-                      {mfaStatus.recovery_codes_remaining === 1 ? "code" : "codes"} remaining
+                      {t(
+                        mfaStatus.recovery_codes_remaining === 1
+                          ? "settings.security.mfa_codes_remaining_one"
+                          : "settings.security.mfa_codes_remaining_other",
+                        { count: formatNumber(mfaStatus.recovery_codes_remaining) },
+                      )}
                     </span>
                   </div>
 
                   {mfaStatus.recovery_codes_remaining <= 2 && (
                     <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
-                      You have {mfaStatus.recovery_codes_remaining} unused recovery{" "}
-                      {mfaStatus.recovery_codes_remaining === 1 ? "code" : "codes"} left. Consider
-                      regenerating a fresh set.
+                      {t(
+                        mfaStatus.recovery_codes_remaining === 1
+                          ? "settings.security.mfa_codes_low_warning_one"
+                          : "settings.security.mfa_codes_low_warning_other",
+                        { count: formatNumber(mfaStatus.recovery_codes_remaining) },
+                      )}
                     </div>
                   )}
 
@@ -532,14 +568,14 @@ export function SettingsPage({
                       onClick={() => setMfaManageMode("regenerate")}
                       className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
                     >
-                      Regenerate Recovery Codes
+                      {t("settings.security.mfa_regenerate")}
                     </button>
                     <button
                       type="button"
                       onClick={() => setMfaManageMode("disable")}
                       className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-sm font-medium text-rose-700 hover:bg-rose-500/20 dark:text-rose-200"
                     >
-                      Disable 2FA
+                      {t("settings.security.mfa_disable")}
                     </button>
                   </div>
                 </div>
@@ -551,7 +587,7 @@ export function SettingsPage({
                     onClick={() => setMfaSetupOpen(true)}
                     className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
                   >
-                    Enable 2FA
+                    {t("settings.security.mfa_enable")}
                   </button>
                 </div>
               )}
@@ -567,14 +603,17 @@ export function SettingsPage({
             }}
             className="scroll-mt-20 space-y-4 lg:scroll-mt-6"
           >
-            <h2 className="text-sm font-semibold text-vp-muted">Integrations</h2>
+            <h2 className="text-sm font-semibold text-vp-muted">
+              {t("settings.categories.integrations")}
+            </h2>
             <div className="rounded-2xl border border-vp-border bg-vp-surface p-4 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-4 border-b border-vp-border pb-4">
                 <div>
-                  <h3 className="text-base font-semibold text-vp-text">CurseForge API Key</h3>
+                  <h3 className="text-base font-semibold text-vp-text">
+                    {t("settings.integrations.cf_title")}
+                  </h3>
                   <p className="mt-1 text-sm text-vp-muted">
-                    Required to search and browse CurseForge modpacks in VoxelPod. Stored encrypted
-                    with AES-256-GCM and never returned to the browser.
+                    {t("settings.integrations.cf_desc")}
                   </p>
                 </div>
                 {!loading && status && (
@@ -585,14 +624,18 @@ export function SettingsPage({
                         : "bg-vp-surface-muted text-vp-muted ring-1 ring-vp-border-strong"
                     }`}
                   >
-                    {status.configured ? "Configured" : "Not configured"}
+                    {status.configured
+                      ? t("settings.integrations.cf_configured")
+                      : t("settings.integrations.cf_not_configured")}
                   </span>
                 )}
               </div>
 
               {status?.configured && status.updated_at && (
                 <p className="mt-3 text-xs text-vp-muted">
-                  Last updated: {new Date(status.updated_at).toLocaleString()}
+                  {t("settings.integrations.cf_last_updated", {
+                    date: formatDateTime(status.updated_at),
+                  })}
                 </p>
               )}
 
@@ -602,7 +645,9 @@ export function SettingsPage({
                     htmlFor="cf-api-key"
                     className="block text-sm font-medium text-vp-text-secondary"
                   >
-                    {status?.configured ? "Replace CurseForge API Key" : "Enter CurseForge API Key"}
+                    {status?.configured
+                      ? t("settings.integrations.cf_label_replace")
+                      : t("settings.integrations.cf_label_enter")}
                   </label>
                   <input
                     id="cf-api-key"
@@ -614,7 +659,7 @@ export function SettingsPage({
                       setApiKey(e.target.value);
                       setFieldError(null);
                     }}
-                    placeholder="Paste your CurseForge Eternal API key..."
+                    placeholder={t("settings.integrations.cf_placeholder")}
                     aria-invalid={Boolean(fieldError)}
                     className={`mt-1.5 block w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text placeholder-vp-subtle focus:outline-none ${
                       fieldError
@@ -626,16 +671,18 @@ export function SettingsPage({
                     <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{fieldError}</p>
                   )}
                   <p className="mt-1.5 text-xs text-vp-muted">
-                    You can create a free key in the{" "}
-                    <a
-                      href="https://console.curseforge.com/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-vp-accent underline hover:text-vp-accent-hover"
-                    >
-                      CurseForge Developer Console
-                    </a>
-                    . Modrinth and FTB work without an API key.
+                    {renderRichText(t("settings.integrations.cf_hint"), {
+                      link: (children) => (
+                        <a
+                          href="https://console.curseforge.com/"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-vp-accent underline hover:text-vp-accent-hover"
+                        >
+                          {children}
+                        </a>
+                      ),
+                    })}
                   </p>
                 </div>
 
@@ -646,7 +693,7 @@ export function SettingsPage({
                     onChange={(e) => setVerify(e.target.checked)}
                     className="h-4 w-4 rounded border-vp-border-strong bg-vp-input accent-vp-accent focus:ring-vp-accent"
                   />
-                  Verify key with CurseForge before saving
+                  {t("settings.integrations.cf_verify")}
                 </label>
 
                 <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -655,7 +702,11 @@ export function SettingsPage({
                     disabled={saving || !apiKey.trim()}
                     className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
                   >
-                    {saving ? "Saving..." : status?.configured ? "Update Key" : "Save Key"}
+                    {saving
+                      ? t("settings.integrations.saving")
+                      : status?.configured
+                        ? t("settings.integrations.cf_update")
+                        : t("settings.integrations.cf_save")}
                   </button>
 
                   {status?.configured && (
@@ -665,7 +716,9 @@ export function SettingsPage({
                       disabled={removing}
                       className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-sm font-medium text-rose-700 hover:bg-rose-500/20 disabled:opacity-50 dark:text-rose-200"
                     >
-                      {removing ? "Removing..." : "Remove Key"}
+                      {removing
+                        ? t("settings.integrations.cf_removing")
+                        : t("settings.integrations.cf_remove")}
                     </button>
                   )}
                 </div>
@@ -682,35 +735,45 @@ export function SettingsPage({
             }}
             className="scroll-mt-20 space-y-4 lg:scroll-mt-6"
           >
-            <h2 className="text-sm font-semibold text-vp-muted">Logs &amp; Audit</h2>
+            <h2 className="text-sm font-semibold text-vp-muted">
+              {t("settings.categories.logs")}
+            </h2>
 
             <div className="rounded-2xl border border-vp-border bg-vp-surface p-4 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-4 border-b border-vp-border pb-4">
                 <div>
-                  <h3 className="text-base font-semibold text-vp-text">System Logs</h3>
-                  <p className="mt-1 text-sm text-vp-muted">
-                    Download VoxelPod backend logs for troubleshooting. Sensitive tokens, cookies,
-                    API keys, and encrypted values are automatically redacted.
-                  </p>
+                  <h3 className="text-base font-semibold text-vp-text">
+                    {t("settings.logs.sys_title")}
+                  </h3>
+                  <p className="mt-1 text-sm text-vp-muted">{t("settings.logs.sys_desc")}</p>
                   <p className="mt-1.5 text-xs text-vp-subtle">
-                    Minecraft server log retention (<code className="font-mono">*.log.gz</code>)
-                    is configured per server under{" "}
-                    <strong className="font-medium text-vp-text-secondary">
-                      Server &rarr; Edit &rarr; Advanced Settings
-                    </strong>
-                    .
+                    {renderRichText(t("settings.logs.sys_mc_hint"), {
+                      pattern: (children) => <code className="font-mono">{children}</code>,
+                      path: (children) => (
+                        <strong className="font-medium text-vp-text-secondary">
+                          {children}
+                        </strong>
+                      ),
+                    })}
                   </p>
                 </div>
                 {systemLogStatus && (
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center rounded-full bg-vp-surface-muted px-2.5 py-0.5 text-xs font-medium text-vp-text-secondary ring-1 ring-vp-border-strong">
-                      {formatBytes(systemLogStatus.total_bytes)} ({systemLogStatus.file_count}{" "}
-                      {systemLogStatus.file_count === 1 ? "file" : "files"})
+                      {t(
+                        systemLogStatus.file_count === 1
+                          ? "settings.logs.sys_file_count_one"
+                          : "settings.logs.sys_file_count_other",
+                        {
+                          size: formatBytes(systemLogStatus.total_bytes, locale),
+                          count: formatNumber(systemLogStatus.file_count),
+                        },
+                      )}
                     </span>
                     <span className="inline-flex items-center rounded-full bg-vp-surface-muted px-2.5 py-0.5 text-xs font-medium text-vp-text-secondary ring-1 ring-vp-border-strong">
                       {systemLogStatus.retention_days === 0
-                        ? "Cleanup disabled"
-                        : `${systemLogStatus.retention_days} days`}
+                        ? t("settings.logs.sys_cleanup_disabled")
+                        : t("settings.logs.days_count", { days: systemLogStatus.retention_days })}
                     </span>
                   </div>
                 )}
@@ -719,9 +782,13 @@ export function SettingsPage({
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-b border-vp-border pb-4">
                 <div className="space-y-1 text-xs text-vp-muted">
                   {systemLogStatus?.updated_at ? (
-                    <p>Last updated: {new Date(systemLogStatus.updated_at).toLocaleString()}</p>
+                    <p>
+                      {t("settings.logs.sys_last_updated", {
+                        date: formatDateTime(systemLogStatus.updated_at),
+                      })}
+                    </p>
                   ) : (
-                    <p>Checking system log files...</p>
+                    <p>{t("settings.logs.sys_checking")}</p>
                   )}
                 </div>
 
@@ -732,14 +799,14 @@ export function SettingsPage({
                     onClick={() => void refreshSystemLogStatus()}
                     className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-2 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-50"
                   >
-                    {refreshingLogs ? "Refreshing..." : "Refresh"}
+                    {refreshingLogs ? t("settings.logs.refreshing") : t("settings.logs.refresh")}
                   </button>
                   <a
                     href={SYSTEM_LOGS_DOWNLOAD_URL}
                     download
                     className="inline-flex items-center rounded-lg bg-vp-accent px-4 py-2 text-xs font-semibold text-white hover:bg-vp-accent-hover"
                   >
-                    Download System Logs
+                    {t("settings.logs.download_sys_logs")}
                   </a>
                 </div>
               </div>
@@ -754,7 +821,7 @@ export function SettingsPage({
                     htmlFor="system-log-retention-days"
                     className="block text-sm font-medium text-vp-text-secondary"
                   >
-                    Retention Period (Days)
+                    {t("settings.logs.retention_label")}
                   </label>
                   <input
                     id="system-log-retention-days"
@@ -782,10 +849,14 @@ export function SettingsPage({
 
                 {systemLogStatus && (
                   <p className="text-xs text-vp-muted">
-                    Deletes rotated system log files older than this many days (set 0 to disable
-                    automatic cleanup; active <code className="font-mono">voxelpod.log</code> is
-                    never deleted). Environment default: {systemLogStatus.default_retention_days}{" "}
-                    days.
+                    {renderRichText(
+                      t("settings.logs.sys_retention_hint", {
+                        days: systemLogStatus.default_retention_days,
+                      }),
+                      {
+                        logfile: (children) => <code className="font-mono">{children}</code>,
+                      },
+                    )}
                   </p>
                 )}
 
@@ -795,7 +866,9 @@ export function SettingsPage({
                     disabled={sysLogRetentionSaving || !sysLogRetentionInput.trim()}
                     className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
                   >
-                    {sysLogRetentionSaving ? "Saving..." : "Save Retention"}
+                    {sysLogRetentionSaving
+                      ? t("settings.integrations.saving")
+                      : t("settings.logs.save_retention")}
                   </button>
 
                   {systemLogStatus?.is_override && (
@@ -805,7 +878,9 @@ export function SettingsPage({
                       disabled={sysLogRetentionSaving}
                       className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-50"
                     >
-                      Reset to Default ({systemLogStatus.default_retention_days} days)
+                      {t("settings.logs.reset_default", {
+                        days: systemLogStatus.default_retention_days,
+                      })}
                     </button>
                   )}
                 </div>
@@ -815,17 +890,20 @@ export function SettingsPage({
             <div className="rounded-2xl border border-vp-border bg-vp-surface p-4 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-4 border-b border-vp-border pb-4">
                 <div>
-                  <h3 className="text-base font-semibold text-vp-text">Audit Log Retention</h3>
-                  <p className="mt-1 text-sm text-vp-muted">
-                    Older security and administrative audit entries are pruned automatically at
-                    startup and daily at 03:15 UTC.
-                  </p>
+                  <h3 className="text-base font-semibold text-vp-text">
+                    {t("settings.logs.audit_title")}
+                  </h3>
+                  <p className="mt-1 text-sm text-vp-muted">{t("settings.logs.audit_desc")}</p>
                 </div>
                 {auditSettings && (
                   <span className="inline-flex items-center rounded-full bg-vp-surface-muted px-2.5 py-0.5 text-xs font-medium text-vp-text-secondary ring-1 ring-vp-border-strong">
                     {auditSettings.is_override
-                      ? `Custom (${auditSettings.retention_days} days)`
-                      : `Default (${auditSettings.default_retention_days} days)`}
+                      ? t("settings.logs.audit_badge_custom", {
+                          days: auditSettings.retention_days,
+                        })
+                      : t("settings.logs.audit_badge_default", {
+                          days: auditSettings.default_retention_days,
+                        })}
                   </span>
                 )}
               </div>
@@ -840,7 +918,7 @@ export function SettingsPage({
                     htmlFor="audit-retention-days"
                     className="block text-sm font-medium text-vp-text-secondary"
                   >
-                    Retention Period (Days)
+                    {t("settings.logs.retention_label")}
                   </label>
                   <input
                     id="audit-retention-days"
@@ -868,8 +946,10 @@ export function SettingsPage({
 
                 {auditSettings && (
                   <p className="text-xs text-vp-muted">
-                    Environment default: {auditSettings.default_retention_days} days · Maximum
-                    stored entries: {auditSettings.max_rows.toLocaleString()}
+                    {t("settings.logs.audit_hint", {
+                      days: auditSettings.default_retention_days,
+                      max: formatNumber(auditSettings.max_rows),
+                    })}
                   </p>
                 )}
 
@@ -879,7 +959,9 @@ export function SettingsPage({
                     disabled={retentionSaving || !retentionInput.trim()}
                     className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
                   >
-                    {retentionSaving ? "Saving..." : "Save Retention"}
+                    {retentionSaving
+                      ? t("settings.integrations.saving")
+                      : t("settings.logs.save_retention")}
                   </button>
 
                   {auditSettings?.is_override && (
@@ -889,7 +971,9 @@ export function SettingsPage({
                       disabled={retentionSaving}
                       className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-50"
                     >
-                      Reset to Default ({auditSettings.default_retention_days} days)
+                      {t("settings.logs.reset_default", {
+                        days: auditSettings.default_retention_days,
+                      })}
                     </button>
                   )}
                 </div>
@@ -906,17 +990,16 @@ export function SettingsPage({
             }}
             className="scroll-mt-20 space-y-4 lg:scroll-mt-6"
           >
-            <h2 className="text-sm font-semibold text-vp-muted">System &amp; Updates</h2>
+            <h2 className="text-sm font-semibold text-vp-muted">
+              {t("settings.categories.system")}
+            </h2>
             <div className="rounded-2xl border border-vp-border bg-vp-surface p-4 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-4 border-b border-vp-border pb-4">
                 <div>
                   <h3 className="text-base font-semibold text-vp-text">
-                    System Status &amp; Updates
+                    {t("settings.system.title")}
                   </h3>
-                  <p className="mt-1 text-sm text-vp-muted">
-                    Monitor backend, Docker socket proxy, SQLite health, and check for new VoxelPod
-                    releases.
-                  </p>
+                  <p className="mt-1 text-sm text-vp-muted">{t("settings.system.desc")}</p>
                 </div>
                 {health && (
                   <span
@@ -926,36 +1009,44 @@ export function SettingsPage({
                         : "bg-amber-500/12 text-amber-800 ring-1 ring-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30"
                     }`}
                   >
-                    {health.docker_proxy_ok ? "Docker Proxy OK" : "Docker Proxy Unreachable"}
+                    {health.docker_proxy_ok
+                      ? t("settings.system.proxy_ok")
+                      : t("settings.system.proxy_unreachable")}
                   </span>
                 )}
               </div>
 
               <div className="mt-4 grid gap-3 sm:grid-cols-3">
                 <div className="rounded-xl border border-vp-border bg-vp-surface-muted/70 p-3">
-                  <p className="text-xs font-medium text-vp-muted">Docker Proxy</p>
+                  <p className="text-xs font-medium text-vp-muted">
+                    {t("settings.system.card_proxy")}
+                  </p>
                   <p className="mt-1 text-sm font-semibold text-vp-text">
                     {health
                       ? health.docker_proxy_ok
-                        ? "Connected"
-                        : "Unreachable"
-                      : "Checking..."}
+                        ? t("settings.system.connected")
+                        : t("settings.system.unreachable")
+                      : t("settings.system.checking")}
                   </p>
                 </div>
 
                 <div className="rounded-xl border border-vp-border bg-vp-surface-muted/70 p-3">
-                  <p className="text-xs font-medium text-vp-muted">Backend</p>
+                  <p className="text-xs font-medium text-vp-muted">
+                    {t("settings.system.card_backend")}
+                  </p>
                   <p className="mt-1 text-sm font-semibold text-vp-text">
-                    {health ? `${health.status} (v${health.version})` : "Checking..."}
+                    {health ? `${health.status} (v${health.version})` : t("settings.system.checking")}
                   </p>
                 </div>
 
                 <div className="rounded-xl border border-vp-border bg-vp-surface-muted/70 p-3">
-                  <p className="text-xs font-medium text-vp-muted">Database (SQLite)</p>
+                  <p className="text-xs font-medium text-vp-muted">
+                    {t("settings.system.card_db")}
+                  </p>
                   <p className="mt-1 text-sm font-semibold text-vp-text">
                     {health
-                      ? `${health.database.ok ? "Ready" : "Error"} (${health.database.journal_mode}, fk=${String(health.database.foreign_keys)})`
-                      : "Checking..."}
+                      ? `${health.database.ok ? t("settings.system.db_ready") : t("settings.system.db_error")} (${health.database.journal_mode}, fk=${String(health.database.foreign_keys)})`
+                      : t("settings.system.checking")}
                   </p>
                 </div>
               </div>
@@ -968,7 +1059,7 @@ export function SettingsPage({
                     </span>
                     {updateStatus && !updateStatus.enabled && (
                       <span className="rounded-full bg-vp-surface-muted px-2.5 py-0.5 text-xs text-vp-muted ring-1 ring-vp-border-strong">
-                        Update checks disabled
+                        {t("settings.system.updates_disabled")}
                       </span>
                     )}
                     {updateStatus?.enabled &&
@@ -979,25 +1070,29 @@ export function SettingsPage({
                           onClick={onOpenUpdateModal}
                           className="rounded-full bg-vp-accent-soft px-2.5 py-0.5 text-xs font-semibold text-vp-accent ring-1 ring-vp-accent/35 hover:bg-vp-accent/20"
                         >
-                          Update available: v{updateStatus.latest_version} &rarr;
+                          {t("settings.system.update_available", {
+                            version: updateStatus.latest_version,
+                          })}
                         </button>
                       )}
                     {updateStatus?.enabled &&
                       !updateStatus.update_available &&
                       !updateStatus.check_failed && (
                         <span className="rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30">
-                          Up to date
+                          {t("settings.system.up_to_date")}
                         </span>
                       )}
                     {updateStatus?.enabled && updateStatus.check_failed && (
                       <span className="rounded-full bg-amber-500/12 px-2.5 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30">
-                        Unable to reach GitHub Releases
+                        {t("settings.system.github_unreachable")}
                       </span>
                     )}
                   </div>
                   {updateStatus?.checked_at && (
                     <p className="text-xs text-vp-muted">
-                      Last checked: {new Date(updateStatus.checked_at).toLocaleString()}
+                      {t("settings.system.last_checked", {
+                        date: formatDateTime(updateStatus.checked_at),
+                      })}
                     </p>
                   )}
                 </div>
@@ -1009,7 +1104,7 @@ export function SettingsPage({
                       onClick={onRefreshHealth}
                       className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
                     >
-                      Refresh Status
+                      {t("settings.system.refresh_status")}
                     </button>
                   )}
                   {onCheckUpdates && (
@@ -1019,7 +1114,9 @@ export function SettingsPage({
                       disabled={checkingUpdates || updateStatus?.enabled === false}
                       className="rounded-lg bg-vp-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
                     >
-                      {checkingUpdates ? "Checking..." : "Check for Updates"}
+                      {checkingUpdates
+                        ? t("settings.system.checking_updates")
+                        : t("settings.system.check_updates")}
                     </button>
                   )}
                 </div>
@@ -1034,7 +1131,7 @@ export function SettingsPage({
         username={username}
         onClose={() => setMfaSetupOpen(false)}
         onCompleted={() => {
-          setNotice("Two-factor authentication enabled.");
+          setNotice(t("settings.notices.mfa_enabled"));
           void loadStatus();
         }}
       />

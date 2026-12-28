@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { startMfaSetup, verifyMfaSetup } from "../api/auth";
-import { ApiError } from "../api/client";
+import { translateApiError } from "../i18n/apiErrors";
+import { useI18n } from "../i18n/I18nContext";
+import { renderRichText } from "../i18n/richText";
 import type { MfaSetupStartResponse } from "../types/auth";
 import { copyTextWithFallback } from "../utils/clipboard";
 import {
@@ -25,6 +27,7 @@ export function MfaSetupModal({
   onClose,
   onCompleted,
 }: MfaSetupModalProps) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -62,7 +65,7 @@ export function MfaSetupModal({
 
   function handleRequestClose() {
     if (step === "recovery" && !savedConfirmed) {
-      setError("Please confirm that you have saved your recovery codes before closing.");
+      setError(t("auth.mfa_setup.error_confirm_saved"));
       return;
     }
     if (step === "recovery") {
@@ -74,7 +77,7 @@ export function MfaSetupModal({
   async function handleStartSetup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!password) {
-      setError("Please enter your current password.");
+      setError(t("auth.mfa_setup.error_missing_password"));
       return;
     }
     setSubmitting(true);
@@ -85,7 +88,7 @@ export function MfaSetupModal({
       setPassword("");
       setStep("verify");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to start 2FA setup.");
+      setError(translateApiError(err, t, "auth.mfa_setup.error_start_failed"));
     } finally {
       setSubmitting(false);
     }
@@ -94,7 +97,7 @@ export function MfaSetupModal({
   async function handleVerifySetup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!isValidTotpCode(code)) {
-      setError("Enter the 6-digit code from your authenticator app.");
+      setError(t("auth.login.error_invalid_totp"));
       return;
     }
     setSubmitting(true);
@@ -105,11 +108,7 @@ export function MfaSetupModal({
       setStep("recovery");
       onCompleted();
     } catch (err) {
-      if (err instanceof ApiError && err.status === 429 && err.retryAfterSeconds) {
-        setError(`${err.message} Retry in ${err.retryAfterSeconds}s.`);
-      } else {
-        setError(err instanceof ApiError ? err.message : "Failed to verify 2FA code.");
-      }
+      setError(translateApiError(err, t, "auth.mfa_setup.error_verify_failed"));
     } finally {
       setSubmitting(false);
     }
@@ -133,7 +132,13 @@ export function MfaSetupModal({
   }
 
   function handleDownloadRecoveryCodes() {
-    const content = formatRecoveryCodesDownload(username, recoveryCodes);
+    const content = formatRecoveryCodesDownload(username, recoveryCodes, {
+      title: t("auth.recovery_download.title"),
+      accountPrefix: t("auth.recovery_download.account_prefix"),
+      generatedPrefix: t("auth.recovery_download.generated_prefix"),
+      line1: t("auth.recovery_download.line1"),
+      line2: t("auth.recovery_download.line2"),
+    });
     const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -155,7 +160,7 @@ export function MfaSetupModal({
       onCancel={(e) => {
         if (step === "recovery" && !savedConfirmed) {
           e.preventDefault();
-          setError("Please confirm that you have saved your recovery codes before closing.");
+          setError(t("auth.mfa_setup.error_confirm_saved"));
           return;
         }
         e.preventDefault();
@@ -165,14 +170,14 @@ export function MfaSetupModal({
     >
       <div className="flex items-center justify-between border-b border-vp-border px-5 py-4">
         <h2 id={titleId} className="text-base font-semibold text-vp-text">
-          Enable Two-Factor Authentication (2FA)
+          {t("auth.mfa_setup.title")}
         </h2>
         <button
           type="button"
           onClick={handleRequestClose}
           className="rounded-lg px-2 py-1 text-sm text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
         >
-          Close
+          {t("common.actions.close")}
         </button>
       </div>
 
@@ -188,15 +193,13 @@ export function MfaSetupModal({
 
         {step === "password" && (
           <form noValidate onSubmit={(e) => void handleStartSetup(e)} className="space-y-4">
-            <p className="text-sm text-vp-muted">
-              Confirm your current password to generate a new authenticator setup key.
-            </p>
+            <p className="text-sm text-vp-muted">{t("auth.mfa_setup.password_intro")}</p>
             <div>
               <label
                 htmlFor="mfa-setup-password"
                 className="block text-sm font-medium text-vp-text-secondary"
               >
-                Current Password
+                {t("auth.mfa_setup.current_password_label")}
               </label>
               <input
                 id="mfa-setup-password"
@@ -215,14 +218,14 @@ export function MfaSetupModal({
                 onClick={handleRequestClose}
                 className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
               >
-                Cancel
+                {t("common.actions.cancel")}
               </button>
               <button
                 type="submit"
                 disabled={submitting}
                 className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
               >
-                {submitting ? "Generating..." : "Continue"}
+                {submitting ? t("auth.mfa_setup.generating") : t("common.actions.continue")}
               </button>
             </div>
           </form>
@@ -230,15 +233,12 @@ export function MfaSetupModal({
 
         {step === "verify" && setupData && (
           <form noValidate onSubmit={(e) => void handleVerifySetup(e)} className="space-y-5">
-            <p className="text-sm text-vp-muted">
-              Scan this QR code with your authenticator app (such as Aegis, Google Authenticator,
-              Bitwarden, or 1Password), or enter the setup key manually.
-            </p>
+            <p className="text-sm text-vp-muted">{t("auth.mfa_setup.verify_intro")}</p>
 
             <div className="flex flex-col items-center gap-4 rounded-xl border border-vp-border bg-vp-surface-muted/50 p-4 sm:flex-row sm:items-start">
               <QrCodeSvg matrix={setupData.qr_matrix} />
               <div className="min-w-0 flex-1 space-y-2.5 text-xs">
-                <p className="font-medium text-vp-text">Manual Setup Key</p>
+                <p className="font-medium text-vp-text">{t("auth.mfa_setup.manual_key_label")}</p>
                 <div className="rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 font-mono text-xs tracking-wider text-vp-text break-all">
                   {formatSetupKey(setupData.secret)}
                 </div>
@@ -247,10 +247,10 @@ export function MfaSetupModal({
                   onClick={() => void handleCopySetupKey()}
                   className="rounded-lg border border-vp-border-strong bg-vp-surface px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
                 >
-                  {copiedKey ? "Copied!" : "Copy Setup Key"}
+                  {copiedKey ? t("common.actions.copied") : t("auth.mfa_setup.copy_key")}
                 </button>
                 <p className="text-[11px] text-vp-muted">
-                  Enabling 2FA will sign out any other active browser sessions for security.
+                  {t("auth.mfa_setup.other_sessions_hint")}
                 </p>
               </div>
             </div>
@@ -260,7 +260,7 @@ export function MfaSetupModal({
                 htmlFor="mfa-verify-code"
                 className="block text-sm font-medium text-vp-text-secondary"
               >
-                6-Digit Verification Code
+                {t("auth.mfa_setup.code_label")}
               </label>
               <input
                 id="mfa-verify-code"
@@ -282,14 +282,14 @@ export function MfaSetupModal({
                 onClick={handleRequestClose}
                 className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
               >
-                Cancel
+                {t("common.actions.cancel")}
               </button>
               <button
                 type="submit"
                 disabled={submitting}
                 className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
               >
-                {submitting ? "Verifying..." : "Verify & Enable 2FA"}
+                {submitting ? t("auth.mfa_setup.verifying") : t("auth.mfa_setup.verify_submit")}
               </button>
             </div>
           </form>
@@ -298,8 +298,9 @@ export function MfaSetupModal({
         {step === "recovery" && (
           <div className="space-y-4">
             <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-sm text-amber-800 dark:text-amber-200">
-              <strong>Save these recovery codes now.</strong> Each code works once if you lose
-              access to your authenticator app. They will not be shown again.
+              {renderRichText(t("auth.mfa_setup.recovery_banner"), {
+                bold: (content) => <strong>{content}</strong>,
+              })}
             </div>
 
             <div className="grid grid-cols-2 gap-2 rounded-xl border border-vp-border bg-vp-surface-muted/60 p-4 font-mono text-sm text-vp-text">
@@ -319,14 +320,14 @@ export function MfaSetupModal({
                 onClick={() => void handleCopyRecoveryCodes()}
                 className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
               >
-                {copiedCodes ? "Copied!" : "Copy All"}
+                {copiedCodes ? t("common.actions.copied") : t("common.actions.copy_all")}
               </button>
               <button
                 type="button"
                 onClick={handleDownloadRecoveryCodes}
                 className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
               >
-                Download .txt
+                {t("common.actions.download_txt")}
               </button>
             </div>
 
@@ -342,7 +343,7 @@ export function MfaSetupModal({
                 }}
                 className="h-4 w-4 rounded border-vp-border-strong bg-vp-input accent-vp-accent"
               />
-              I have saved my recovery codes in a safe place
+              {t("auth.mfa_setup.confirm_saved")}
             </label>
 
             <div className="flex justify-end pt-2">
@@ -352,7 +353,7 @@ export function MfaSetupModal({
                 onClick={handleRequestClose}
                 className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
               >
-                Done
+                {t("common.actions.done")}
               </button>
             </div>
           </div>

@@ -12,6 +12,7 @@ from sqlalchemy import CursorResult, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import normalize_utc
+from app.errors import ErrorCode
 from app.models.auth import MfaLoginChallenge, MfaRecoveryCode, User
 from app.security.crypto import SecretCipher
 from app.security.totp import (
@@ -44,9 +45,16 @@ MFA_PENDING_SETUP_TTL_SECONDS = 900
 class MfaError(ValueError):
     """Domain error raised for invalid MFA operations."""
 
-    def __init__(self, message: str, *, status_code: int = 400) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int = 400,
+        error_code: ErrorCode = ErrorCode.AUTH_MFA_INVALID_CODE,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.error_code = error_code
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,7 +124,11 @@ async def start_mfa_setup(
 ) -> MfaSetupData:
     """Generate and persist an encrypted pending TOTP secret for enrollment."""
     if user.mfa_enabled:
-        raise MfaError("Two-factor authentication is already enabled.", status_code=409)
+        raise MfaError(
+            "Two-factor authentication is already enabled.",
+            status_code=409,
+            error_code=ErrorCode.AUTH_MFA_ALREADY_ENABLED,
+        )
 
     current = now or datetime.now(UTC)
     secret_b32 = generate_totp_secret()
@@ -166,11 +178,19 @@ async def verify_and_enable_mfa(
 ) -> tuple[list[str], int]:
     """Verify the first TOTP code, activate 2FA, issue recovery codes, and revoke other sessions."""
     if user.mfa_enabled:
-        raise MfaError("Two-factor authentication is already enabled.", status_code=409)
+        raise MfaError(
+            "Two-factor authentication is already enabled.",
+            status_code=409,
+            error_code=ErrorCode.AUTH_MFA_ALREADY_ENABLED,
+        )
 
     raw_pending = await get_encrypted_secret(db, cipher, totp_pending_key(user.id))
     if not raw_pending:
-        raise MfaError("No active 2FA setup found. Please start setup again.", status_code=400)
+        raise MfaError(
+            "No active 2FA setup found. Please start setup again.",
+            status_code=400,
+            error_code=ErrorCode.AUTH_MFA_NO_ACTIVE_SETUP,
+        )
 
     try:
         pending_data = json.loads(raw_pending)
@@ -181,18 +201,24 @@ async def verify_and_enable_mfa(
         raise MfaError(
             "Invalid pending 2FA setup state. Please start again.",
             status_code=400,
+            error_code=ErrorCode.AUTH_MFA_INVALID_PENDING_SETUP,
         ) from exc
 
     current = now or datetime.now(UTC)
     if current >= expires_at:
         await delete_encrypted_secret(db, totp_pending_key(user.id))
-        raise MfaError("2FA setup expired. Please start setup again.", status_code=400)
+        raise MfaError(
+            "2FA setup expired. Please start setup again.",
+            status_code=400,
+            error_code=ErrorCode.AUTH_MFA_SETUP_EXPIRED,
+        )
 
     matched_step = verify_totp_code(secret_b32, code, timestamp=current.timestamp())
     if matched_step is None:
         raise MfaError(
             "Invalid verification code. Please check your authenticator app.",
             status_code=400,
+            error_code=ErrorCode.AUTH_MFA_SETUP_INVALID_CODE,
         )
 
     await set_encrypted_secret(db, cipher, totp_secret_key(user.id), secret_b32)

@@ -5,9 +5,10 @@ from __future__ import annotations
 import asyncio
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 
 from app.config import Settings
+from app.errors import AppHTTPException, ErrorCode
 from app.schemas.imports import ImportAnalysisResponse, ImportFinalizeRequest
 from app.schemas.server import ServerOut
 from app.security.dependencies import AuthContext, require_csrf
@@ -49,9 +50,10 @@ def _validate_import_or_404(import_id: str) -> str:
     try:
         return validate_import_id(import_id)
     except PathSecurityError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Staged import not found.",
+            error_code=ErrorCode.IMPORTS_NOT_FOUND,
         ) from exc
 
 
@@ -86,19 +88,29 @@ async def upload_import_archive(
             target_label=filename,
             summary=f"Rejected unsafe import archive '{filename}': {exc}",
         )
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+            error_code=ErrorCode.IMPORTS_SECURITY_REJECTED,
+        ) from exc
     except ImportInsufficientSpaceError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_507_INSUFFICIENT_STORAGE,
             detail=str(exc),
+            error_code=ErrorCode.IMPORTS_INSUFFICIENT_SPACE,
         ) from exc
     except ImportTooLargeError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=str(exc),
+            error_code=ErrorCode.IMPORTS_TOO_LARGE,
         ) from exc
     except ImportValidationError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+            error_code=ErrorCode.IMPORTS_VALIDATION_ERROR,
+        ) from exc
 
     await audit.record_from_request(
         request,
@@ -140,21 +152,41 @@ async def finalize_server_import(
     try:
         server = await manager.create_imported_server(clean_import_id, payload)
     except ImportNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
-    except (PortConflictError, ServerConflictError) as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.IMPORTS_NOT_FOUND,
+        ) from exc
+    except PortConflictError as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_PORT_CONFLICT,
+        ) from exc
+    except ServerConflictError as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_CONFLICT,
+        ) from exc
     except ImportInsufficientSpaceError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_507_INSUFFICIENT_STORAGE,
             detail=str(exc),
+            error_code=ErrorCode.IMPORTS_INSUFFICIENT_SPACE,
         ) from exc
     except ImportTooLargeError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=str(exc),
+            error_code=ErrorCode.IMPORTS_TOO_LARGE,
         ) from exc
     except (ImportErrorBase, PathSecurityError, ServerOperationError) as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+            error_code=ErrorCode.IMPORTS_FAILED,
+        ) from exc
 
     await _get_audit(request).record_from_request(
         request,

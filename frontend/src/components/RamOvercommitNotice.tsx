@@ -1,3 +1,5 @@
+import { useI18n } from "../i18n/I18nContext";
+import { renderRichText } from "../i18n/richText";
 import type { HostMemorySummary } from "../types/server";
 
 interface RamOvercommitNoticeProps {
@@ -9,6 +11,8 @@ export function RamOvercommitNotice({
   hostMemory,
   additionalMemoryMb,
 }: RamOvercommitNoticeProps) {
+  const { t, formatNumber } = useI18n();
+
   if (!hostMemory?.host_total_memory_mb || hostMemory.host_total_memory_mb <= 0) {
     return null;
   }
@@ -31,13 +35,20 @@ export function RamOvercommitNotice({
       }`}
     >
       <span className="font-semibold">
-        {isCritical ? "High RAM Overcommit Warning:" : "RAM Allocation Warning:"}
+        {isCritical
+          ? t("dashboard.overcommit_notice.critical_title")
+          : t("dashboard.overcommit_notice.warning_title")}
       </span>{" "}
-      Projected running Minecraft RAM is{" "}
-      <span className="font-mono font-semibold">
-        {projectedMb} MB / {hostMemory.host_total_memory_mb} MB ({projectedPct}%)
-      </span>
-      . Exceeding available host memory can cause out-of-memory (OOM) container crashes.
+      {renderRichText(
+        t("dashboard.overcommit_notice.body", {
+          projected: projectedMb,
+          total: hostMemory.host_total_memory_mb,
+          percent: formatNumber(projectedPct, { maximumFractionDigits: 1 }),
+        }),
+        {
+          highlight: (content) => <span className="font-mono font-semibold">{content}</span>,
+        },
+      )}
     </div>
   );
 }

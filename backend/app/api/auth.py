@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import Settings
+from app.errors import AppHTTPException, ErrorCode
 from app.models.auth import User
 from app.schemas.auth import (
     AuthResponse,
@@ -111,9 +112,11 @@ async def _enforce_mfa_rate_limit(
             ip_address=client_ip,
             retry_after=retry_after,
         )
-    raise HTTPException(
+    raise AppHTTPException(
         status_code=status.HTTP_429_TOO_MANY_REQUESTS,
         detail="Too many two-factor verification attempts. Please try again later.",
+        error_code=ErrorCode.AUTH_MFA_RATE_LIMITED,
+        error_params={"seconds": retry_after},
         headers={"Retry-After": str(retry_after)},
     )
 
@@ -127,9 +130,10 @@ async def login(
     """Authenticate a dashboard user and either issue a session or require 2FA."""
     settings: Settings = request.app.state.settings
     if not verify_request_origin(request, settings):
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid request origin.",
+            error_code=ErrorCode.AUTH_INVALID_ORIGIN,
         )
 
     rate_limiter: AuthRateLimiter = request.app.state.rate_limiter
@@ -159,9 +163,11 @@ async def login(
                 ip_address=client_ip,
                 retry_after=retry_after,
             )
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many login attempts. Please try again later.",
+            error_code=ErrorCode.AUTH_RATE_LIMITED,
+            error_params={"seconds": retry_after},
             headers={"Retry-After": str(retry_after)},
         )
 
@@ -183,9 +189,10 @@ async def login(
             )
             await db.commit()
             await rate_limiter.record_login_failure(normalized_user)
-            raise HTTPException(
+            raise AppHTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid credentials.",
+                error_code=ErrorCode.AUTH_INVALID_CREDENTIALS,
             )
 
         if user.mfa_enabled:
@@ -254,9 +261,10 @@ async def verify_login_mfa(
     """Complete a two-step login by verifying a TOTP or single-use recovery code."""
     settings: Settings = request.app.state.settings
     if not verify_request_origin(request, settings):
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid request origin.",
+            error_code=ErrorCode.AUTH_INVALID_ORIGIN,
         )
 
     rate_limiter: AuthRateLimiter = request.app.state.rate_limiter
@@ -285,9 +293,10 @@ async def verify_login_mfa(
                 actor_type="anonymous",
                 summary="Rejected expired or invalid 2FA login challenge",
             )
-            raise HTTPException(
+            raise AppHTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="2FA session expired or invalid. Please sign in again.",
+                error_code=ErrorCode.AUTH_MFA_CHALLENGE_EXPIRED,
             )
 
         challenge, user = looked_up
@@ -349,18 +358,21 @@ async def verify_login_mfa(
             await db.commit()
             await rate_limiter.record_mfa_failure(subject_key)
             if exhausted:
-                raise HTTPException(
+                raise AppHTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="Too many failed 2FA attempts. Please sign in again.",
+                    error_code=ErrorCode.AUTH_MFA_TOO_MANY_ATTEMPTS,
                 )
             if result.outcome == "replay":
-                raise HTTPException(
+                raise AppHTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="This verification code has already been used. Wait for the next code.",
+                    error_code=ErrorCode.AUTH_MFA_CODE_REPLAYED,
                 )
-            raise HTTPException(
+            raise AppHTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid verification code.",
+                error_code=ErrorCode.AUTH_MFA_INVALID_CODE,
             )
 
         await db.delete(challenge)
@@ -438,7 +450,11 @@ async def mfa_status(
     async with session_factory() as db:
         user = await db.get(User, auth.user.id)
         if user is None:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found.")
+            raise AppHTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="User not found.",
+                error_code=ErrorCode.AUTH_USER_NOT_FOUND,
+            )
         status_data = await get_mfa_status(db, user)
     return MfaStatusResponse(
         enabled=status_data.enabled,
@@ -461,7 +477,11 @@ async def mfa_setup_start(
     async with session_factory() as db:
         user = await db.get(User, auth.user.id)
         if user is None:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found.")
+            raise AppHTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="User not found.",
+                error_code=ErrorCode.AUTH_USER_NOT_FOUND,
+            )
         if not await verify_password(user.password_hash, payload.current_password):
             await audit_service.record_from_request(
                 request,
@@ -478,14 +498,19 @@ async def mfa_setup_start(
                 db=db,
             )
             await db.commit()
-            raise HTTPException(
+            raise AppHTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Current password is incorrect.",
+                error_code=ErrorCode.AUTH_CURRENT_PASSWORD_INCORRECT,
             )
         try:
             setup_data = await start_mfa_setup(db, cipher, user)
         except MfaError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+            raise AppHTTPException(
+                status_code=exc.status_code,
+                detail=str(exc),
+                error_code=exc.error_code,
+            ) from exc
 
         await audit_service.record_from_request(
             request,
@@ -536,7 +561,11 @@ async def mfa_setup_verify(
     async with session_factory() as db:
         user = await db.get(User, auth.user.id)
         if user is None:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found.")
+            raise AppHTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="User not found.",
+                error_code=ErrorCode.AUTH_USER_NOT_FOUND,
+            )
         try:
             recovery_codes, revoked_other = await verify_and_enable_mfa(
                 db,
@@ -562,7 +591,11 @@ async def mfa_setup_verify(
             )
             await db.commit()
             await rate_limiter.record_mfa_failure(auth.user.username_normalized)
-            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+            raise AppHTTPException(
+                status_code=exc.status_code,
+                detail=str(exc),
+                error_code=exc.error_code,
+            ) from exc
 
         await audit_service.record_from_request(
             request,
@@ -610,11 +643,16 @@ async def mfa_regenerate_recovery_codes(
     async with session_factory() as db:
         user = await db.get(User, auth.user.id)
         if user is None:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found.")
+            raise AppHTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="User not found.",
+                error_code=ErrorCode.AUTH_USER_NOT_FOUND,
+            )
         if not user.mfa_enabled:
-            raise HTTPException(
+            raise AppHTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Two-factor authentication is not enabled.",
+                error_code=ErrorCode.AUTH_MFA_NOT_ENABLED,
             )
         if not await verify_password(user.password_hash, payload.current_password):
             await audit_service.record_from_request(
@@ -633,9 +671,10 @@ async def mfa_regenerate_recovery_codes(
             )
             await db.commit()
             await rate_limiter.record_mfa_failure(auth.user.username_normalized)
-            raise HTTPException(
+            raise AppHTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Current password is incorrect.",
+                error_code=ErrorCode.AUTH_CURRENT_PASSWORD_INCORRECT,
             )
 
         factor = await verify_user_mfa_factor(
@@ -674,7 +713,16 @@ async def mfa_regenerate_recovery_codes(
                 if factor.outcome == "replay"
                 else "Invalid authenticator code."
             )
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=detail)
+            error_code = (
+                ErrorCode.AUTH_MFA_CODE_REPLAYED
+                if factor.outcome == "replay"
+                else ErrorCode.AUTH_MFA_INVALID_AUTHENTICATOR_CODE
+            )
+            raise AppHTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=detail,
+                error_code=error_code,
+            )
 
         codes = await regenerate_recovery_codes(db, user)
         await audit_service.record_from_request(
@@ -722,11 +770,16 @@ async def mfa_disable(
     async with session_factory() as db:
         user = await db.get(User, auth.user.id)
         if user is None:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found.")
+            raise AppHTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="User not found.",
+                error_code=ErrorCode.AUTH_USER_NOT_FOUND,
+            )
         if not user.mfa_enabled:
-            raise HTTPException(
+            raise AppHTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Two-factor authentication is not enabled.",
+                error_code=ErrorCode.AUTH_MFA_NOT_ENABLED,
             )
         if not await verify_password(user.password_hash, payload.current_password):
             await audit_service.record_from_request(
@@ -745,9 +798,10 @@ async def mfa_disable(
             )
             await db.commit()
             await rate_limiter.record_mfa_failure(auth.user.username_normalized)
-            raise HTTPException(
+            raise AppHTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Current password is incorrect.",
+                error_code=ErrorCode.AUTH_CURRENT_PASSWORD_INCORRECT,
             )
 
         factor = await verify_user_mfa_factor(
@@ -784,7 +838,16 @@ async def mfa_disable(
                 if factor.outcome == "replay"
                 else "Invalid verification code."
             )
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=detail)
+            error_code = (
+                ErrorCode.AUTH_MFA_CODE_REPLAYED
+                if factor.outcome == "replay"
+                else ErrorCode.AUTH_MFA_INVALID_CODE
+            )
+            raise AppHTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=detail,
+                error_code=error_code,
+            )
 
         await disable_user_mfa(db, user, revoke_sessions=False)
         await audit_service.record_from_request(

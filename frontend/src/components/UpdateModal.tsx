@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { useI18n } from "../i18n/I18nContext";
+import { renderRichText } from "../i18n/richText";
 import type { UpdateCheckResponse } from "../types/updates";
 import { SafeMarkdown } from "./SafeMarkdown";
 
@@ -17,6 +19,7 @@ function normalizeVersion(raw: string | null): string {
 }
 
 export function UpdateModal({ open, updateStatus, onClose }: UpdateModalProps) {
+  const { t, formatDate } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -98,7 +101,9 @@ export function UpdateModal({ open, updateStatus, onClose }: UpdateModalProps) {
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 id={titleId} className="text-lg font-semibold text-vp-text">
-            {updateStatus.update_available ? "Update Available" : "VoxelPod Version"}
+            {updateStatus.update_available
+              ? t("settings.update_modal.title_available")
+              : t("settings.update_modal.title_version")}
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
             <span className="rounded-full bg-vp-surface-muted px-2.5 py-0.5 font-mono text-vp-text-secondary ring-1 ring-vp-border-strong">
@@ -114,7 +119,9 @@ export function UpdateModal({ open, updateStatus, onClose }: UpdateModalProps) {
             )}
             {updateStatus.published_at && (
               <span className="text-vp-muted">
-                Released {new Date(updateStatus.published_at).toLocaleDateString()}
+                {t("settings.update_modal.released", {
+                  date: formatDate(updateStatus.published_at),
+                })}
               </span>
             )}
           </div>
@@ -123,7 +130,7 @@ export function UpdateModal({ open, updateStatus, onClose }: UpdateModalProps) {
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close update dialog"
+          aria-label={t("settings.update_modal.close_aria")}
           className="rounded-lg p-1.5 text-vp-muted transition hover:bg-vp-elevated hover:text-vp-text"
         >
           <svg
@@ -142,7 +149,7 @@ export function UpdateModal({ open, updateStatus, onClose }: UpdateModalProps) {
       <div className="mt-5">
         <div
           role="tablist"
-          aria-label="Update installation method"
+          aria-label={t("settings.update_modal.tablist_aria")}
           className="inline-flex rounded-lg border border-vp-border-strong bg-vp-surface-muted p-0.5"
         >
           <button
@@ -156,7 +163,8 @@ export function UpdateModal({ open, updateStatus, onClose }: UpdateModalProps) {
                 : "text-vp-muted hover:text-vp-text"
             }`}
           >
-            Docker Compose{updateStatus.deployment_mode === "docker" ? " (Detected)" : ""}
+            Docker Compose
+            {updateStatus.deployment_mode === "docker" ? t("settings.update_modal.detected") : ""}
           </button>
           <button
             type="button"
@@ -169,7 +177,8 @@ export function UpdateModal({ open, updateStatus, onClose }: UpdateModalProps) {
                 : "text-vp-muted hover:text-vp-text"
             }`}
           >
-            Native Linux{updateStatus.deployment_mode === "native" ? " (Detected)" : ""}
+            Native Linux
+            {updateStatus.deployment_mode === "native" ? t("settings.update_modal.detected") : ""}
           </button>
         </div>
 
@@ -179,53 +188,59 @@ export function UpdateModal({ open, updateStatus, onClose }: UpdateModalProps) {
 
         {method === "docker" ? (
           <p className="mt-2 text-xs text-vp-muted">
-            {isLatestTag ? (
-              <>
-                Running on <code className="font-mono text-vp-text-secondary">:latest</code>. If you
-                prefer pinning versions in <code className="font-mono text-vp-text-secondary">.env</code>
-                , set{" "}
-                <code className="font-mono text-vp-text-secondary">
-                  VOXELPOD_VERSION={targetVersion}
-                </code>{" "}
-                before pulling.
-              </>
-            ) : (
-              <>
-                Running on a pinned image tag. Running the commands above once switches{" "}
-                <code className="font-mono text-vp-text-secondary">.env</code> to{" "}
-                <code className="font-mono text-vp-text-secondary">VOXELPOD_VERSION=latest</code> so
-                future updates only need{" "}
-                <code className="font-mono text-vp-text-secondary">
-                  docker compose pull voxelpod && docker compose up -d
-                </code>
-                . If you prefer pinning versions, use{" "}
-                <code className="font-mono text-vp-text-secondary">
-                  VOXELPOD_VERSION={targetVersion}
-                </code>{" "}
-                instead.
-              </>
-            )}
+            {isLatestTag
+              ? renderRichText(
+                  t("settings.update_modal.docker_latest_note", { version: targetVersion }),
+                  {
+                    tag: (children) => (
+                      <code className="font-mono text-vp-text-secondary">{children}</code>
+                    ),
+                    env: (children) => (
+                      <code className="font-mono text-vp-text-secondary">{children}</code>
+                    ),
+                    ver: (children) => (
+                      <code className="font-mono text-vp-text-secondary">{children}</code>
+                    ),
+                  },
+                )
+              : renderRichText(
+                  t("settings.update_modal.docker_pinned_note", { version: targetVersion }),
+                  {
+                    env: (children) => (
+                      <code className="font-mono text-vp-text-secondary">{children}</code>
+                    ),
+                    latest: (children) => (
+                      <code className="font-mono text-vp-text-secondary">{children}</code>
+                    ),
+                    cmd: (children) => (
+                      <code className="font-mono text-vp-text-secondary">{children}</code>
+                    ),
+                    ver: (children) => (
+                      <code className="font-mono text-vp-text-secondary">{children}</code>
+                    ),
+                  },
+                )}
           </p>
         ) : null}
 
         <p className="mt-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
-          Before restarting, check the release notes below for any updates to{" "}
-          {method === "docker" ? (
-            <code className="font-mono font-semibold">docker-compose.yml</code>
-          ) : (
-            <>
-              <code className="font-mono font-semibold">voxelpod.service</code> or{" "}
-              <code className="font-mono font-semibold">socket-proxy</code>
-            </>
-          )}
-          .
+          {method === "docker"
+            ? renderRichText(t("settings.update_modal.release_notes_warning_docker"), {
+                compose: (children) => (
+                  <code className="font-mono font-semibold">{children}</code>
+                ),
+              })
+            : renderRichText(t("settings.update_modal.release_notes_warning_native"), {
+                svc: (children) => <code className="font-mono font-semibold">{children}</code>,
+                proxy: (children) => <code className="font-mono font-semibold">{children}</code>,
+              })}
         </p>
       </div>
 
       {updateStatus.release_notes && (
         <div className="mt-5">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-vp-muted">
-            Release Notes
+            {t("settings.update_modal.release_notes")}
           </h2>
           <div className="mt-2 max-h-56 overflow-y-auto rounded-xl border border-vp-border bg-vp-surface-muted/70 p-3.5">
             <SafeMarkdown content={updateStatus.release_notes} />
@@ -241,7 +256,7 @@ export function UpdateModal({ open, updateStatus, onClose }: UpdateModalProps) {
             rel="noopener noreferrer"
             className="text-xs font-medium text-vp-accent underline hover:text-vp-accent-hover"
           >
-            View release on GitHub ↗
+            {t("settings.update_modal.view_github")}
           </a>
         ) : (
           <span />
@@ -253,7 +268,7 @@ export function UpdateModal({ open, updateStatus, onClose }: UpdateModalProps) {
           onClick={onClose}
           className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary transition hover:bg-vp-elevated"
         >
-          Close
+          {t("settings.update_modal.close")}
         </button>
       </div>
     </dialog>

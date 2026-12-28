@@ -3,9 +3,13 @@ import { fetchMe, fetchSetupStatus, logout, logoutAll } from "./api/auth";
 import { fetchHealth } from "./api/health";
 import { fetchUpdateStatus } from "./api/updates";
 import { BrandLogo } from "./components/BrandLogo";
+import { LanguageSwitcher } from "./components/LanguageSwitcher";
 import { ThemeSwitcher } from "./components/ThemeSwitcher";
 import { UpdateModal } from "./components/UpdateModal";
 import { UserMenu } from "./components/UserMenu";
+import { translateApiError } from "./i18n/apiErrors";
+import type { TranslateFn } from "./i18n/index";
+import { useI18n } from "./i18n/I18nContext";
 import { AuditLogPage } from "./pages/AuditLogPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DocsPage } from "./pages/DocsPage";
@@ -55,15 +59,16 @@ function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
   return { page: "dashboard" };
 }
 
-function getBackLabel(path: string | null): string {
-  if (path?.startsWith("/servers/")) return "Back to Server";
-  if (path?.startsWith("/audit")) return "Back to Audit Log";
-  if (path?.startsWith("/settings")) return "Back to Settings";
-  if (path?.startsWith("/webhooks")) return "Back to System Webhooks";
-  return "Back to Servers";
+function getBackLabel(path: string | null, t: TranslateFn): string {
+  if (path?.startsWith("/servers/")) return t("common.nav.back_to_server");
+  if (path?.startsWith("/audit")) return t("common.nav.back_to_audit");
+  if (path?.startsWith("/settings")) return t("common.nav.back_to_settings");
+  if (path?.startsWith("/webhooks")) return t("common.nav.back_to_webhooks");
+  return t("common.nav.back_to_servers");
 }
 
 export default function App() {
+  const { t } = useI18n();
   const [view, setView] = useState<ViewState>("loading");
   const [user, setUser] = useState<User | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
@@ -163,10 +168,10 @@ export default function App() {
         setView("login");
       }
     } catch (err) {
-      setBootError(err instanceof Error ? err.message : "Failed to connect to VoxelPod backend");
+      setBootError(translateApiError(err, t, "common.app.backend_connect_failed"));
       setView("login");
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void bootstrapAuth();
@@ -215,7 +220,7 @@ export default function App() {
           <ThemeSwitcher compact />
         </div>
         <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-md flex-col justify-center px-6 py-12 text-center">
-          <p className="text-sm text-vp-muted">Loading VoxelPod...</p>
+          <p className="text-sm text-vp-muted">{t("common.app.loading")}</p>
         </main>
       </div>
     );
@@ -224,7 +229,8 @@ export default function App() {
   if (view === "setup") {
     return (
       <div className="min-h-screen bg-vp-bg text-vp-text">
-        <div className="flex justify-end px-4 pt-4 sm:px-6">
+        <div className="flex items-center justify-end gap-2 px-4 pt-4 sm:px-6">
+          <LanguageSwitcher compact />
           <ThemeSwitcher compact />
         </div>
         <SetupPage onSuccess={handleAuthenticated} />
@@ -235,7 +241,8 @@ export default function App() {
   if (view === "login") {
     return (
       <div className="min-h-screen bg-vp-bg text-vp-text">
-        <div className="flex justify-end px-4 pt-4 sm:px-6">
+        <div className="flex items-center justify-end gap-2 px-4 pt-4 sm:px-6">
+          <LanguageSwitcher compact />
           <ThemeSwitcher compact />
         </div>
         {bootError && (
@@ -267,7 +274,7 @@ export default function App() {
             >
               <BrandLogo size="sm" />
             </button>
-            <nav aria-label="Primary navigation" className="flex items-center gap-1">
+            <nav aria-label={t("common.nav.primary_aria")} className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => navigate("/")}
@@ -277,7 +284,7 @@ export default function App() {
                     : "text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
                 }`}
               >
-                Servers
+                {t("common.nav.servers")}
               </button>
               <button
                 type="button"
@@ -288,7 +295,7 @@ export default function App() {
                     : "text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
                 }`}
               >
-                Audit Log
+                {t("common.nav.audit_log")}
               </button>
               <button
                 type="button"
@@ -299,7 +306,7 @@ export default function App() {
                     : "text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
                 }`}
               >
-                Help &amp; Docs
+                {t("common.nav.help_docs")}
               </button>
             </nav>
           </div>
@@ -312,10 +319,10 @@ export default function App() {
                 className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs transition hover:bg-rose-500/10"
               >
                 <span className="font-semibold text-rose-600 dark:text-rose-400">
-                  Update Available!
+                  {t("common.app.update_available_badge")}
                 </span>
                 <span className="font-mono text-vp-text-secondary">
-                  Version: {updateStatus.latest_version}
+                  {t("common.app.update_version", { version: updateStatus.latest_version })}
                 </span>
               </button>
             )}
@@ -355,12 +362,12 @@ export default function App() {
             onCheckUpdates={() => void loadUpdates(true)}
             onOpenUpdateModal={() => setUpdateModalOpen(true)}
             onOpenDocs={(docPath) => navigate(docPath, { fromHelpLink: true })}
-            backLabel={getBackLabel(previousNonSettingsPath)}
+            backLabel={getBackLabel(previousNonSettingsPath, t)}
             onBack={() => navigate(previousNonSettingsPath ?? "/")}
           />
         ) : route.page === "webhooks" ? (
           <SystemWebhooksPage
-            backLabel={getBackLabel(previousNonSettingsPath)}
+            backLabel={getBackLabel(previousNonSettingsPath, t)}
             onBack={() => navigate(previousNonSettingsPath ?? "/")}
             onOpenDocs={(docPath) => navigate(docPath, { fromHelpLink: true })}
           />
@@ -369,7 +376,7 @@ export default function App() {
             slug={route.slug}
             hash={route.hash}
             onNavigate={(docPath) => navigate(docPath)}
-            backLabel={docsReturnPath ? getBackLabel(docsReturnPath) : undefined}
+            backLabel={docsReturnPath ? getBackLabel(docsReturnPath, t) : undefined}
             onBack={docsReturnPath ? () => navigate(docsReturnPath) : undefined}
           />
         ) : (
@@ -391,7 +398,7 @@ export default function App() {
               onClick={() => navigate("/docs")}
               className="text-vp-muted underline-offset-2 transition hover:text-vp-text hover:underline"
             >
-              Help &amp; Docs
+              {t("common.nav.help_docs")}
             </button>
             {hasUpdate && updateStatus?.latest_version && (
               <button
@@ -399,7 +406,7 @@ export default function App() {
                 onClick={() => setUpdateModalOpen(true)}
                 className="font-medium text-vp-accent underline hover:text-vp-accent-hover"
               >
-                Update available (v{updateStatus.latest_version})
+                {t("common.app.footer_update_available", { version: updateStatus.latest_version })}
               </button>
             )}
           </div>
@@ -417,7 +424,9 @@ export default function App() {
                 }`}
               />
               <span>
-                {health.docker_proxy_ok ? "Docker Proxy OK" : "Docker Proxy Unreachable"}
+                {health.docker_proxy_ok
+                  ? t("common.app.docker_proxy_ok")
+                  : t("common.app.docker_proxy_unreachable")}
               </span>
             </button>
           )}

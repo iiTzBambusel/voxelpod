@@ -6,10 +6,11 @@ import asyncio
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from fastapi.responses import FileResponse, StreamingResponse
 
 from app.config import Settings
+from app.errors import AppHTTPException, ErrorCode
 from app.models.server import Server
 from app.schemas.files import (
     FileBulkDeleteResponse,
@@ -80,9 +81,10 @@ def _validate_server_or_404(server_id: str) -> str:
     try:
         return validate_server_id(server_id)
     except PathSecurityError as exc:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Server not found.",
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
         ) from exc
 
 
@@ -91,7 +93,11 @@ async def _load_server_or_404(request: Request, clean_server_id: str) -> Server:
     try:
         return await manager.get_server(clean_server_id)
     except ServerNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
 
 
 def _resolve_read_only_state(server: Server) -> tuple[bool, ReadOnlyReason | None]:
@@ -104,16 +110,19 @@ def _resolve_read_only_state(server: Server) -> tuple[bool, ReadOnlyReason | Non
 
 def _require_stopped_for_write(server: Server) -> None:
     if server.active_operation != "none":
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
                 f"Server is busy ({server.active_operation}). Wait until the operation finishes."
             ),
+            error_code=ErrorCode.FILES_SERVER_BUSY,
+            error_params={"operation": server.active_operation},
         )
     if server.runtime_state not in ("stopped", "crashed"):
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Files can only be modified while the server is stopped or crashed.",
+            error_code=ErrorCode.FILES_SERVER_MUST_BE_STOPPED,
         )
 
 
@@ -142,22 +151,47 @@ async def _record_denied(
     )
 
 
-def _http_exception_from_error(exc: Exception) -> HTTPException:
+def _http_exception_from_error(exc: Exception) -> AppHTTPException:
     if isinstance(exc, FileForbiddenError):
-        return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+        return AppHTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+            error_code=ErrorCode.FILES_FORBIDDEN,
+        )
     if isinstance(exc, FileNotFoundOnDiskError):
-        return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+        return AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.FILES_NOT_FOUND,
+        )
     if isinstance(exc, FileConflictError):
-        return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+        return AppHTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            error_code=ErrorCode.FILES_CONFLICT,
+        )
     if isinstance(exc, FileTooLargeError):
-        return HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail=str(exc))
+        return AppHTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=str(exc),
+            error_code=ErrorCode.FILES_TOO_LARGE,
+        )
     if isinstance(exc, FileUnsupportedMediaError):
-        return HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail=str(exc))
+        return AppHTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail=str(exc),
+            error_code=ErrorCode.FILES_UNSUPPORTED_MEDIA,
+        )
     if isinstance(exc, (FileValidationError, PathSecurityError, FileExplorerError)):
-        return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-    return HTTPException(
+        return AppHTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+            error_code=ErrorCode.FILES_VALIDATION_ERROR,
+        )
+    return AppHTTPException(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         detail="Unexpected file error.",
+        error_code=ErrorCode.FILES_UNEXPECTED_ERROR,
     )
 
 

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.errors import AppHTTPException, ErrorCode
 from app.providers.base import ModpackPlatform
 from app.schemas.modpack import (
     ModpackDeployRequest,
@@ -84,13 +85,23 @@ async def search_modpacks(
             cf_api_key=cf_api_key,
         )
     except ModpackAuthError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+            error_code=ErrorCode.MODPACKS_AUTH_FAILED,
+        ) from exc
     except ModpackValidationError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        raise AppHTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+            error_code=ErrorCode.MODPACKS_VALIDATION_ERROR,
         ) from exc
     except ModpackUpstreamError as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+            error_code=ErrorCode.MODPACKS_UPSTREAM_ERROR,
+        ) from exc
 
 
 @router.get("/{platform}/{project_id}", response_model=ModpackDetailResponse)
@@ -109,17 +120,35 @@ async def get_modpack_detail(
     try:
         return await hub.get_detail(platform, project_id, cf_api_key=cf_api_key)
     except ModpackApiKeyMissingError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+            error_code=ErrorCode.MODPACKS_API_KEY_MISSING,
+        ) from exc
     except ModpackAuthError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+            error_code=ErrorCode.MODPACKS_AUTH_FAILED,
+        ) from exc
     except ModpackValidationError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        raise AppHTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+            error_code=ErrorCode.MODPACKS_VALIDATION_ERROR,
         ) from exc
     except ModpackNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.MODPACKS_NOT_FOUND,
+        ) from exc
     except ModpackUpstreamError as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+            error_code=ErrorCode.MODPACKS_UPSTREAM_ERROR,
+        ) from exc
 
 
 @router.post(
@@ -138,11 +167,23 @@ async def deploy_modpack(
     try:
         server = await manager.create_modpack_server(payload)
     except PortConflictError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_PORT_CONFLICT,
+        ) from exc
     except ServerConflictError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_CONFLICT,
+        ) from exc
     except ServerOperationError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise AppHTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_OPERATION_FAILED,
+        ) from exc
     audit_service: AuditService = request.app.state.audit_service
     await audit_service.record_from_request(
         request,

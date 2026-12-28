@@ -1,6 +1,8 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import { ApiError } from "../api/client";
 import { createWebhook, updateWebhook } from "../api/webhooks";
+import { useI18n } from "../i18n/I18nContext";
+import { translateApiError } from "../i18n/apiErrors";
+import { renderRichText } from "../i18n/richText";
 import type { Webhook, WebhookEventOption, WebhookScope } from "../types/webhook";
 
 interface WebhookModalProps {
@@ -15,13 +17,13 @@ interface WebhookModalProps {
 }
 
 const COOLDOWN_PRESETS = [
-  { label: "No cooldown (0s)", value: 0 },
-  { label: "1 minute", value: 60 },
-  { label: "5 minutes", value: 300 },
-  { label: "15 minutes", value: 900 },
-  { label: "1 hour", value: 3600 },
-  { label: "6 hours", value: 21600 },
-  { label: "24 hours", value: 86400 },
+  { labelKey: "webhooks.modal.preset_none", value: 0 },
+  { labelKey: "webhooks.modal.preset_1m", value: 60 },
+  { labelKey: "webhooks.modal.preset_5m", value: 300 },
+  { labelKey: "webhooks.modal.preset_15m", value: 900 },
+  { labelKey: "webhooks.modal.preset_1h", value: 3600 },
+  { labelKey: "webhooks.modal.preset_6h", value: 21600 },
+  { labelKey: "webhooks.modal.preset_24h", value: 86400 },
 ];
 
 const DISCORD_WEBHOOK_URL_RE =
@@ -37,6 +39,7 @@ export function WebhookModal({
   onClose,
   onSaved,
 }: WebhookModalProps) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const nameId = useId();
@@ -109,26 +112,25 @@ export function WebhookModal({
     const trimmedUrl = url.trim();
 
     if (!trimmedName) {
-      nextErrors.name = "Please enter a webhook name.";
+      nextErrors.name = t("webhooks.modal.err_name_required");
     } else if (trimmedName.length > 100) {
-      nextErrors.name = "Webhook name must be 100 characters or fewer.";
+      nextErrors.name = t("webhooks.modal.err_name_max");
     }
 
     if (!webhook && !trimmedUrl) {
-      nextErrors.url = "Please enter a Discord webhook URL.";
+      nextErrors.url = t("webhooks.modal.err_url_required");
     } else if (trimmedUrl && !DISCORD_WEBHOOK_URL_RE.test(trimmedUrl)) {
-      nextErrors.url =
-        "Must be an https://discord.com/api/webhooks/<id>/<token> URL (optional ?thread_id=<digits>).";
+      nextErrors.url = t("webhooks.modal.err_url_format");
     }
 
     if (events.length === 0) {
-      nextErrors.events = "Select at least one event to notify about.";
+      nextErrors.events = t("webhooks.modal.err_events_required");
     }
 
     const rawCooldown = cooldownPreset === "custom" ? customCooldown : cooldownPreset;
     const parsedCooldown = Number.parseInt(rawCooldown, 10);
     if (!Number.isFinite(parsedCooldown) || parsedCooldown < 0 || parsedCooldown > 86400) {
-      nextErrors.cooldown = "Cooldown must be between 0 and 86400 seconds.";
+      nextErrors.cooldown = t("webhooks.modal.err_cooldown_range");
     }
 
     if (Object.keys(nextErrors).length > 0) {
@@ -169,7 +171,7 @@ export function WebhookModal({
       onSaved();
       onClose();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save webhook.");
+      setError(translateApiError(err, t, "webhooks.modal.err_save"));
     } finally {
       setSubmitting(false);
     }
@@ -193,19 +195,19 @@ export function WebhookModal({
       <div className="flex items-center justify-between border-b border-vp-border px-6 py-4">
         <div>
           <h2 id={titleId} className="text-lg font-semibold text-vp-text">
-            {webhook ? "Edit Discord Webhook" : "Add Discord Webhook"}
+            {webhook ? t("webhooks.modal.title_edit") : t("webhooks.modal.title_add")}
           </h2>
           <p className="mt-0.5 text-xs text-vp-muted">
             {scope === "server"
-              ? "Notifications for this Minecraft server will be sent as Discord embeds."
-              : "Global alerts for VoxelPod host resources, updates, and security events."}
+              ? t("webhooks.modal.subtitle_server")
+              : t("webhooks.modal.subtitle_system")}
           </p>
         </div>
         <button
           type="button"
           disabled={submitting}
           onClick={onClose}
-          aria-label="Close modal"
+          aria-label={t("webhooks.modal.close_aria")}
           className="rounded-lg p-1.5 text-vp-muted hover:bg-vp-elevated hover:text-vp-text disabled:opacity-40"
         >
           <span aria-hidden="true" className="text-lg leading-none">
@@ -231,14 +233,18 @@ export function WebhookModal({
 
           <div>
             <label htmlFor={nameId} className="block text-sm font-medium text-vp-text-secondary">
-              Name
+              {t("webhooks.modal.name_label")}
             </label>
             <input
               id={nameId}
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder={scope === "server" ? "e.g. Survival Alerts" : "e.g. Admin Ops Channel"}
+              placeholder={
+                scope === "server"
+                  ? t("webhooks.modal.name_placeholder_server")
+                  : t("webhooks.modal.name_placeholder_system")
+              }
               className={`mt-1.5 w-full rounded-lg border bg-vp-surface-muted px-3 py-2 text-sm text-vp-text placeholder:text-vp-muted focus:outline-none focus:ring-2 focus:ring-vp-accent ${
                 fieldErrors.name ? "border-rose-500/60" : "border-vp-border-strong"
               }`}
@@ -250,7 +256,12 @@ export function WebhookModal({
 
           <div>
             <label htmlFor={urlId} className="block text-sm font-medium text-vp-text-secondary">
-              Discord Webhook URL {webhook && <span className="font-normal text-vp-muted">(optional)</span>}
+              {t("webhooks.modal.url_label")}{" "}
+              {webhook && (
+                <span className="font-normal text-vp-muted">
+                  {t("webhooks.modal.url_optional")}
+                </span>
+              )}
             </label>
             <input
               id={urlId}
@@ -261,7 +272,7 @@ export function WebhookModal({
               onChange={(e) => setUrl(e.target.value)}
               placeholder={
                 webhook
-                  ? "Leave blank to keep existing webhook URL"
+                  ? t("webhooks.modal.url_placeholder_edit")
                   : "https://discord.com/api/webhooks/..."
               }
               className={`mt-1.5 w-full rounded-lg border bg-vp-surface-muted px-3 py-2 font-mono text-xs text-vp-text placeholder:font-sans placeholder:text-sm placeholder:text-vp-muted focus:outline-none focus:ring-2 focus:ring-vp-accent ${
@@ -270,13 +281,14 @@ export function WebhookModal({
             />
             {webhook && (
               <p className="mt-1.5 break-all font-mono text-[11px] text-vp-muted">
-                Current: {webhook.url_masked}
+                {t("webhooks.modal.url_current", { url: webhook.url_masked })}
               </p>
             )}
             <p className="mt-1 text-xs text-vp-muted">
-              Only official <span className="font-mono">discord.com</span> or{" "}
-              <span className="font-mono">discordapp.com</span> HTTPS URLs are accepted. The URL
-              is encrypted at rest with AES-256-GCM.
+              {renderRichText(t("webhooks.modal.url_hint"), {
+                d1: (children) => <span className="font-mono">{children}</span>,
+                d2: (children) => <span className="font-mono">{children}</span>,
+              })}
             </p>
             {fieldErrors.url && (
               <p className="mt-1 text-xs text-rose-600 dark:text-rose-300">{fieldErrors.url}</p>
@@ -289,7 +301,7 @@ export function WebhookModal({
                 htmlFor={cooldownPresetId}
                 className="block text-sm font-medium text-vp-text-secondary"
               >
-                Cooldown (Spam Protection)
+                {t("webhooks.modal.cooldown_label")}
               </label>
               <select
                 id={cooldownPresetId}
@@ -305,10 +317,10 @@ export function WebhookModal({
               >
                 {COOLDOWN_PRESETS.map((preset) => (
                   <option key={preset.value} value={String(preset.value)}>
-                    {preset.label}
+                    {t(preset.labelKey)}
                   </option>
                 ))}
-                <option value="custom">Custom (seconds)</option>
+                <option value="custom">{t("webhooks.modal.cooldown_custom_option")}</option>
               </select>
             </div>
 
@@ -318,7 +330,7 @@ export function WebhookModal({
                   htmlFor={customCooldownId}
                   className="block text-sm font-medium text-vp-text-secondary"
                 >
-                  Custom Cooldown (Seconds)
+                  {t("webhooks.modal.cooldown_custom_label")}
                 </label>
                 <input
                   id={customCooldownId}
@@ -337,10 +349,16 @@ export function WebhookModal({
           )}
 
           <fieldset>
-            <legend className="text-sm font-medium text-vp-text-secondary">Events</legend>
+            <legend className="text-sm font-medium text-vp-text-secondary">
+              {t("webhooks.modal.events_legend")}
+            </legend>
             <div className="mt-2 space-y-2">
               {availableEvents.map((option) => {
                 const checked = events.includes(option.key);
+                const labelKey = `webhooks.events.${option.key}.label`;
+                const descKey = `webhooks.events.${option.key}.description`;
+                const label = t(labelKey) === labelKey ? option.label : t(labelKey);
+                const desc = t(descKey) === descKey ? option.description : t(descKey);
                 return (
                   <label
                     key={option.key}
@@ -357,8 +375,8 @@ export function WebhookModal({
                       className="mt-0.5 h-4 w-4 rounded border-vp-border-strong accent-vp-accent"
                     />
                     <span className="min-w-0">
-                      <span className="block text-sm font-medium text-vp-text">{option.label}</span>
-                      <span className="block text-xs text-vp-muted">{option.description}</span>
+                      <span className="block text-sm font-medium text-vp-text">{label}</span>
+                      <span className="block text-xs text-vp-muted">{desc}</span>
                     </span>
                   </label>
                 );
@@ -380,7 +398,7 @@ export function WebhookModal({
               onChange={(e) => setEnabled(e.target.checked)}
               className="h-4 w-4 rounded border-vp-border-strong accent-vp-accent"
             />
-            <span>Enabled (deliver notifications when subscribed events occur)</span>
+            <span>{t("webhooks.modal.enabled_label")}</span>
           </label>
         </div>
 
@@ -391,14 +409,18 @@ export function WebhookModal({
             onClick={onClose}
             className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
           >
-            Cancel
+            {t("webhooks.modal.cancel")}
           </button>
           <button
             type="submit"
             disabled={submitting}
             className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
           >
-            {submitting ? "Saving..." : webhook ? "Save Changes" : "Add Webhook"}
+            {submitting
+              ? t("webhooks.modal.saving")
+              : webhook
+                ? t("webhooks.modal.save_changes")
+                : t("webhooks.modal.add_submit")}
           </button>
         </div>
       </form>

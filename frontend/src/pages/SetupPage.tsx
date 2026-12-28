@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { completeSetup } from "../api/auth";
-import { ApiError } from "../api/client";
 import { BrandLogo } from "../components/BrandLogo";
+import { translateApiError } from "../i18n/apiErrors";
+import { useI18n } from "../i18n/I18nContext";
+import { renderRichText } from "../i18n/richText";
 import type { AuthResponse } from "../types/auth";
 
 interface SetupPageProps {
@@ -9,6 +11,7 @@ interface SetupPageProps {
 }
 
 export function SetupPage({ onSuccess }: SetupPageProps) {
+  const { t } = useI18n();
   const [setupToken, setSetupToken] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -22,11 +25,11 @@ export function SetupPage({ onSuccess }: SetupPageProps) {
     setError(null);
 
     if (password.length < 12) {
-      setError("Password must be at least 12 characters long.");
+      setError(t("auth.setup.error_password_length"));
       return;
     }
     if (password !== confirmPassword) {
-      setError("Passwords do not match.");
+      setError(t("auth.setup.error_password_mismatch"));
       return;
     }
 
@@ -39,15 +42,7 @@ export function SetupPage({ onSuccess }: SetupPageProps) {
       });
       onSuccess(auth);
     } catch (err) {
-      if (err instanceof ApiError) {
-        if (err.status === 429 && err.retryAfterSeconds) {
-          setError(`${err.message} Retry in ${err.retryAfterSeconds}s.`);
-        } else {
-          setError(err.message);
-        }
-      } else {
-        setError("Setup failed. Please try again.");
-      }
+      setError(translateApiError(err, t, "auth.setup.error_failed"));
     } finally {
       setSubmitting(false);
     }
@@ -59,17 +54,19 @@ export function SetupPage({ onSuccess }: SetupPageProps) {
         <div className="mb-3">
           <BrandLogo size="md" />
         </div>
-        <h1 className="text-xl font-semibold tracking-tight text-vp-text">Initial Setup</h1>
-        <p className="mt-1 text-sm text-vp-muted">
-          Create the first administrator account to secure your dashboard.
-        </p>
+        <h1 className="text-xl font-semibold tracking-tight text-vp-text">
+          {t("auth.setup.title")}
+        </h1>
+        <p className="mt-1 text-sm text-vp-muted">{t("auth.setup.subtitle")}</p>
 
         <div className="mt-5 rounded-xl border border-vp-accent/35 bg-vp-accent-soft p-4 text-xs leading-relaxed text-vp-text-secondary">
-          Find the one-time setup token in your VoxelPod startup logs (for example via{" "}
-          <code className="rounded bg-vp-surface-muted px-1.5 py-0.5 font-mono text-vp-text">
-            docker logs voxelpod
-          </code>
-          ).
+          {renderRichText(t("auth.setup.token_hint"), {
+            code: (content) => (
+              <code className="rounded bg-vp-surface-muted px-1.5 py-0.5 font-mono text-vp-text">
+                {content}
+              </code>
+            ),
+          })}
         </div>
 
         {error && (
@@ -85,7 +82,7 @@ export function SetupPage({ onSuccess }: SetupPageProps) {
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-5">
           <div>
             <label htmlFor="setup-token" className="block text-sm font-medium text-vp-text-secondary">
-              One-Time Setup Token
+              {t("auth.setup.token_label")}
             </label>
             <input
               id="setup-token"
@@ -100,13 +97,13 @@ export function SetupPage({ onSuccess }: SetupPageProps) {
               value={setupToken}
               onChange={(e) => setSetupToken(e.target.value)}
               className="mt-1.5 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3.5 py-2.5 font-mono text-base text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none focus:ring-1 focus:ring-vp-accent"
-              placeholder="Paste token from startup log"
+              placeholder={t("auth.setup.token_placeholder")}
             />
           </div>
 
           <div>
             <label htmlFor="setup-username" className="block text-sm font-medium text-vp-text-secondary">
-              Admin Username
+              {t("auth.setup.username_label")}
             </label>
             <input
               id="setup-username"
@@ -126,14 +123,14 @@ export function SetupPage({ onSuccess }: SetupPageProps) {
               className="mt-1.5 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3.5 py-2.5 text-base text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none focus:ring-1 focus:ring-vp-accent"
             />
             <p id="setup-username-hint" className="mt-1 text-xs text-vp-muted">
-              3-32 characters (letters, digits, ., _, -).
+              {t("auth.setup.username_hint")}
             </p>
           </div>
 
           <div>
             <div className="flex items-center justify-between">
               <label htmlFor="setup-password" className="block text-sm font-medium text-vp-text-secondary">
-                Password
+                {t("auth.setup.password_label")}
               </label>
               <button
                 type="button"
@@ -141,7 +138,7 @@ export function SetupPage({ onSuccess }: SetupPageProps) {
                 onClick={() => setShowPassword((prev) => !prev)}
                 className="text-xs font-medium text-vp-muted hover:text-vp-text"
               >
-                {showPassword ? "Hide password" : "Show password"}
+                {showPassword ? t("auth.setup.hide_password") : t("auth.setup.show_password")}
               </button>
             </div>
             <input
@@ -159,7 +156,7 @@ export function SetupPage({ onSuccess }: SetupPageProps) {
               className="mt-1.5 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3.5 py-2.5 text-base text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none focus:ring-1 focus:ring-vp-accent"
             />
             <p id="setup-password-hint" className="mt-1 text-xs text-vp-muted">
-              Minimum 12 characters. Password managers and pasting are supported.
+              {t("auth.setup.password_hint")}
             </p>
           </div>
 
@@ -168,7 +165,7 @@ export function SetupPage({ onSuccess }: SetupPageProps) {
               htmlFor="setup-password-confirm"
               className="block text-sm font-medium text-vp-text-secondary"
             >
-              Confirm Password
+              {t("auth.setup.confirm_password_label")}
             </label>
             <input
               id="setup-password-confirm"
@@ -190,7 +187,7 @@ export function SetupPage({ onSuccess }: SetupPageProps) {
             disabled={submitting}
             className="w-full rounded-lg bg-vp-accent px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-vp-accent-hover disabled:opacity-50"
           >
-            {submitting ? "Creating account..." : "Create administrator account"}
+            {submitting ? t("auth.setup.submitting") : t("auth.setup.submit")}
           </button>
         </form>
       </div>

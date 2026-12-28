@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import Settings
+from app.errors import AppHTTPException, ErrorCode
 from app.models.secret import AppSecret
 from app.schemas.audit import AuditSettingsOut, AuditSettingsUpdateRequest
 from app.schemas.modpack import CurseForgeKeyUpdateRequest, CurseForgeSettingsStatus
@@ -54,14 +55,16 @@ async def update_curseforge_settings(
         try:
             await modpack_hub.validate_curseforge_key(payload.api_key)
         except ModpackAuthError as exc:
-            raise HTTPException(
+            raise AppHTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=str(exc),
+                error_code=ErrorCode.MODPACKS_AUTH_FAILED,
             ) from exc
         except ModpackUpstreamError as exc:
-            raise HTTPException(
+            raise AppHTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail=str(exc),
+                error_code=ErrorCode.MODPACKS_UPSTREAM_ERROR,
             ) from exc
 
     session_factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory

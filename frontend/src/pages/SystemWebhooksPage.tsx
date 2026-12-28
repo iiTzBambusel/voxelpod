@@ -1,4 +1,5 @@
 import { WebhooksPanel } from "../components/WebhooksPanel";
+import { useI18n } from "../i18n/I18nContext";
 
 interface SystemWebhooksPageProps {
   backLabel: string;
@@ -7,14 +8,16 @@ interface SystemWebhooksPageProps {
 }
 
 export function SystemWebhooksPage({ backLabel, onBack, onOpenDocs }: SystemWebhooksPageProps) {
+  const { t } = useI18n();
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-vp-text">System Webhooks</h1>
+          <h1 className="text-2xl font-semibold text-vp-text">
+            {t("webhooks.system_page.title")}
+          </h1>
           <p className="mt-1 text-sm text-vp-muted">
-            Configure global Discord notifications for host resources, VoxelPod updates, and
-            security events.
+            {t("webhooks.system_page.subtitle")}
           </p>
         </div>
         <button

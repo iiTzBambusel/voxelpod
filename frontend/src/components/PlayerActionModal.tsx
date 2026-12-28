@@ -1,4 +1,7 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { useI18n, type TranslateFn } from "../i18n/I18nContext";
+import { translateApiError } from "../i18n/apiErrors";
+import { renderRichText } from "../i18n/richText";
 
 export type PlayerModalKind = "kick" | "ban" | "whitelist_add" | "op";
 
@@ -13,7 +16,10 @@ interface PlayerActionModalProps {
 
 const MC_USERNAME_RE = /^[A-Za-z0-9_]{1,16}$/;
 
-function modalCopy(kind: PlayerModalKind): {
+function modalCopy(
+  kind: PlayerModalKind,
+  t: TranslateFn,
+): {
   title: string;
   description: string;
   confirmLabel: string;
@@ -23,33 +29,33 @@ function modalCopy(kind: PlayerModalKind): {
   switch (kind) {
     case "kick":
       return {
-        title: "Kick Player",
-        description: "Disconnect this player from the running Minecraft server.",
-        confirmLabel: "Kick Player",
+        title: t("players.modal.kick.title"),
+        description: t("players.modal.kick.description"),
+        confirmLabel: t("players.modal.kick.confirm"),
         confirmTone: "amber",
         showReason: true,
       };
     case "ban":
       return {
-        title: "Ban Player",
-        description: "Ban this player from joining the server until unbanned.",
-        confirmLabel: "Ban Player",
+        title: t("players.modal.ban.title"),
+        description: t("players.modal.ban.description"),
+        confirmLabel: t("players.modal.ban.confirm"),
         confirmTone: "rose",
         showReason: true,
       };
     case "whitelist_add":
       return {
-        title: "Add to Whitelist",
-        description: "Allow this Minecraft player to join when the whitelist is enabled.",
-        confirmLabel: "Add Player",
+        title: t("players.modal.whitelist_add.title"),
+        description: t("players.modal.whitelist_add.description"),
+        confirmLabel: t("players.modal.whitelist_add.confirm"),
         confirmTone: "indigo",
         showReason: false,
       };
     case "op":
       return {
-        title: "Add Server Operator",
-        description: "Grant Minecraft operator permissions to this player.",
-        confirmLabel: "Grant Op",
+        title: t("players.modal.op.title"),
+        description: t("players.modal.op.description"),
+        confirmLabel: t("players.modal.op.confirm"),
         confirmTone: "indigo",
         showReason: false,
       };
@@ -64,6 +70,7 @@ export function PlayerActionModal({
   onClose,
   onSubmit,
 }: PlayerActionModalProps) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const usernameId = useId();
@@ -77,7 +84,7 @@ export function PlayerActionModal({
   const [submitting, setSubmitting] = useState(false);
 
   const locked = Boolean(initialUsername);
-  const copy = modalCopy(kind);
+  const copy = modalCopy(kind, t);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -103,9 +110,7 @@ export function PlayerActionModal({
 
     let hasError = false;
     if (!MC_USERNAME_RE.test(cleanName)) {
-      setUsernameError(
-        "Minecraft username must be 1–16 characters (letters, digits, and '_' only).",
-      );
+      setUsernameError(t("players.modal.err_username"));
       hasError = true;
     } else {
       setUsernameError(null);
@@ -113,7 +118,7 @@ export function PlayerActionModal({
 
     if (copy.showReason && cleanReason.length > 0) {
       if (cleanReason.length > 256) {
-        setReasonError("Reason must be at most 256 characters.");
+        setReasonError(t("players.modal.err_reason_length"));
         hasError = true;
       } else if (
         Array.from(cleanReason).some((ch) => {
@@ -121,7 +126,7 @@ export function PlayerActionModal({
           return code < 32 || code === 127;
         })
       ) {
-        setReasonError("Reason must not contain control characters.");
+        setReasonError(t("players.modal.err_reason_control"));
         hasError = true;
       } else {
         setReasonError(null);
@@ -140,7 +145,7 @@ export function PlayerActionModal({
       await onSubmit(cleanName, copy.showReason ? cleanReason || undefined : undefined);
       onClose();
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "Player action failed.");
+      setSubmitError(translateApiError(err, t, "players.modal.err_failed"));
     } finally {
       setSubmitting(false);
     }
@@ -183,7 +188,7 @@ export function PlayerActionModal({
 
         <div>
           <label htmlFor={usernameId} className="block text-xs font-medium text-vp-text-secondary">
-            Minecraft Username
+            {t("players.modal.username_label")}
           </label>
           <input
             id={usernameId}
@@ -192,7 +197,7 @@ export function PlayerActionModal({
             readOnly={locked}
             autoFocus={!locked}
             maxLength={16}
-            placeholder="e.g. Steve_01"
+            placeholder={t("players.modal.username_placeholder")}
             onChange={(e) => {
               setUsername(e.target.value);
               setUsernameError(null);
@@ -211,7 +216,9 @@ export function PlayerActionModal({
         {copy.showReason && (
           <div>
             <label htmlFor={reasonId} className="block text-xs font-medium text-vp-text-secondary">
-              Reason <span className="text-vp-subtle">(Optional)</span>
+              {renderRichText(t("players.modal.reason_label"), {
+                opt: (children) => <span className="text-vp-subtle">{children}</span>,
+              })}
             </label>
             <input
               id={reasonId}
@@ -219,7 +226,11 @@ export function PlayerActionModal({
               value={reason}
               autoFocus={locked}
               maxLength={256}
-              placeholder={kind === "kick" ? "e.g. Server restart soon" : "e.g. Griefing spawn"}
+              placeholder={
+                kind === "kick"
+                  ? t("players.modal.reason_kick_placeholder")
+                  : t("players.modal.reason_ban_placeholder")
+              }
               onChange={(e) => {
                 setReason(e.target.value);
                 setReasonError(null);
@@ -239,14 +250,14 @@ export function PlayerActionModal({
             onClick={onClose}
             className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-50"
           >
-            Cancel
+            {t("players.modal.cancel")}
           </button>
           <button
             type="submit"
             disabled={submitting || busy}
             className={`rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 ${buttonToneClass}`}
           >
-            {submitting ? "Applying..." : copy.confirmLabel}
+            {submitting ? t("players.modal.applying") : copy.confirmLabel}
           </button>
         </div>
       </form>

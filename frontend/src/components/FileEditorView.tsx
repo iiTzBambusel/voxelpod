@@ -1,4 +1,6 @@
 import { type KeyboardEvent, useEffect, useMemo, useRef } from "react";
+import { useI18n } from "../i18n/I18nContext";
+import { renderRichText } from "../i18n/richText";
 import type { FileContentResponse } from "../types/files";
 import { formatBytes } from "../utils/format";
 
@@ -29,6 +31,7 @@ export function FileEditorView({
   onDownload,
   onOpenConfigEditor,
 }: FileEditorViewProps) {
+  const { locale, t } = useI18n();
   const gutterRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -74,7 +77,7 @@ export function FileEditorView({
             onClick={onBack}
             className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
           >
-            &larr; Back to Folder
+            {t("files.editor.back_to_folder")}
           </button>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -82,16 +85,16 @@ export function FileEditorView({
                 {file.path}
               </span>
               <span className="rounded bg-vp-surface-muted px-2 py-0.5 text-xs text-vp-muted">
-                {formatBytes(file.size_bytes)}
+                {formatBytes(file.size_bytes, locale)}
               </span>
               {!file.writable && (
                 <span className="rounded bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-200">
-                  Read-only
+                  {t("files.editor.read_only")}
                 </span>
               )}
               {isDirty && file.writable && (
                 <span className="rounded bg-vp-accent-soft px-2 py-0.5 text-xs font-medium text-vp-accent">
-                  Unsaved changes
+                  {t("files.editor.unsaved_changes")}
                 </span>
               )}
             </div>
@@ -104,7 +107,7 @@ export function FileEditorView({
             onClick={onDownload}
             className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
           >
-            Download
+            {t("files.editor.download")}
           </button>
           {file.writable && (
             <>
@@ -114,7 +117,7 @@ export function FileEditorView({
                 onClick={onRevert}
                 className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
               >
-                Revert
+                {t("files.editor.revert")}
               </button>
               <button
                 type="button"
@@ -122,7 +125,7 @@ export function FileEditorView({
                 onClick={onSave}
                 className="rounded-lg bg-vp-accent px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-40"
               >
-                {saving ? "Saving..." : "Save"}
+                {saving ? t("files.editor.saving") : t("files.editor.save")}
               </button>
             </>
           )}
@@ -132,28 +135,29 @@ export function FileEditorView({
       {file.managed_hint === "config_editor" && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-vp-accent/35 bg-vp-accent-soft px-4 py-3 text-sm text-vp-text">
           <p className="text-vp-text-secondary">
-            <span className="font-semibold text-vp-text">server.properties</span> is managed by
-            VoxelPod (secrets are hidden). Edit game settings safely in the Config tab.
+            {renderRichText(t("files.editor.managed_notice"), {
+              prop: (children) => <span className="font-semibold text-vp-text">{children}</span>,
+            })}
           </p>
           <button
             type="button"
             onClick={onOpenConfigEditor}
             className="rounded-lg bg-vp-accent px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-vp-accent-hover"
           >
-            Edit in Config Editor &rarr;
+            {t("files.editor.open_config_editor")}
           </button>
         </div>
       )}
 
       {file.read_only_reason === "server_running" && (
         <div className="rounded-xl border border-amber-500/35 bg-amber-500/12 px-4 py-2.5 text-sm text-amber-800 dark:text-amber-200">
-          Server is running — read-only mode. Stop the server to edit files.
+          {t("files.editor.ro_running")}
         </div>
       )}
 
       {file.read_only_reason === "server_busy" && (
         <div className="rounded-xl border border-amber-500/35 bg-amber-500/12 px-4 py-2.5 text-sm text-amber-800 dark:text-amber-200">
-          A server operation is currently in progress — read-only mode.
+          {t("files.editor.ro_busy")}
         </div>
       )}
 
@@ -184,7 +188,7 @@ export function FileEditorView({
         </div>
         <textarea
           ref={textareaRef}
-          aria-label={`File contents of ${file.name}`}
+          aria-label={t("files.editor.textarea_aria", { name: file.name })}
           value={draft}
           readOnly={!file.writable}
           spellCheck={false}

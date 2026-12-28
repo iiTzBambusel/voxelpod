@@ -6,10 +6,11 @@ import hmac
 from dataclasses import dataclass
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Request, Response, WebSocket, status
+from fastapi import Depends, Request, Response, WebSocket, status
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import Settings
+from app.errors import AppHTTPException, ErrorCode
 from app.models.auth import User, UserSession
 from app.security.network import (
     should_set_secure_cookie,
@@ -61,9 +62,10 @@ async def require_auth(request: Request) -> AuthContext:
     settings: Settings = request.app.state.settings
     raw_token = request.cookies.get(settings.session_cookie_name)
     if not raw_token:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication required.",
+            error_code=ErrorCode.AUTH_REQUIRED,
         )
 
     session_factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
@@ -72,9 +74,10 @@ async def require_auth(request: Request) -> AuthContext:
         await db.commit()
 
     if validated is None:
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication required.",
+            error_code=ErrorCode.AUTH_REQUIRED,
         )
 
     user, session_obj = validated
@@ -88,16 +91,18 @@ async def require_csrf(
     """Enforce Origin verification and session-bound X-CSRF-Token on mutations."""
     settings: Settings = request.app.state.settings
     if not verify_request_origin(request, settings):
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid request origin.",
+            error_code=ErrorCode.AUTH_INVALID_ORIGIN,
         )
 
     provided_csrf = request.headers.get("x-csrf-token", "")
     if not provided_csrf or not hmac.compare_digest(provided_csrf, auth.session.csrf_token):
-        raise HTTPException(
+        raise AppHTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid CSRF token.",
+            error_code=ErrorCode.AUTH_INVALID_CSRF,
         )
     return auth
 

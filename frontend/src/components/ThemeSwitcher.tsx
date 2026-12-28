@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n/I18nContext";
 import type { ThemePreference } from "../utils/theme";
 import { useTheme } from "../utils/themeContext";
 
@@ -5,10 +6,13 @@ interface ThemeSwitcherProps {
   compact?: boolean;
 }
 
-const OPTIONS: ReadonlyArray<{ id: ThemePreference; label: string }> = [
-  { id: "light", label: "Light" },
-  { id: "dark", label: "Dark" },
-  { id: "system", label: "System" },
+const OPTIONS: ReadonlyArray<{
+  id: ThemePreference;
+  labelKey: "common.theme.light" | "common.theme.dark" | "common.theme.system";
+}> = [
+  { id: "light", labelKey: "common.theme.light" },
+  { id: "dark", labelKey: "common.theme.dark" },
+  { id: "system", labelKey: "common.theme.system" },
 ];
 
 function ThemeIcon({ kind }: { kind: ThemePreference }) {
@@ -39,23 +43,26 @@ function ThemeIcon({ kind }: { kind: ThemePreference }) {
 
 export function ThemeSwitcher({ compact = false }: ThemeSwitcherProps) {
   const { preference, setPreference } = useTheme();
+  const { t } = useI18n();
 
   return (
     <div
       role="radiogroup"
-      aria-label="Color theme"
+      aria-label={t("common.theme.aria_label")}
       className="inline-flex items-center rounded-lg border border-vp-border-strong bg-vp-surface-muted p-0.5"
     >
       {OPTIONS.map((opt) => {
         const active = preference === opt.id;
+        const label = t(opt.labelKey);
+        const optionAria = t("common.theme.option_aria", { label });
         return (
           <button
             key={opt.id}
             type="button"
             role="radio"
             aria-checked={active}
-            aria-label={`${opt.label} theme`}
-            title={`${opt.label} theme`}
+            aria-label={optionAria}
+            title={optionAria}
             onClick={() => setPreference(opt.id)}
             className={`inline-flex items-center gap-1.5 rounded-md font-medium transition-colors ${
               compact ? "px-2 py-1 text-xs" : "px-3 py-1.5 text-xs"
@@ -66,7 +73,7 @@ export function ThemeSwitcher({ compact = false }: ThemeSwitcherProps) {
             }`}
           >
             <ThemeIcon kind={opt.id} />
-            <span className={compact ? "hidden sm:inline" : ""}>{opt.label}</span>
+            <span className={compact ? "hidden sm:inline" : ""}>{label}</span>
           </button>
         );
       })}

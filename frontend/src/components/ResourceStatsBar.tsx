@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { fetchServerStats } from "../api/servers";
+import { useI18n } from "../i18n/I18nContext";
 import type { JvmFlagsPreset, RuntimeState, ServerStatsResponse } from "../types/server";
-import { getJvmPresetBadgeLabel, isPreAllocatedJvmPreset } from "../utils/jvmPresets";
+import { getJvmPresetMeta, isPreAllocatedJvmPreset } from "../utils/jvmPresets";
 
 interface ResourceStatsBarProps {
   serverId: string;
@@ -49,8 +50,9 @@ export function ResourceStatsBar({
   configuredMemoryMb,
   jvmFlagsPreset,
 }: ResourceStatsBarProps) {
+  const { t, formatNumber } = useI18n();
   const preAllocated = isPreAllocatedJvmPreset(jvmFlagsPreset);
-  const presetLabel = getJvmPresetBadgeLabel(jvmFlagsPreset) || "JVM Flags";
+  const presetLabel = getJvmPresetMeta(jvmFlagsPreset, t).badgeLabel || "JVM Flags";
   const [stats, setStats] = useState<ServerStatsResponse | null>(null);
   const isRunning = runtimeState === "running" || runtimeState === "starting";
 
@@ -78,11 +80,12 @@ export function ResourceStatsBar({
   }, [isRunning, loadStats]);
 
   if (!isRunning || !stats?.available) {
+    const stateLabel = t(`common.states.${runtimeState}`);
     return (
       <div className="rounded-xl border border-vp-border bg-vp-surface px-4 py-3 text-xs text-vp-muted">
         {isRunning
-          ? "Collecting live CPU & RAM metrics..."
-          : `Server is ${runtimeState.replace("_", " ")} — no live CPU/RAM usage (limit ${configuredMemoryMb} MB).`}
+          ? t("server.stats.collecting")
+          : t("server.stats.offline", { state: stateLabel, memoryMb: configuredMemoryMb })}
       </div>
     );
   }
@@ -99,14 +102,14 @@ export function ResourceStatsBar({
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <div className="rounded-xl border border-vp-border bg-vp-surface p-3.5">
         <div className="flex items-center justify-between text-xs">
-          <span className="font-medium text-vp-muted">Live CPU Usage</span>
+          <span className="font-medium text-vp-muted">{t("server.stats.cpu_title")}</span>
           <span className="font-mono font-semibold text-vp-text">
-            {cpuPct.toFixed(1)}%
+            {formatNumber(cpuPct, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
           </span>
         </div>
         <div
           role="progressbar"
-          aria-label="Server CPU usage"
+          aria-label={t("server.stats.cpu_aria")}
           aria-valuenow={Math.round(cpuPct)}
           aria-valuemin={0}
           aria-valuemax={100}
@@ -118,24 +121,29 @@ export function ResourceStatsBar({
           />
         </div>
         <p className="mt-1.5 text-[11px] text-vp-subtle">
-          {coresUsed.toFixed(2)} / {stats.online_cpus} CPU{" "}
-          {stats.online_cpus === 1 ? "core" : "cores"} used
+          {t("server.stats.cpu_cores", {
+            count: stats.online_cpus,
+            used: formatNumber(coresUsed, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+            total: stats.online_cpus,
+          })}
         </p>
       </div>
 
       <div className="rounded-xl border border-vp-border bg-vp-surface p-3.5">
         <div className="flex items-center justify-between text-xs">
           <span className="font-medium text-vp-muted">
-            {preAllocated ? `Live RAM (${presetLabel} Pre-Allocated)` : "Live RAM Usage"}
+            {preAllocated
+              ? t("server.stats.ram_title_preallocated", { preset: presetLabel })
+              : t("server.stats.ram_title")}
           </span>
           <span className="font-mono font-semibold text-vp-text">
             {formatBytesMb(stats.memory_usage_bytes)} / {formatBytesMb(stats.memory_limit_bytes)} (
-            {memPct.toFixed(1)}%)
+            {formatNumber(memPct, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%)
           </span>
         </div>
         <div
           role="progressbar"
-          aria-label="Server RAM usage"
+          aria-label={t("server.stats.ram_aria")}
           aria-valuenow={Math.round(memPct)}
           aria-valuemin={0}
           aria-valuemax={100}
@@ -148,7 +156,7 @@ export function ResourceStatsBar({
           {heapMarkerPct !== null && heapMarkerPct > 0 && heapMarkerPct < 100 && (
             <div
               aria-hidden="true"
-              title={`JVM heap limit (${configuredMemoryMb} MB)`}
+              title={t("server.stats.ram_heap_marker", { memoryMb: configuredMemoryMb })}
               className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-vp-text/75"
               style={{ left: `${heapMarkerPct}%` }}
             />
@@ -156,8 +164,15 @@ export function ResourceStatsBar({
         </div>
         <p className="mt-1.5 text-[11px] text-vp-subtle">
           {preAllocated
-            ? `Pre-allocated by ${presetLabel} (${configuredMemoryMb} MB fixed heap + ${headroomMb} MB headroom). High OS usage is normal.`
-            : `JVM heap: up to ${configuredMemoryMb} MB (+${headroomMb} MB container headroom · Java retains allocated heap)`}
+            ? t("server.stats.ram_hint_preallocated", {
+                preset: presetLabel,
+                memoryMb: configuredMemoryMb,
+                headroomMb,
+              })
+            : t("server.stats.ram_hint_dynamic", {
+                memoryMb: configuredMemoryMb,
+                headroomMb,
+              })}
         </p>
       </div>
     </div>

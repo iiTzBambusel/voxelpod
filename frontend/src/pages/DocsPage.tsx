@@ -6,6 +6,8 @@ import {
   getUserGuideChapter,
   resolveUserGuideImage,
 } from "../data/userGuide";
+import { useI18n } from "../i18n/I18nContext";
+import { renderRichText } from "../i18n/richText";
 import { searchDocs, splitHighlightSegments } from "../utils/docsSearch";
 import { parseInternalDocHref } from "../utils/userGuideMeta";
 
@@ -21,9 +23,11 @@ export function DocsPage({
   slug,
   hash,
   onNavigate,
-  backLabel = "Back to Servers",
+  backLabel,
   onBack,
 }: DocsPageProps) {
+  const { locale, t, formatNumber } = useI18n();
+  const resolvedBackLabel = backLabel ?? t("docs.back_default");
   const chapter = useMemo(() => getUserGuideChapter(slug), [slug]);
   const chapterIndex = useMemo(
     () => USER_GUIDE_CHAPTERS.findIndex((item) => item.slug === chapter.slug),
@@ -159,10 +163,8 @@ export function DocsPage({
       <div className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-xl font-semibold text-vp-text sm:text-2xl">Help &amp; Docs</h1>
-            <p className="mt-0.5 text-sm text-vp-muted">
-              Offline user guide for all VoxelPod features, settings, and workflows.
-            </p>
+            <h1 className="text-xl font-semibold text-vp-text sm:text-2xl">{t("docs.title")}</h1>
+            <p className="mt-0.5 text-sm text-vp-muted">{t("docs.subtitle")}</p>
           </div>
           {onBack && (
             <button
@@ -170,14 +172,14 @@ export function DocsPage({
               onClick={onBack}
               className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-sm font-medium text-vp-text-secondary transition hover:bg-vp-elevated hover:text-vp-text"
             >
-              &larr; {backLabel}
+              &larr; {resolvedBackLabel}
             </button>
           )}
         </div>
 
         <div role="search" className="relative">
           <label htmlFor="docs-search-input" className="sr-only">
-            Search documentation
+            {t("docs.search_label")}
           </label>
           <span
             aria-hidden="true"
@@ -202,7 +204,7 @@ export function DocsPage({
                 setQuery("");
               }
             }}
-            placeholder="Search documentation..."
+            placeholder={t("docs.search_placeholder")}
             className="w-full rounded-xl border border-vp-border-strong bg-vp-surface py-2.5 pl-9 pr-20 text-sm text-vp-text placeholder:text-vp-subtle focus:border-vp-accent focus:outline-none focus:ring-2 focus:ring-vp-accent/25"
           />
           {query && (
@@ -211,7 +213,7 @@ export function DocsPage({
               onClick={() => setQuery("")}
               className="absolute inset-y-1.5 right-2 rounded-lg px-2.5 text-xs font-medium text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
             >
-              Clear
+              {t("docs.clear")}
             </button>
           )}
         </div>
@@ -220,30 +222,37 @@ export function DocsPage({
       {/* Live local search results */}
       {trimmedQuery && (
         <section
-          aria-label="Search results"
+          aria-label={t("docs.search_results_aria")}
           className="rounded-xl border border-vp-border-strong bg-vp-surface p-4 shadow-sm sm:p-5"
         >
           <div className="mb-3 flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-vp-text">
               {searchResults.length > 0
-                ? `${searchResults.length} matching section${searchResults.length === 1 ? "" : "s"}`
-                : "No matching documentation sections"}
+                ? t(
+                    searchResults.length === 1
+                      ? "docs.search_matches_one"
+                      : "docs.search_matches_other",
+                    { count: formatNumber(searchResults.length) },
+                  )
+                : t("docs.search_no_matches")}
             </h2>
             <button
               type="button"
               onClick={() => setQuery("")}
               className="text-xs font-medium text-vp-accent hover:text-vp-accent-hover"
             >
-              Clear search
+              {t("docs.clear_search")}
             </button>
           </div>
 
           {searchResults.length === 0 ? (
             <p className="text-sm text-vp-muted">
-              Try another keyword such as <code className="font-mono text-xs">rollback</code>,{" "}
-              <code className="font-mono text-xs">webhook</code>,{" "}
-              <code className="font-mono text-xs">modpack</code>, or{" "}
-              <code className="font-mono text-xs">voxelpod-cli</code>.
+              {renderRichText(t("docs.search_hint"), {
+                k1: (children) => <code className="font-mono text-xs">{children}</code>,
+                k2: (children) => <code className="font-mono text-xs">{children}</code>,
+                k3: (children) => <code className="font-mono text-xs">{children}</code>,
+                k4: (children) => <code className="font-mono text-xs">{children}</code>,
+              })}
             </p>
           ) : (
             <ul className="divide-y divide-vp-border">
@@ -289,7 +298,7 @@ export function DocsPage({
 
       {/* Mobile sticky horizontal chapter bar */}
       <nav
-        aria-label="Documentation chapters"
+        aria-label={t("docs.chapters_aria")}
         className="sticky top-0 z-10 -mx-4 border-b border-vp-border bg-vp-bg/95 px-4 py-2.5 backdrop-blur-sm sm:-mx-6 sm:px-6 lg:hidden"
       >
         <div className="flex gap-1.5 overflow-x-auto">
@@ -317,7 +326,7 @@ export function DocsPage({
       {/* Desktop 2-column layout with sticky scroll-spy sidebar (mirrors SettingsPage) */}
       <div className="lg:grid lg:grid-cols-[240px_minmax(0,1fr)] lg:items-start lg:gap-8">
         <nav
-          aria-label="Documentation chapters"
+          aria-label={t("docs.chapters_aria")}
           className="hidden lg:sticky lg:top-6 lg:block lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto"
         >
           <ul className="space-y-1">
@@ -368,6 +377,11 @@ export function DocsPage({
         </nav>
 
         <div className="min-w-0 space-y-6">
+          {locale === "de" && (
+            <p className="rounded-xl border border-vp-border bg-vp-surface-muted px-4 py-2.5 text-xs text-vp-muted">
+              {t("docs.english_articles_notice")}
+            </p>
+          )}
           <article className="rounded-xl border border-vp-border bg-vp-surface p-5 shadow-sm sm:p-8">
             <SafeMarkdown
               content={chapter.markdown}
@@ -379,7 +393,7 @@ export function DocsPage({
           </article>
 
           <nav
-            aria-label="Chapter pagination"
+            aria-label={t("docs.pagination_aria")}
             className="flex flex-wrap items-center justify-between gap-3"
           >
             {previousChapter ? (

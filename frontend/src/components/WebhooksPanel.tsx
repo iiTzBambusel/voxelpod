@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ApiError } from "../api/client";
 import { deleteWebhook, listWebhooks, testWebhook, updateWebhook } from "../api/webhooks";
+import { useI18n, type TranslateFn } from "../i18n/I18nContext";
+import { translateApiError } from "../i18n/apiErrors";
+import { renderRichText } from "../i18n/richText";
 import type {
   Webhook,
   WebhookListResponse,
@@ -16,12 +18,12 @@ interface WebhooksPanelProps {
   onOpenDocs?: (path: string) => void;
 }
 
-function formatCooldown(seconds: number): string {
-  if (seconds <= 0) return "None";
-  if (seconds % 86400 === 0) return `${seconds / 86400}d`;
-  if (seconds % 3600 === 0) return `${seconds / 3600}h`;
-  if (seconds % 60 === 0) return `${seconds / 60}m`;
-  return `${seconds}s`;
+function formatCooldown(seconds: number, t: TranslateFn): string {
+  if (seconds <= 0) return t("webhooks.panel.cooldown_none");
+  if (seconds % 86400 === 0) return t("webhooks.panel.cooldown_days", { count: seconds / 86400 });
+  if (seconds % 3600 === 0) return t("webhooks.panel.cooldown_hours", { count: seconds / 3600 });
+  if (seconds % 60 === 0) return t("webhooks.panel.cooldown_minutes", { count: seconds / 60 });
+  return t("webhooks.panel.cooldown_seconds", { count: seconds });
 }
 
 function statusBadgeClass(status: string): string {
@@ -34,10 +36,10 @@ function statusBadgeClass(status: string): string {
   return "bg-rose-500/12 text-rose-700 ring-1 ring-rose-500/35 dark:bg-rose-500/15 dark:text-rose-200 dark:ring-rose-500/30";
 }
 
-function statusLabel(status: string): string {
-  if (status === "success") return "Delivered";
-  if (status === "rate_limited") return "Rate Limited";
-  if (status === "failed") return "Failed";
+function statusLabel(status: string, t: TranslateFn): string {
+  if (status === "success") return t("webhooks.panel.status_delivered");
+  if (status === "rate_limited") return t("webhooks.panel.status_rate_limited");
+  if (status === "failed") return t("webhooks.panel.status_failed");
   return status;
 }
 
@@ -52,6 +54,7 @@ function DeleteWebhookDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -80,17 +83,21 @@ function DeleteWebhookDialog({
     >
       <div className="border-b border-vp-border px-6 py-4">
         <h2 id={titleId} className="text-lg font-semibold text-vp-text">
-          Delete Webhook
+          {t("webhooks.panel.delete_title")}
         </h2>
       </div>
       <div className="space-y-3 px-6 py-5 text-sm text-vp-text-secondary">
         <p>
-          Are you sure you want to delete{" "}
-          <span className="font-semibold text-vp-text">{webhook?.name}</span>?
+          {renderRichText(
+            t("webhooks.panel.delete_confirm", { name: webhook?.name ?? "" }),
+            {
+              name: (children) => (
+                <span className="font-semibold text-vp-text">{children}</span>
+              ),
+            },
+          )}
         </p>
-        <p className="text-xs text-vp-muted">
-          Its encrypted Discord webhook URL will be permanently removed from VoxelPod.
-        </p>
+        <p className="text-xs text-vp-muted">{t("webhooks.panel.delete_note")}</p>
       </div>
       <div className="flex items-center justify-end gap-2 border-t border-vp-border px-6 py-4">
         <button
@@ -99,7 +106,7 @@ function DeleteWebhookDialog({
           onClick={onCancel}
           className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
         >
-          Cancel
+          {t("webhooks.panel.cancel")}
         </button>
         <button
           type="button"
@@ -107,7 +114,7 @@ function DeleteWebhookDialog({
           onClick={onConfirm}
           className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
         >
-          {busy ? "Deleting..." : "Delete Webhook"}
+          {busy ? t("webhooks.panel.deleting") : t("webhooks.panel.delete_btn")}
         </button>
       </div>
     </dialog>
@@ -115,6 +122,7 @@ function DeleteWebhookDialog({
 }
 
 export function WebhooksPanel({ scope, serverId, onOpenDocs }: WebhooksPanelProps) {
+  const { t, formatDateTime, formatNumber } = useI18n();
   const [data, setData] = useState<WebhookListResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -133,11 +141,11 @@ export function WebhooksPanel({ scope, serverId, onOpenDocs }: WebhooksPanelProp
       setData(res);
       setError(null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load webhooks.");
+      setError(translateApiError(err, t, "webhooks.panel.err_load"));
     } finally {
       setLoading(false);
     }
-  }, [scope, serverId]);
+  }, [scope, serverId, t]);
 
   useEffect(() => {
     setLoading(true);
@@ -147,10 +155,12 @@ export function WebhooksPanel({ scope, serverId, onOpenDocs }: WebhooksPanelProp
   const eventLabelMap = useMemo(() => {
     const map = new Map<string, string>();
     for (const opt of data?.available_events ?? []) {
-      map.set(opt.key, opt.label);
+      const key = `webhooks.events.${opt.key}.label`;
+      const translated = t(key);
+      map.set(opt.key, translated === key ? opt.label : translated);
     }
     return map;
-  }, [data?.available_events]);
+  }, [data?.available_events, t]);
 
   async function handleTest(webhook: Webhook) {
     setTestingId(webhook.id);
@@ -160,7 +170,7 @@ export function WebhooksPanel({ scope, serverId, onOpenDocs }: WebhooksPanelProp
       setTestResults((prev) => ({ ...prev, [webhook.id]: result }));
       await loadData();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to send test notification.");
+      setError(translateApiError(err, t, "webhooks.panel.err_test"));
     } finally {
       setTestingId(null);
     }
@@ -173,7 +183,7 @@ export function WebhooksPanel({ scope, serverId, onOpenDocs }: WebhooksPanelProp
       await updateWebhook(scope, webhook.id, { enabled: !webhook.enabled }, serverId);
       await loadData();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to update webhook.");
+      setError(translateApiError(err, t, "webhooks.panel.err_update"));
     } finally {
       setTogglingId(null);
     }
@@ -188,7 +198,7 @@ export function WebhooksPanel({ scope, serverId, onOpenDocs }: WebhooksPanelProp
       setDeleteTarget(null);
       await loadData();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to delete webhook.");
+      setError(translateApiError(err, t, "webhooks.panel.err_delete"));
     } finally {
       setDeleteBusy(false);
     }
@@ -203,18 +213,20 @@ export function WebhooksPanel({ scope, serverId, onOpenDocs }: WebhooksPanelProp
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-base font-semibold text-vp-text">
-              {scope === "server" ? "Server Discord Webhooks" : "System Discord Webhooks"}
+              {scope === "server"
+                ? t("webhooks.panel.title_server")
+                : t("webhooks.panel.title_system")}
             </h2>
             <HelpLink
               to="/docs/webhooks-and-notifications"
-              label="Discord Webhooks"
+              label={t("webhooks.panel.help_label")}
               onNavigate={onOpenDocs}
             />
           </div>
           <p className="mt-0.5 text-xs text-vp-muted">
             {scope === "server"
-              ? "Send embeds to Discord when this server starts, stops, crashes, or completes/fails backups."
-              : "Receive Discord alerts for critical host disk/RAM usage, new VoxelPod releases, and security events."}
+              ? t("webhooks.panel.subtitle_server")
+              : t("webhooks.panel.subtitle_system")}
           </p>
         </div>
         <button
@@ -226,7 +238,7 @@ export function WebhooksPanel({ scope, serverId, onOpenDocs }: WebhooksPanelProp
           }}
           className="rounded-lg bg-vp-accent px-3.5 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
         >
-          + Add Webhook
+          {t("webhooks.panel.add_btn")}
         </button>
       </div>
 
@@ -241,17 +253,17 @@ export function WebhooksPanel({ scope, serverId, onOpenDocs }: WebhooksPanelProp
 
       {loading ? (
         <div className="rounded-2xl border border-vp-border bg-vp-surface p-8 text-center text-sm text-vp-muted">
-          Loading webhooks...
+          {t("webhooks.panel.loading")}
         </div>
       ) : items.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-vp-border-strong bg-vp-surface p-8 text-center">
-          <p className="text-sm font-medium text-vp-text">No Discord webhooks configured yet</p>
+          <p className="text-sm font-medium text-vp-text">{t("webhooks.panel.empty_title")}</p>
           <p className="mx-auto mt-1.5 max-w-md text-xs text-vp-muted">
-            Create a webhook in Discord under{" "}
-            <span className="font-medium text-vp-text-secondary">
-              Server Settings &rarr; Integrations &rarr; Webhooks
-            </span>
-            , copy its URL, and add it here. URLs are encrypted at rest and masked in the UI.
+            {renderRichText(t("webhooks.panel.empty_desc"), {
+              path: (children) => (
+                <span className="font-medium text-vp-text-secondary">{children}</span>
+              ),
+            })}
           </p>
         </div>
       ) : (
@@ -274,7 +286,9 @@ export function WebhooksPanel({ scope, serverId, onOpenDocs }: WebhooksPanelProp
                             : "bg-vp-surface-muted text-vp-muted ring-1 ring-vp-border-strong"
                         }`}
                       >
-                        {webhook.enabled ? "Enabled" : "Disabled"}
+                        {webhook.enabled
+                          ? t("webhooks.panel.enabled")
+                          : t("webhooks.panel.disabled")}
                       </span>
                       {webhook.last_status && (
                         <span
@@ -282,11 +296,15 @@ export function WebhooksPanel({ scope, serverId, onOpenDocs }: WebhooksPanelProp
                             webhook.last_status,
                           )}`}
                         >
-                          Last: {statusLabel(webhook.last_status)}
+                          {t("webhooks.panel.last_status", {
+                            status: statusLabel(webhook.last_status, t),
+                          })}
                         </span>
                       )}
                       <span className="rounded-full bg-vp-surface-muted px-2 py-0.5 text-[11px] text-vp-muted ring-1 ring-vp-border">
-                        Cooldown: {formatCooldown(webhook.cooldown_seconds)}
+                        {t("webhooks.panel.cooldown_badge", {
+                          value: formatCooldown(webhook.cooldown_seconds, t),
+                        })}
                       </span>
                     </div>
 
@@ -309,8 +327,9 @@ export function WebhooksPanel({ scope, serverId, onOpenDocs }: WebhooksPanelProp
                       <div className="space-y-1 text-xs text-vp-muted">
                         {webhook.last_triggered_at && (
                           <p>
-                            Last delivery:{" "}
-                            {new Date(webhook.last_triggered_at).toLocaleString()}
+                            {t("webhooks.panel.last_delivery", {
+                              date: formatDateTime(webhook.last_triggered_at),
+                            })}
                           </p>
                         )}
                         {webhook.last_error && (
@@ -340,7 +359,9 @@ export function WebhooksPanel({ scope, serverId, onOpenDocs }: WebhooksPanelProp
                       onClick={() => void handleTest(webhook)}
                       className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
                     >
-                      {testingId === webhook.id ? "Sending..." : "Test"}
+                      {testingId === webhook.id
+                        ? t("webhooks.panel.sending")
+                        : t("webhooks.panel.test_btn")}
                     </button>
                     <button
                       type="button"
@@ -348,7 +369,9 @@ export function WebhooksPanel({ scope, serverId, onOpenDocs }: WebhooksPanelProp
                       onClick={() => void handleToggle(webhook)}
                       className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
                     >
-                      {webhook.enabled ? "Disable" : "Enable"}
+                      {webhook.enabled
+                        ? t("webhooks.panel.disable_btn")
+                        : t("webhooks.panel.enable_btn")}
                     </button>
                     <button
                       type="button"
@@ -358,14 +381,14 @@ export function WebhooksPanel({ scope, serverId, onOpenDocs }: WebhooksPanelProp
                       }}
                       className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
                     >
-                      Edit
+                      {t("webhooks.panel.edit_btn")}
                     </button>
                     <button
                       type="button"
                       onClick={() => setDeleteTarget(webhook)}
                       className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-500/20 dark:text-rose-200"
                     >
-                      Delete
+                      {t("webhooks.panel.delete_action_btn")}
                     </button>
                   </div>
                 </div>
@@ -377,7 +400,10 @@ export function WebhooksPanel({ scope, serverId, onOpenDocs }: WebhooksPanelProp
 
       {data && (
         <p className="text-right text-[11px] text-vp-muted">
-          {items.length} / {data.max_webhooks} webhooks configured
+          {t("webhooks.panel.configured_count", {
+            count: formatNumber(items.length),
+            max: formatNumber(data.max_webhooks),
+          })}
         </p>
       )}
 

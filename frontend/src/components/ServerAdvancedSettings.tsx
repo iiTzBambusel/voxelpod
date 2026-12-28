@@ -1,4 +1,6 @@
-import { JAVA_IMAGE_OPTIONS } from "../utils/format";
+import { useI18n } from "../i18n/I18nContext";
+import { renderRichText } from "../i18n/richText";
+import { getJavaImageOptions } from "../utils/format";
 
 interface ServerAdvancedSettingsProps {
   idPrefix: string;
@@ -19,18 +21,20 @@ export function ServerAdvancedSettings({
   retentionError,
   onClearRetentionError,
 }: ServerAdvancedSettingsProps) {
-  const hasCustomImage = !JAVA_IMAGE_OPTIONS.some((opt) => opt.value === image);
+  const { t } = useI18n();
+  const javaOptions = getJavaImageOptions(t);
+  const hasCustomImage = !javaOptions.some((opt) => opt.value === image);
 
   return (
     <details className="rounded-lg border border-vp-border bg-vp-surface-muted p-3">
       <summary className="cursor-pointer text-xs font-medium text-vp-text-secondary">
-        Advanced Settings
+        {t("server.advanced.summary")}
       </summary>
 
       <div className="mt-3 space-y-4 border-t border-vp-border/70 pt-3">
         <div>
           <label htmlFor={`${idPrefix}-image`} className="block text-xs font-medium text-vp-muted">
-            Java Runtime
+            {t("server.advanced.java_runtime_label")}
           </label>
           <select
             id={`${idPrefix}-image`}
@@ -38,7 +42,7 @@ export function ServerAdvancedSettings({
             onChange={(e) => onImageChange(e.target.value)}
             className="mt-1 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 text-xs text-vp-text focus:border-vp-accent focus:outline-none"
           >
-            {JAVA_IMAGE_OPTIONS.map((opt) => (
+            {javaOptions.map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {opt.label}
               </option>
@@ -46,7 +50,9 @@ export function ServerAdvancedSettings({
             {hasCustomImage && <option value={image}>{image}</option>}
           </select>
           <p className="mt-1 text-[11px] text-vp-subtle">
-            Uses official <code className="font-mono">itzg/minecraft-server</code> runtime.
+            {renderRichText(t("server.advanced.java_runtime_hint"), {
+              code: (content) => <code className="font-mono">{content}</code>,
+            })}
           </p>
         </div>
 
@@ -56,7 +62,7 @@ export function ServerAdvancedSettings({
               htmlFor={`${idPrefix}-mc-log-retention`}
               className="block text-xs font-medium text-vp-muted"
             >
-              Archived Logs Retention (Days)
+              {t("server.advanced.log_retention_label")}
             </label>
             <input
               id={`${idPrefix}-mc-log-retention`}
@@ -80,9 +86,9 @@ export function ServerAdvancedSettings({
             )}
           </div>
           <p className="text-[11px] text-vp-subtle">
-            Deletes archived <code className="font-mono">logs/*.log.gz</code> files older than this
-            many days. Set <code className="font-mono">0</code> to disable automatic cleanup. Active{" "}
-            <code className="font-mono">latest.log</code> is never deleted.
+            {renderRichText(t("server.advanced.log_retention_hint"), {
+              code: (content) => <code className="font-mono">{content}</code>,
+            })}
           </p>
         </div>
       </div>
