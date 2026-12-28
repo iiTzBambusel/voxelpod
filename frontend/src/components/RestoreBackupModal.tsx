@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { restoreBackup } from "../api/backups";
-import { ApiError } from "../api/client";
+import { useI18n } from "../i18n/I18nContext";
+import { translateApiError } from "../i18n/apiErrors";
 import type { Backup } from "../types/backup";
 import type { Server } from "../types/server";
 import { formatServerType } from "../utils/format";
@@ -22,6 +23,7 @@ export function RestoreBackupModal({
   onClose,
   onRestored,
 }: RestoreBackupModalProps) {
+  const { t, formatDateTime } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const preBackupId = useId();
@@ -61,11 +63,7 @@ export function RestoreBackupModal({
       onRestored();
       onClose();
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError("Failed to start backup restore.");
-      }
+      setError(translateApiError(err, t, "backups.restore_modal.err_start"));
     } finally {
       setSubmitting(false);
     }
@@ -79,19 +77,17 @@ export function RestoreBackupModal({
       className="m-auto max-h-[90vh] w-full max-w-[95vw] overflow-y-auto rounded-2xl border border-vp-border bg-vp-surface p-4 text-vp-text shadow-2xl open:flex open:flex-col sm:w-[90vw] sm:max-w-2xl sm:p-6"
     >
       <h1 id={titleId} className="text-lg font-semibold text-vp-text">
-        Restore Backup
+        {t("backups.restore_modal.title")}
       </h1>
       <p className="mt-2 text-sm text-vp-text-secondary">
-        VoxelPod will stop the server if running, verify the archive checksum, unpack into an
-        isolated staging folder, preserve your RCON/API secrets, and atomically swap the world
-        directory.
+        {t("backups.restore_modal.description")}
       </p>
 
       {backup && (
         <div className="mt-3 rounded-xl border border-vp-border bg-vp-surface-muted p-3 text-xs text-vp-text-secondary">
           <div className="font-mono text-vp-text">{backup.filename}</div>
           <div className="mt-1 text-vp-muted">
-            Created {new Date(backup.created_at).toLocaleString()}
+            {t("backups.restore_modal.created", { date: formatDateTime(backup.created_at) })}
             {backup.note ? ` · ${backup.note}` : ""}
           </div>
         </div>
@@ -103,14 +99,20 @@ export function RestoreBackupModal({
           backup.server_metadata.image !== server.image ||
           backup.server_metadata.modpack_version_id !== server.modpack_version_id) && (
           <div className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-100">
-            <p className="font-semibold">Server configuration will be restored</p>
+            <p className="font-semibold">{t("backups.restore_modal.recreate_title")}</p>
             <p className="mt-1">
               {server.modpack_platform
-                ? `Modpack version: ${server.modpack_version_name ?? server.modpack_version_id ?? "Latest"} → ${backup.server_metadata.modpack_version_name ?? backup.server_metadata.modpack_version_id ?? "Latest"}`
+                ? t("backups.restore_modal.recreate_modpack", {
+                    from: server.modpack_version_name ?? server.modpack_version_id ?? "Latest",
+                    to:
+                      backup.server_metadata.modpack_version_name ??
+                      backup.server_metadata.modpack_version_id ??
+                      "Latest",
+                  })
                 : `${formatServerType(server.mc_type)} ${server.mc_version} → ${formatServerType(backup.server_metadata.mc_type)} ${backup.server_metadata.mc_version}`}
             </p>
             <p className="mt-1 text-[11px] opacity-90">
-              The server container will be recreated automatically to match this backup.
+              {t("backups.restore_modal.recreate_note")}
             </p>
           </div>
         )}
@@ -138,11 +140,10 @@ export function RestoreBackupModal({
           />
           <span>
             <strong className="font-medium text-vp-text">
-              Create pre-rollback safety backup first
+              {t("backups.restore_modal.pre_backup_title")}
             </strong>
             <span className="mt-0.5 block text-xs text-vp-muted">
-              Recommended. Saves your current world state before swapping files so you can undo
-              this rollback.
+              {t("backups.restore_modal.pre_backup_desc")}
             </span>
           </span>
         </label>
@@ -159,9 +160,11 @@ export function RestoreBackupModal({
             className="mt-0.5 h-4 w-4 shrink-0 rounded accent-vp-accent"
           />
           <span>
-            <strong className="font-medium text-vp-text">Restart server after restore</strong>
+            <strong className="font-medium text-vp-text">
+              {t("backups.restore_modal.restart_title")}
+            </strong>
             <span className="mt-0.5 block text-xs text-vp-muted">
-              Automatically starts the server again if it was running before the restore.
+              {t("backups.restore_modal.restart_desc")}
             </span>
           </span>
         </label>
@@ -174,7 +177,7 @@ export function RestoreBackupModal({
           onClick={onClose}
           className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
         >
-          Cancel
+          {t("backups.restore_modal.cancel")}
         </button>
         <button
           type="button"
@@ -182,7 +185,9 @@ export function RestoreBackupModal({
           onClick={() => void handleRestore()}
           className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
         >
-          {submitting ? "Starting Restore..." : "Restore Backup"}
+          {submitting
+            ? t("backups.restore_modal.submitting")
+            : t("backups.restore_modal.submit")}
         </button>
       </div>
     </dialog>

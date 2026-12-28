@@ -28,6 +28,32 @@
         if (meta) {
           meta.setAttribute("content", resolved === "dark" ? "#0B0F19" : "#F8FAFC");
         }
+        var localePref = "auto";
+        try {
+          var storedLocale = window.localStorage.getItem("voxelpod_locale");
+          if (storedLocale === "en" || storedLocale === "de" || storedLocale === "auto") {
+            localePref = storedLocale;
+          }
+        } catch (e) {}
+        var resolvedLocale = localePref;
+        if (localePref === "auto") {
+          var langs = Array.isArray(navigator.languages) && navigator.languages.length > 0
+            ? navigator.languages
+            : [navigator.language || "en"];
+          resolvedLocale = "en";
+          for (var i = 0; i < langs.length; i++) {
+            var lang = String(langs[i] || "").toLowerCase();
+            if (lang.indexOf("de") === 0) {
+              resolvedLocale = "de";
+              break;
+            }
+            if (lang.indexOf("en") === 0) {
+              resolvedLocale = "en";
+              break;
+            }
+          }
+        }
+        root.lang = resolvedLocale;
       })();
     </script>
   </head>

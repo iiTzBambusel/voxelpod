@@ -1,6 +1,8 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { createBackupConfig, updateBackupConfig } from "../api/backups";
-import { ApiError } from "../api/client";
+import { useI18n } from "../i18n/I18nContext";
+import { translateApiError } from "../i18n/apiErrors";
+import { renderRichText } from "../i18n/richText";
 import type { BackupConfig, BackupMode } from "../types/backup";
 import { BackupExcludeTree } from "./BackupExcludeTree";
 
@@ -26,6 +28,7 @@ export function BackupConfigModal({
   onClose,
   onSaved,
 }: BackupConfigModalProps) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const nameId = useId();
@@ -77,11 +80,11 @@ export function BackupConfigModal({
 
     const errors: Record<string, string> = {};
     if (!name.trim()) {
-      errors.name = "Please enter a profile name.";
+      errors.name = t("backups.config_modal.err_name_required");
     }
     const parsedMax = Number.parseInt(maxBackups, 10);
     if (!Number.isFinite(parsedMax) || parsedMax < 1 || parsedMax > 100) {
-      errors.maxBackups = "Keep last backups must be between 1 and 100.";
+      errors.maxBackups = t("backups.config_modal.err_max_range");
     }
 
     setFieldErrors(errors);
@@ -109,11 +112,7 @@ export function BackupConfigModal({
       onSaved();
       onClose();
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError("Failed to save backup configuration.");
-      }
+      setError(translateApiError(err, t, "backups.config_modal.err_save"));
     } finally {
       setSubmitting(false);
     }
@@ -129,10 +128,10 @@ export function BackupConfigModal({
       <div className="flex items-center justify-between gap-4 border-b border-vp-border pb-4">
         <div>
           <h1 id={titleId} className="text-lg font-semibold text-vp-text">
-            {config ? "Edit Backup Configuration" : "New Backup Configuration"}
+            {config ? t("backups.config_modal.title_edit") : t("backups.config_modal.title_new")}
           </h1>
           <p className="mt-1 text-sm text-vp-muted">
-            Define a reusable backup profile with its own retention, exclusions, and RCON hooks.
+            {t("backups.config_modal.subtitle")}
           </p>
         </div>
         <button
@@ -140,7 +139,7 @@ export function BackupConfigModal({
           onClick={onClose}
           className="rounded-lg px-2.5 py-1 text-sm text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
         >
-          Close
+          {t("backups.config_modal.close")}
         </button>
       </div>
 
@@ -157,7 +156,7 @@ export function BackupConfigModal({
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor={nameId} className="block text-xs font-medium text-vp-text-secondary">
-              Profile Name
+              {t("backups.config_modal.name_label")}
             </label>
             <input
               id={nameId}
@@ -169,7 +168,7 @@ export function BackupConfigModal({
                 setName(e.target.value);
                 setFieldErrors((prev) => ({ ...prev, name: "" }));
               }}
-              placeholder="e.g. Nightly Cold Backup"
+              placeholder={t("backups.config_modal.name_placeholder")}
               aria-invalid={Boolean(fieldErrors.name)}
               className={`mt-1 w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text placeholder-vp-subtle focus:outline-none ${
                 fieldErrors.name
@@ -183,7 +182,7 @@ export function BackupConfigModal({
           </div>
           <div>
             <label htmlFor={maxBackupsId} className="block text-xs font-medium text-vp-text-secondary">
-              Keep Last Backups (Retention)
+              {t("backups.config_modal.retention_label")}
             </label>
             <input
               id={maxBackupsId}
@@ -211,7 +210,9 @@ export function BackupConfigModal({
         </div>
 
         <fieldset className="space-y-2">
-          <legend className="text-xs font-medium text-vp-text-secondary">Backup Mode</legend>
+          <legend className="text-xs font-medium text-vp-text-secondary">
+            {t("backups.config_modal.mode_legend")}
+          </legend>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <label
               className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-sm ${
@@ -229,10 +230,14 @@ export function BackupConfigModal({
                 className="mt-0.5 accent-vp-accent"
               />
               <span>
-                <strong className="block font-medium">Live Backup</strong>
+                <strong className="block font-medium">
+                  {t("backups.config_modal.mode_live_title")}
+                </strong>
                 <span className="mt-0.5 block text-xs text-vp-muted">
-                  Saves online via RCON (<span className="font-mono">save-off</span> /{" "}
-                  <span className="font-mono">save-all flush</span>) without stopping players.
+                  {renderRichText(t("backups.config_modal.mode_live_desc"), {
+                    cmd1: (children) => <span className="font-mono">{children}</span>,
+                    cmd2: (children) => <span className="font-mono">{children}</span>,
+                  })}
                 </span>
               </span>
             </label>
@@ -253,9 +258,11 @@ export function BackupConfigModal({
                 className="mt-0.5 accent-vp-accent"
               />
               <span>
-                <strong className="block font-medium">Cold Backup</strong>
+                <strong className="block font-medium">
+                  {t("backups.config_modal.mode_cold_title")}
+                </strong>
                 <span className="mt-0.5 block text-xs text-vp-muted">
-                  Cleanly stops the server, archives the world, and restarts automatically.
+                  {t("backups.config_modal.mode_cold_desc")}
                 </span>
               </span>
             </label>
@@ -263,12 +270,14 @@ export function BackupConfigModal({
 
           {mode === "cold" && (
             <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
-              <strong className="font-semibold text-amber-900 dark:text-amber-100">
-                Built-in Player Countdown Included:
-              </strong>{" "}
-              When the server is running, VoxelPod automatically sends red in-game chat warnings
-              at 5 minutes, 60s, 30s, 15s, 10s, and 5–1s before stopping. You do not need to add
-              countdown warnings to <em>Before Commands</em>.
+              {renderRichText(t("backups.config_modal.cold_countdown_notice"), {
+                label: (children) => (
+                  <strong className="font-semibold text-amber-900 dark:text-amber-100">
+                    {children}
+                  </strong>
+                ),
+                emph: (children) => <em>{children}</em>,
+              })}
             </div>
           )}
         </fieldset>
@@ -282,27 +291,27 @@ export function BackupConfigModal({
         <div className="space-y-4">
           <div>
             <label htmlFor={beforeId} className="block text-xs font-medium text-vp-text-secondary">
-              Before Commands (optional, one RCON command per line)
+              {t("backups.config_modal.before_label")}
             </label>
             <textarea
               id={beforeId}
               rows={3}
               value={beforeText}
               onChange={(e) => setBeforeText(e.target.value)}
-              placeholder="say Starting backup..."
+              placeholder={t("backups.config_modal.before_placeholder")}
               className="mt-1 w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 font-mono text-xs text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none"
             />
           </div>
           <div>
             <label htmlFor={afterId} className="block text-xs font-medium text-vp-text-secondary">
-              After Commands (optional, one RCON command per line)
+              {t("backups.config_modal.after_label")}
             </label>
             <textarea
               id={afterId}
               rows={3}
               value={afterText}
               onChange={(e) => setAfterText(e.target.value)}
-              placeholder="say Backup complete!"
+              placeholder={t("backups.config_modal.after_placeholder")}
               className="mt-1 w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 font-mono text-xs text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none"
             />
           </div>
@@ -314,14 +323,18 @@ export function BackupConfigModal({
             onClick={onClose}
             className="rounded-lg border border-vp-border-strong bg-vp-elevated px-4 py-2 text-sm font-medium text-vp-text hover:bg-vp-surface-muted"
           >
-            Cancel
+            {t("backups.config_modal.cancel")}
           </button>
           <button
             type="submit"
             disabled={submitting}
             className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
           >
-            {submitting ? "Saving..." : config ? "Save Changes" : "Create Profile"}
+            {submitting
+              ? t("backups.config_modal.saving")
+              : config
+                ? t("backups.config_modal.save_changes")
+                : t("backups.config_modal.create_profile")}
           </button>
         </div>
       </form>

@@ -7,7 +7,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { ApiError } from "../api/client";
 import {
   bulkDeleteServerFiles,
   createServerDirectory,
@@ -20,6 +19,9 @@ import {
   saveServerFileContent,
   uploadServerFile,
 } from "../api/files";
+import { ApiError } from "../api/client";
+import { useI18n } from "../i18n/I18nContext";
+import { translateApiError } from "../i18n/apiErrors";
 import type { FileContentResponse, FileEntry, FileListResponse } from "../types/files";
 import type { ActiveOperation, RuntimeState } from "../types/server";
 import { formatBytes } from "../utils/format";
@@ -151,16 +153,6 @@ async function extractDroppedPayload(dataTransfer: DataTransfer): Promise<Droppe
   };
 }
 
-function formatModified(iso: string | null): string {
-  if (!iso) return "—";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    dateStyle: "short",
-    timeStyle: "short",
-  });
-}
-
 export function FilesPanel({
   serverId,
   runtimeState,
@@ -168,6 +160,7 @@ export function FilesPanel({
   onOpenConfigEditor,
   onOpenDocs,
 }: FilesPanelProps) {
+  const { locale, t, formatDateTime, formatNumber } = useI18n();
   const [currentPath, setCurrentPath] = useState("");
   const [listing, setListing] = useState<FileListResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -213,14 +206,14 @@ export function FilesPanel({
         setSelectedPaths(new Set());
         setError(null);
       } catch (err) {
-        setError(err instanceof ApiError ? err.message : "Failed to load directory.");
+        setError(translateApiError(err, t, "files.panel.err_load_dir"));
       } finally {
         if (!silent) {
           setLoading(false);
         }
       }
     },
-    [serverId],
+    [serverId, t],
   );
 
   useEffect(() => {
@@ -316,9 +309,13 @@ export function FilesPanel({
       setEditorDraft(content.content);
     } catch (err) {
       if (err instanceof ApiError && (err.status === 415 || err.status === 413)) {
-        setError(`${err.message} Use Download instead.`);
+        setError(
+          t("files.panel.err_open_use_download", {
+            message: translateApiError(err, t, "files.panel.err_open"),
+          }),
+        );
       } else {
-        setError(err instanceof ApiError ? err.message : "Failed to open file.");
+        setError(translateApiError(err, t, "files.panel.err_open"));
       }
     }
   }
@@ -336,9 +333,9 @@ export function FilesPanel({
         size_bytes: updatedEntry.size_bytes ?? new Blob([editorDraft]).size,
         modified_at: updatedEntry.modified_at,
       });
-      setEditorNotice(`Saved ${openFile.name}.`);
+      setEditorNotice(t("files.panel.saved_notice", { name: openFile.name }));
     } catch (err) {
-      setEditorError(err instanceof ApiError ? err.message : "Failed to save file.");
+      setEditorError(translateApiError(err, t, "files.panel.err_save"));
     } finally {
       setEditorSaving(false);
     }
@@ -361,7 +358,7 @@ export function FilesPanel({
     try {
       await downloadSelectedFilesZip(serverId, Array.from(selectedPaths));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to download selected ZIP.");
+      setError(translateApiError(err, t, "files.panel.err_zip"));
     } finally {
       setZipBusy(false);
     }
@@ -402,7 +399,12 @@ export function FilesPanel({
         setUploadQueue((prev) =>
           prev.map((q) =>
             q.id === item.id
-              ? { ...q, status: "conflict", error: err.message, abort: undefined }
+              ? {
+                  ...q,
+                  status: "conflict",
+                  error: translateApiError(err, t, "files.panel.err_upload"),
+                  abort: undefined,
+                }
               : q,
           ),
         );
@@ -422,7 +424,7 @@ export function FilesPanel({
             ? {
                 ...q,
                 status: "error",
-                error: err instanceof ApiError ? err.message : "Upload failed.",
+                error: translateApiError(err, t, "files.panel.err_upload"),
                 abort: undefined,
               }
             : q,
@@ -447,7 +449,7 @@ export function FilesPanel({
           await createServerDirectory(serverId, parentAcc, segment);
         } catch (err) {
           if (!(err instanceof ApiError && err.status === 409)) {
-            setError(err instanceof ApiError ? err.message : "Failed to create dropped folder.");
+            setError(translateApiError(err, t, "files.panel.err_create_dropped_dir"));
             break;
           }
         }
@@ -470,7 +472,7 @@ export function FilesPanel({
           targetPath,
           progress: 0,
           status: "error",
-          error: `Exceeds ${formatBytes(maxBytes)} per-file upload limit.`,
+          error: t("files.panel.err_file_too_large", { max: formatBytes(maxBytes, locale) }),
         };
       }
       return {
@@ -589,10 +591,10 @@ export function FilesPanel({
     try {
       await createServerDirectory(serverId, currentPath, name);
       setModalState(null);
-      setFeedback(`Created folder '${name}'.`);
+      setFeedback(t("files.panel.created_folder", { name }));
       await loadDirectory(currentPath, true);
     } catch (err) {
-      setModalError(err instanceof ApiError ? err.message : "Failed to create folder.");
+      setModalError(translateApiError(err, t, "files.panel.err_create_folder"));
     } finally {
       setModalBusy(false);
     }
@@ -604,10 +606,10 @@ export function FilesPanel({
     try {
       await renameServerFile(serverId, entry.path, newName);
       setModalState(null);
-      setFeedback(`Renamed '${entry.name}' to '${newName}'.`);
+      setFeedback(t("files.panel.renamed_entry", { from: entry.name, to: newName }));
       await loadDirectory(currentPath, true);
     } catch (err) {
-      setModalError(err instanceof ApiError ? err.message : "Failed to rename entry.");
+      setModalError(translateApiError(err, t, "files.panel.err_rename"));
     } finally {
       setModalBusy(false);
     }
@@ -619,10 +621,10 @@ export function FilesPanel({
     try {
       await deleteServerFile(serverId, entry.path);
       setModalState(null);
-      setFeedback(`Deleted '${entry.name}'.`);
+      setFeedback(t("files.panel.deleted_entry", { name: entry.name }));
       await loadDirectory(currentPath, true);
     } catch (err) {
-      setModalError(err instanceof ApiError ? err.message : "Failed to delete entry.");
+      setModalError(translateApiError(err, t, "files.panel.err_delete"));
     } finally {
       setModalBusy(false);
     }
@@ -637,10 +639,17 @@ export function FilesPanel({
         entries.map((entry) => entry.path),
       );
       setModalState(null);
-      setFeedback(`Deleted ${res.deleted_count} item(s).`);
+      setFeedback(
+        t(
+          res.deleted_count === 1
+            ? "files.panel.deleted_bulk_one"
+            : "files.panel.deleted_bulk_other",
+          { count: formatNumber(res.deleted_count) },
+        ),
+      );
       await loadDirectory(currentPath, true);
     } catch (err) {
-      setModalError(err instanceof ApiError ? err.message : "Failed to delete selected items.");
+      setModalError(translateApiError(err, t, "files.panel.err_bulk_delete"));
     } finally {
       setModalBusy(false);
     }
@@ -662,8 +671,10 @@ export function FilesPanel({
         <div className="pointer-events-none fixed bottom-5 left-1/2 z-40 -translate-x-1/2 rounded-xl border border-vp-accent bg-vp-surface/95 px-4 py-2 text-center shadow-2xl backdrop-blur-md">
           <p className="text-xs font-semibold text-vp-text">
             {dropTargetFolder
-              ? `Drop into /${dropTargetFolder} (existing folders will be merged)`
-              : `Drop into ${currentPath ? `/${currentPath}` : "Server Root"} (existing folders will be merged)`}
+              ? t("files.panel.drop_into_folder", { folder: dropTargetFolder })
+              : t("files.panel.drop_into_root", {
+                  target: currentPath ? `/${currentPath}` : t("files.panel.server_root"),
+                })}
           </p>
         </div>
       )}
@@ -671,8 +682,8 @@ export function FilesPanel({
       {!canWrite && (
         <div className="rounded-xl border border-amber-500/35 bg-amber-500/12 px-4 py-2.5 text-sm text-amber-800 dark:text-amber-200">
           {activeOperation !== "none"
-            ? `Server is busy (${activeOperation}) — read-only mode.`
-            : "Server is running — read-only mode. Stop the server to upload, edit, rename, or delete files."}
+            ? t("files.panel.busy_ro", { operation: activeOperation })
+            : t("files.panel.running_ro")}
         </div>
       )}
 
@@ -712,8 +723,8 @@ export function FilesPanel({
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-vp-border bg-vp-surface p-3.5">
-            <nav aria-label="Folder breadcrumbs" className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm">
-              {(listing?.breadcrumbs ?? [{ name: "Server Root", path: "" }]).map(
+            <nav aria-label={t("files.panel.breadcrumbs_aria")} className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm">
+              {(listing?.breadcrumbs ?? [{ name: t("files.panel.server_root"), path: "" }]).map(
                 (crumb, idx, arr) => (
                   <div key={crumb.path || "root"} className="flex items-center gap-1.5">
                     {idx > 0 && <span className="text-vp-muted">/</span>}
@@ -726,7 +737,7 @@ export function FilesPanel({
                           : "text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
                       }`}
                     >
-                      {crumb.name}
+                      {crumb.path === "" ? t("files.panel.server_root") : crumb.name}
                     </button>
                   </div>
                 ),
@@ -736,7 +747,7 @@ export function FilesPanel({
             <div className="flex flex-wrap items-center gap-2">
               <HelpLink
                 to="/docs/files-and-config#file-explorer"
-                label="File Explorer"
+                label={t("files.panel.help_label")}
                 onNavigate={onOpenDocs}
               />
               {currentPath && (
@@ -745,15 +756,15 @@ export function FilesPanel({
                   onClick={() => navigateToFolder(parentPath)}
                   className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
                 >
-                  &uarr; Up
+                  {t("files.panel.up_btn")}
                 </button>
               )}
               <input
                 type="search"
-                aria-label="Filter files in folder"
+                aria-label={t("files.panel.filter_aria")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Filter files..."
+                placeholder={t("files.panel.filter_placeholder")}
                 className="w-40 rounded-lg border border-vp-border-strong bg-vp-bg px-2.5 py-1.5 text-xs text-vp-text placeholder:text-vp-muted focus:border-vp-accent focus:outline-none sm:w-48"
               />
               <input
@@ -773,7 +784,7 @@ export function FilesPanel({
                 onClick={() => fileInputRef.current?.click()}
                 className="rounded-lg bg-vp-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-40"
               >
-                Upload Files
+                {t("files.panel.upload_files")}
               </button>
               <button
                 type="button"
@@ -784,7 +795,7 @@ export function FilesPanel({
                 }}
                 className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
               >
-                New Folder
+                {t("files.panel.new_folder")}
               </button>
               <button
                 type="button"
@@ -792,14 +803,14 @@ export function FilesPanel({
                 onClick={() => triggerDownload(currentPath)}
                 className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
               >
-                Download Folder (.zip)
+                {t("files.panel.download_folder_zip")}
               </button>
               <button
                 type="button"
                 onClick={() => void loadDirectory(currentPath, false)}
                 className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-2.5 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
               >
-                Refresh
+                {t("files.panel.refresh")}
               </button>
             </div>
           </div>
@@ -807,19 +818,24 @@ export function FilesPanel({
           <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-vp-muted">
             <span>
               {canWrite
-                ? `Drag and drop files or folders here · Max ${formatBytes(listing?.max_upload_bytes ?? 1024 * 1024 * 1024)} per file`
-                : "Read-only browsing enabled while server is active"}
+                ? t("files.panel.drag_hint", {
+                    max: formatBytes(listing?.max_upload_bytes ?? 1024 * 1024 * 1024, locale),
+                  })
+                : t("files.panel.ro_browsing")}
             </span>
             <span>
-              Free disk: {formatBytes(listing?.free_disk_bytes ?? null)} · Tip: use Backups for
-              compressed world snapshots
+              {t("files.panel.free_disk_tip", {
+                size: formatBytes(listing?.free_disk_bytes ?? null, locale),
+              })}
             </span>
           </div>
 
           {uploadQueue.length > 0 && (
             <div className="space-y-2 rounded-xl border border-vp-border bg-vp-surface p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-vp-text">Uploads</span>
+                <span className="text-xs font-semibold text-vp-text">
+                  {t("files.panel.uploads_title")}
+                </span>
                 <div className="flex flex-wrap items-center gap-2">
                   {conflictItems.length > 0 && (
                     <>
@@ -829,7 +845,9 @@ export function FilesPanel({
                         onClick={() => void handleOverwriteAllConflicts()}
                         className="rounded bg-amber-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-amber-500 disabled:opacity-40"
                       >
-                        Overwrite All ({conflictItems.length})
+                        {t("files.panel.overwrite_all", {
+                          count: formatNumber(conflictItems.length),
+                        })}
                       </button>
                       <button
                         type="button"
@@ -837,7 +855,9 @@ export function FilesPanel({
                         onClick={handleSkipAllConflicts}
                         className="rounded border border-vp-border-strong px-2.5 py-1 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
                       >
-                        Skip All ({conflictItems.length})
+                        {t("files.panel.skip_all", {
+                          count: formatNumber(conflictItems.length),
+                        })}
                       </button>
                     </>
                   )}
@@ -850,7 +870,7 @@ export function FilesPanel({
                     }
                     className="text-xs text-vp-muted hover:text-vp-text"
                   >
-                    Clear finished
+                    {t("files.panel.clear_finished")}
                   </button>
                 </div>
               </div>
@@ -888,15 +908,17 @@ export function FilesPanel({
                               onClick={() => item.abort?.()}
                               className="rounded border border-vp-border-strong px-2 py-0.5 text-vp-text-secondary hover:bg-vp-elevated"
                             >
-                              Cancel
+                              {t("files.panel.cancel")}
                             </button>
                           </>
                         )}
                         {item.status === "done" && (
-                          <span className="text-emerald-700 dark:text-emerald-300">Uploaded</span>
+                          <span className="text-emerald-700 dark:text-emerald-300">
+                            {t("files.panel.uploaded")}
+                          </span>
                         )}
                         {item.status === "cancelled" && (
-                          <span className="text-vp-muted">Cancelled</span>
+                          <span className="text-vp-muted">{t("files.panel.cancelled")}</span>
                         )}
                         {item.status === "conflict" && (
                           <>
@@ -906,7 +928,7 @@ export function FilesPanel({
                               onClick={() => void runSingleUpload(item, true)}
                               className="rounded bg-amber-600 px-2 py-0.5 font-medium text-white hover:bg-amber-500 disabled:opacity-40"
                             >
-                              Overwrite
+                              {t("files.panel.overwrite")}
                             </button>
                             <button
                               type="button"
@@ -916,7 +938,7 @@ export function FilesPanel({
                               }
                               className="rounded border border-vp-border-strong px-2 py-0.5 text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
                             >
-                              Skip
+                              {t("files.panel.skip")}
                             </button>
                           </>
                         )}
@@ -930,16 +952,15 @@ export function FilesPanel({
 
           {loading ? (
             <div className="rounded-2xl border border-vp-border bg-vp-surface p-8 text-center text-sm text-vp-muted">
-              Loading files...
+              {t("files.panel.loading")}
             </div>
           ) : !listing?.exists ? (
             <div className="rounded-2xl border border-vp-border bg-vp-surface p-8 text-center text-sm text-vp-muted">
-              Server data directory has not been created yet. Start the server once or create a
-              folder to begin.
+              {t("files.panel.no_data_dir")}
             </div>
           ) : filteredEntries.length === 0 ? (
             <div className="rounded-2xl border border-vp-border bg-vp-surface p-8 text-center text-sm text-vp-muted">
-              {search.trim() ? "No files match your filter." : "This folder is empty."}
+              {search.trim() ? t("files.panel.empty_filtered") : t("files.panel.empty_folder")}
             </div>
           ) : (
             <div
@@ -958,16 +979,16 @@ export function FilesPanel({
                         <input
                           ref={selectAllRef}
                           type="checkbox"
-                          aria-label="Select all entries"
+                          aria-label={t("files.panel.select_all_aria")}
                           checked={allFilteredSelected}
                           onChange={toggleSelectAll}
                           className="h-4 w-4 rounded border-vp-border-strong accent-vp-accent"
                         />
                       </th>
-                      <th className="px-3 py-2.5">Name</th>
-                      <th className="w-28 px-3 py-2.5">Size</th>
-                      <th className="w-40 px-3 py-2.5">Modified</th>
-                      <th className="w-14 px-3 py-2.5 text-right">Actions</th>
+                      <th className="px-3 py-2.5">{t("files.panel.col_name")}</th>
+                      <th className="w-28 px-3 py-2.5">{t("files.panel.col_size")}</th>
+                      <th className="w-40 px-3 py-2.5">{t("files.panel.col_modified")}</th>
+                      <th className="w-14 px-3 py-2.5 text-right">{t("files.panel.col_actions")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-vp-border">
@@ -1018,7 +1039,7 @@ export function FilesPanel({
                           <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
                             <input
                               type="checkbox"
-                              aria-label={`Select ${entry.name}`}
+                              aria-label={t("files.panel.select_entry_aria", { name: entry.name })}
                               checked={checked}
                               onChange={() => toggleSelect(entry.path)}
                               className="h-4 w-4 rounded border-vp-border-strong accent-vp-accent"
@@ -1028,38 +1049,40 @@ export function FilesPanel({
                             <div className="flex items-center gap-2">
                               <span
                                 aria-hidden="true"
-                                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded bg-vp-surface-muted font-mono text-[11px] font-semibold text-vp-muted"
+                                className="inline-flex h-6 w-9 shrink-0 items-center justify-center rounded bg-vp-surface-muted font-mono text-[11px] font-semibold text-vp-muted"
                               >
-                                {entry.is_dir ? "DIR" : "FILE"}
+                                {entry.is_dir
+                                  ? t("files.panel.badge_dir")
+                                  : t("files.panel.badge_file")}
                               </span>
                               <span className="truncate font-medium text-vp-text">{entry.name}</span>
                               {isDropHover && (
                                 <span className="rounded bg-vp-accent px-1.5 py-0.5 text-[11px] font-semibold text-white">
-                                  Drop here
+                                  {t("files.panel.drop_here")}
                                 </span>
                               )}
                               {entry.managed_hint === "config_editor" && (
                                 <span className="rounded bg-vp-accent-soft px-1.5 py-0.5 text-[11px] font-medium text-vp-accent">
-                                  Managed · Read-only
+                                  {t("files.panel.managed_ro")}
                                 </span>
                               )}
                               {entry.is_world_path && (
                                 <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
-                                  World
+                                  {t("files.panel.world_badge")}
                                 </span>
                               )}
                             </div>
                           </td>
                           <td className="px-3 py-2.5 font-mono text-xs text-vp-muted">
-                            {entry.is_dir ? "—" : formatBytes(entry.size_bytes)}
+                            {entry.is_dir ? "—" : formatBytes(entry.size_bytes, locale)}
                           </td>
                           <td className="px-3 py-2.5 text-xs text-vp-muted">
-                            {formatModified(entry.modified_at)}
+                            {entry.modified_at ? formatDateTime(entry.modified_at) : "—"}
                           </td>
                           <td className="px-3 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
                             <button
                               type="button"
-                              aria-label={`Actions for ${entry.name}`}
+                              aria-label={t("files.panel.actions_aria", { name: entry.name })}
                               onClick={(e) => {
                                 const rect = e.currentTarget.getBoundingClientRect();
                                 openContextMenuAt(entry, rect.right - 220, rect.bottom + 4);
@@ -1086,9 +1109,16 @@ export function FilesPanel({
                       onChange={toggleSelectAll}
                       className="h-4 w-4 rounded border-vp-border-strong accent-vp-accent"
                     />
-                    <span>Select all</span>
+                    <span>{t("files.panel.select_all")}</span>
                   </label>
-                  <span>{filteredEntries.length} items</span>
+                  <span>
+                    {t(
+                      filteredEntries.length === 1
+                        ? "files.panel.items_count_one"
+                        : "files.panel.items_count_other",
+                      { count: formatNumber(filteredEntries.length) },
+                    )}
+                  </span>
                 </div>
                 {filteredEntries.map((entry) => {
                   const checked = selectedPaths.has(entry.path);
@@ -1136,7 +1166,7 @@ export function FilesPanel({
                       <div className="flex min-w-0 items-center gap-2.5">
                         <input
                           type="checkbox"
-                          aria-label={`Select ${entry.name}`}
+                          aria-label={t("files.panel.select_entry_aria", { name: entry.name })}
                           checked={checked}
                           onClick={(e) => e.stopPropagation()}
                           onChange={() => toggleSelect(entry.path)}
@@ -1144,17 +1174,21 @@ export function FilesPanel({
                         />
                         <div className="min-w-0">
                           <p className="truncate text-sm font-medium text-vp-text">
-                            {entry.is_dir ? `[Dir] ${entry.name}` : entry.name}
+                            {entry.is_dir
+                              ? `${t("files.panel.mobile_dir_prefix")}${entry.name}`
+                              : entry.name}
                           </p>
                           <p className="text-xs text-vp-muted">
-                            {entry.is_dir ? "Folder" : formatBytes(entry.size_bytes)} ·{" "}
-                            {formatModified(entry.modified_at)}
+                            {entry.is_dir
+                              ? t("files.panel.mobile_folder")
+                              : formatBytes(entry.size_bytes, locale)}{" "}
+                            · {entry.modified_at ? formatDateTime(entry.modified_at) : "—"}
                           </p>
                         </div>
                       </div>
                       <button
                         type="button"
-                        aria-label={`Actions for ${entry.name}`}
+                        aria-label={t("files.panel.actions_aria", { name: entry.name })}
                         onClick={(e) => {
                           e.stopPropagation();
                           const rect = e.currentTarget.getBoundingClientRect();
@@ -1171,7 +1205,7 @@ export function FilesPanel({
 
               {listing.truncated && (
                 <div className="border-t border-vp-border bg-vp-surface-muted px-4 py-2 text-xs text-vp-muted">
-                  Listing truncated at 2,000 entries. Use the filter or navigate into a subfolder.
+                  {t("files.panel.truncated")}
                 </div>
               )}
             </div>
@@ -1181,31 +1215,36 @@ export function FilesPanel({
 
       {!openFile && selectedPaths.size > 0 && (
         <aside
-          aria-label="Selected files actions"
+          aria-label={t("files.panel.selected_aria")}
           className="fixed right-4 bottom-4 left-4 z-40 rounded-2xl border border-vp-accent/45 bg-vp-surface/95 p-3.5 shadow-2xl backdrop-blur-md sm:left-auto sm:right-5 sm:w-96"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-vp-text">
-              {selectedPaths.size} item{selectedPaths.size === 1 ? "" : "s"} selected
+              {t(
+                selectedPaths.size === 1
+                  ? "files.panel.selected_one"
+                  : "files.panel.selected_other",
+                { count: formatNumber(selectedPaths.size) },
+              )}
             </span>
             <button
               type="button"
               onClick={() => setSelectedPaths(new Set())}
               className="rounded-md px-2 py-0.5 text-xs font-medium text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
             >
-              Clear
+              {t("files.panel.clear")}
             </button>
           </div>
           <ul className="mt-2 space-y-1 text-xs text-vp-text-secondary">
             {selectedEntries.slice(0, 4).map((entry) => (
               <li key={entry.path} title={entry.path} className="truncate font-mono">
-                {entry.is_dir ? "[Dir] " : ""}
+                {entry.is_dir ? t("files.panel.mobile_dir_prefix") : ""}
                 {entry.name}
               </li>
             ))}
             {selectedEntries.length > 4 && (
               <li className="text-[11px] text-vp-muted">
-                +{selectedEntries.length - 4} more
+                {t("files.panel.more_items", { count: formatNumber(selectedEntries.length - 4) })}
               </li>
             )}
           </ul>
@@ -1216,7 +1255,7 @@ export function FilesPanel({
               onClick={() => void handleBulkZipDownload()}
               className="flex-1 rounded-lg bg-vp-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-40"
             >
-              {zipBusy ? "Preparing ZIP..." : "Download (.zip)"}
+              {zipBusy ? t("files.panel.preparing_zip") : t("files.panel.download_zip")}
             </button>
             <button
               type="button"
@@ -1231,7 +1270,7 @@ export function FilesPanel({
               }}
               className="rounded-lg border border-rose-500/40 bg-rose-500/12 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-500/20 disabled:opacity-40 dark:text-rose-200"
             >
-              Delete ({deletableSelected.length})
+              {t("files.panel.delete_count", { count: formatNumber(deletableSelected.length) })}
             </button>
           </div>
         </aside>
@@ -1255,7 +1294,7 @@ export function FilesPanel({
               }}
               className="flex w-full items-center rounded-lg px-3 py-1.5 text-left text-vp-text hover:bg-vp-elevated"
             >
-              Open Folder
+              {t("files.panel.menu_open_folder")}
             </button>
           ) : (
             <button
@@ -1268,7 +1307,9 @@ export function FilesPanel({
               }}
               className="flex w-full items-center rounded-lg px-3 py-1.5 text-left text-vp-text hover:bg-vp-elevated"
             >
-              {contextMenu.entry.editable && canWrite ? "Open / Edit" : "View"}
+              {contextMenu.entry.editable && canWrite
+                ? t("files.panel.menu_open_edit")
+                : t("files.panel.menu_view")}
             </button>
           )}
 
@@ -1282,7 +1323,7 @@ export function FilesPanel({
               }}
               className="flex w-full items-center rounded-lg px-3 py-1.5 text-left text-vp-accent hover:bg-vp-elevated"
             >
-              Open in Config Editor
+              {t("files.panel.menu_open_config")}
             </button>
           )}
 
@@ -1296,7 +1337,9 @@ export function FilesPanel({
             }}
             className="flex w-full items-center rounded-lg px-3 py-1.5 text-left text-vp-text hover:bg-vp-elevated"
           >
-            {contextMenu.entry.is_dir ? "Download as .zip" : "Download"}
+            {contextMenu.entry.is_dir
+              ? t("files.panel.menu_download_zip")
+              : t("files.panel.menu_download")}
           </button>
 
           {canWrite && contextMenu.entry.managed_hint !== "config_editor" && (
@@ -1313,7 +1356,7 @@ export function FilesPanel({
                 }}
                 className="flex w-full items-center rounded-lg px-3 py-1.5 text-left text-vp-text hover:bg-vp-elevated"
               >
-                Rename
+                {t("files.panel.menu_rename")}
               </button>
               <button
                 type="button"
@@ -1326,7 +1369,7 @@ export function FilesPanel({
                 }}
                 className="flex w-full items-center rounded-lg px-3 py-1.5 text-left text-rose-700 hover:bg-rose-500/12 dark:text-rose-300"
               >
-                Delete
+                {t("files.panel.menu_delete")}
               </button>
             </>
           )}

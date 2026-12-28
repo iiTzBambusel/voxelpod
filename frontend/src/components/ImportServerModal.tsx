@@ -29,6 +29,9 @@ import type {
   ServerMetaResponse,
   ServerType,
 } from "../types/server";
+import { useI18n } from "../i18n/I18nContext";
+import { translateApiError } from "../i18n/apiErrors";
+import { renderRichText } from "../i18n/richText";
 import { formatBytes, formatDownloads, formatServerType } from "../utils/format";
 import { isJvmPresetCompatibleWithImage } from "../utils/jvmPresets";
 import { computeDefaultModpackMemoryMb } from "../utils/memory";
@@ -61,6 +64,7 @@ export function ImportServerModal({
   onOpenSettings,
   onImported,
 }: ImportServerModalProps) {
+  const { locale, t, formatNumber } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadHandleRef = useRef<ImportUploadHandle | null>(null);
@@ -245,7 +249,7 @@ export function ImportServerModal({
       if (err instanceof ApiError && err.message === "Upload cancelled.") {
         setError(null);
       } else {
-        setError(err instanceof ApiError ? err.message : "Failed to upload import archive.");
+        setError(translateApiError(err, t, "server.import_modal.err_upload"));
       }
     } finally {
       uploadHandleRef.current = null;
@@ -266,7 +270,7 @@ export function ImportServerModal({
       setModpackResults(res.items);
       setCfConfigured(res.curseforge_configured);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to search modpacks.");
+      setError(translateApiError(err, t, "server.import_modal.err_modpack_search"));
     } finally {
       setSearchingModpacks(false);
     }
@@ -300,7 +304,7 @@ export function ImportServerModal({
       );
       setMemoryMb(mpMem.memoryMb);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load modpack versions.");
+      setError(translateApiError(err, t, "server.import_modal.err_modpack_versions"));
     } finally {
       setLoadingDetail(false);
     }
@@ -312,25 +316,25 @@ export function ImportServerModal({
 
     const errors: Record<string, string> = {};
     if (!name.trim()) {
-      errors.name = "Please enter a server name.";
+      errors.name = t("server.import_modal.err_name_required");
     }
     if (!Number.isFinite(memoryMb) || memoryMb < 512 || memoryMb > 65536) {
-      errors.memoryMb = "Memory must be between 512 MB and 65536 MB.";
+      errors.memoryMb = t("server.import_modal.err_memory_invalid");
     }
     let parsedPort: number | null = null;
     if (portMode === "manual") {
       parsedPort = Number.parseInt(manualPort, 10);
       if (!Number.isFinite(parsedPort) || parsedPort < 1024 || parsedPort > 65535) {
-        errors.manualPort = "Manual port must be between 1024 and 65535.";
+        errors.manualPort = t("server.import_modal.err_port_range");
       }
     }
     if (targetMode === "modpack" && !selectedModpack) {
-      errors.modpack = "Please select a modpack from the search results.";
+      errors.modpack = t("server.import_modal.err_modpack_required");
     }
     if (!acceptEula) {
-      errors.acceptEula = "You must accept the Minecraft EULA to continue.";
+      errors.acceptEula = t("server.import_modal.err_eula_required");
     }
-    const jvmCompat = isJvmPresetCompatibleWithImage(jvmFlagsPreset, image);
+    const jvmCompat = isJvmPresetCompatibleWithImage(jvmFlagsPreset, image, t);
     if (!jvmCompat.compatible && jvmCompat.reason) {
       errors.jvmFlagsPreset = jvmCompat.reason;
     }
@@ -339,7 +343,7 @@ export function ImportServerModal({
       mcLogRetentionDays < 0 ||
       mcLogRetentionDays > 3650
     ) {
-      errors.mcLogRetentionDays = "Must be between 0 and 3650 days.";
+      errors.mcLogRetentionDays = t("server.import_modal.err_retention_range");
     }
 
     setFieldErrors(errors);
@@ -379,7 +383,7 @@ export function ImportServerModal({
       onImported(server);
       onClose();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to import server.");
+      setError(translateApiError(err, t, "server.import_modal.err_submit"));
     } finally {
       setSubmitting(false);
     }
@@ -397,11 +401,11 @@ export function ImportServerModal({
 
   const targetWillConvertTo =
     analysis && targetMode === "base" && mcType === "PAPER" && analysis.source_world_layout === "vanilla_integrated"
-      ? "Paper split layout (world_nether / world_the_end)"
+      ? t("server.import_modal.layout_paper")
       : analysis &&
           !(targetMode === "base" && mcType === "PAPER") &&
           analysis.source_world_layout === "paper_split"
-        ? "Vanilla/Modded integrated layout (world/DIM-1 & world/DIM1)"
+        ? t("server.import_modal.layout_vanilla")
         : null;
 
   return (
@@ -423,23 +427,23 @@ export function ImportServerModal({
         <div>
           <div className="flex items-center gap-2">
             <h2 id={titleId} className="text-base font-semibold text-vp-text">
-              Import Server or World Archive
+              {t("server.import_modal.title")}
             </h2>
             <HelpLink
               to="/docs/server-import"
-              label="Importing Servers & Worlds"
+              label={t("server.import_modal.help_label")}
               newTab
             />
           </div>
           <p className="text-xs text-vp-muted">
-            Upload a .zip, .tar.gz, .tgz, or .tar.zst archive of a world, server, or modpack.
+            {t("server.import_modal.subtitle")}
           </p>
         </div>
         <button
           type="button"
           disabled={submitting}
           onClick={handleCloseAndCleanup}
-          aria-label="Close modal"
+          aria-label={t("server.import_modal.close_aria")}
           className="rounded-lg px-2 py-1 text-sm text-vp-muted hover:bg-vp-elevated hover:text-vp-text disabled:opacity-40"
         >
           &times;
@@ -483,11 +487,10 @@ export function ImportServerModal({
                 }}
               />
               <p className="text-sm font-semibold text-vp-text">
-                {uploading ? "Uploading & analyzing archive..." : "Drag and drop your archive here"}
+                {uploading ? t("server.import_modal.uploading") : t("server.import_modal.dropzone_title")}
               </p>
               <p className="mt-1 text-xs text-vp-muted">
-                Supports singleplayer worlds (level.dat), full servers, and modpack servers (.zip,
-                .tar.gz, .tar.zst)
+                {t("server.import_modal.dropzone_hint")}
               </p>
 
               {uploading ? (
@@ -499,13 +502,13 @@ export function ImportServerModal({
                     />
                   </div>
                   <div className="flex items-center justify-between text-xs text-vp-muted">
-                    <span>{uploadProgress}% uploaded</span>
+                    <span>{t("server.import_modal.upload_progress", { progress: uploadProgress })}</span>
                     <button
                       type="button"
                       onClick={() => uploadHandleRef.current?.abort()}
                       className="rounded border border-vp-border-strong px-2.5 py-1 text-vp-text-secondary hover:bg-vp-elevated"
                     >
-                      Cancel
+                      {t("server.import_modal.cancel")}
                     </button>
                   </div>
                 </div>
@@ -515,7 +518,7 @@ export function ImportServerModal({
                   onClick={() => fileInputRef.current?.click()}
                   className="mt-4 rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover"
                 >
-                  Choose Archive File
+                  {t("server.import_modal.choose_archive")}
                 </button>
               )}
             </div>
@@ -527,7 +530,9 @@ export function ImportServerModal({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wide text-vp-accent">
-                    {analysis.import_kind === "world_only" ? "World Archive" : "Full Server Archive"}
+                    {analysis.import_kind === "world_only"
+                      ? t("server.import_modal.kind_world")
+                      : t("server.import_modal.kind_full")}
                   </p>
                   <p className="mt-0.5 font-mono text-sm font-semibold text-vp-text">
                     {analysis.filename}
@@ -541,29 +546,35 @@ export function ImportServerModal({
                   }}
                   className="rounded-lg border border-vp-border-strong bg-vp-surface px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
                 >
-                  Upload Different Archive
+                  {t("server.import_modal.change_archive")}
                 </button>
               </div>
 
               <dl className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
                 <div>
-                  <dt className="text-vp-muted">World Folder</dt>
+                  <dt className="text-vp-muted">{t("server.import_modal.world_folder")}</dt>
                   <dd className="font-mono font-medium text-vp-text">{analysis.world_name}</dd>
                 </div>
                 <div>
-                  <dt className="text-vp-muted">Extracted Size</dt>
+                  <dt className="text-vp-muted">{t("server.import_modal.extracted_size")}</dt>
                   <dd className="font-mono font-medium text-vp-text">
-                    {formatBytes(analysis.extracted_bytes)} ({analysis.file_count} files)
+                    {t("server.import_modal.analysis_files", {
+                      size: formatBytes(analysis.extracted_bytes, locale),
+                      count: formatNumber(analysis.file_count),
+                    })}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-vp-muted">Mods / Plugins</dt>
+                  <dt className="text-vp-muted">{t("server.import_modal.mods_plugins")}</dt>
                   <dd className="font-medium text-vp-text">
-                    {analysis.mods_count} mods · {analysis.plugins_count} plugins
+                    {t("server.import_modal.mods_plugins_value", {
+                      mods: formatNumber(analysis.mods_count),
+                      plugins: formatNumber(analysis.plugins_count),
+                    })}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-vp-muted">Source Layout</dt>
+                  <dt className="text-vp-muted">{t("server.import_modal.source_layout")}</dt>
                   <dd className="font-mono font-medium text-vp-text">
                     {analysis.source_world_layout}
                   </dd>
@@ -575,14 +586,19 @@ export function ImportServerModal({
                   <span className="font-semibold text-vp-text">
                     {analysis.suggestion.source_label}:
                   </span>{" "}
-                  Pre-filled as a non-binding suggestion — you can change any setting below.
+                  {t("server.import_modal.suggestion_hint")}
                 </div>
               )}
 
               {targetWillConvertTo && (
                 <div className="mt-3 rounded-lg border border-vp-accent/35 bg-vp-accent-soft px-3 py-2 text-xs text-vp-text">
-                  <span className="font-semibold">Automatic world conversion:</span> Will convert
-                  losslessly to <span className="font-mono">{targetWillConvertTo}</span>.
+                  {renderRichText(
+                    t("server.import_modal.conversion_notice", { target: targetWillConvertTo }),
+                    {
+                      label: (children) => <span className="font-semibold">{children}</span>,
+                      target: (children) => <span className="font-mono">{children}</span>,
+                    },
+                  )}
                 </div>
               )}
 
@@ -606,7 +622,7 @@ export function ImportServerModal({
                     : "bg-vp-surface-muted text-vp-text-secondary hover:bg-vp-elevated"
                 }`}
               >
-                Base Server
+                {t("server.import_modal.target_base")}
               </button>
               <button
                 type="button"
@@ -617,7 +633,7 @@ export function ImportServerModal({
                     : "bg-vp-surface-muted text-vp-text-secondary hover:bg-vp-elevated"
                 }`}
               >
-                Modpack (Modrinth / CurseForge / FTB)
+                {t("server.import_modal.target_modpack")}
               </button>
             </div>
 
@@ -625,23 +641,23 @@ export function ImportServerModal({
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <label className="block text-xs font-medium text-vp-text-secondary">
-                    Server Type
+                    {t("server.import_modal.server_type")}
                   </label>
                   <select
                     value={mcType}
                     onChange={(e) => setMcType(e.target.value as ServerType)}
                     className="w-full rounded-xl border border-vp-border-strong bg-vp-bg px-3 py-2 text-sm text-vp-text"
                   >
-                    {BASE_TYPES.map((t) => (
-                      <option key={t} value={t}>
-                        {formatServerType(t)}
+                    {BASE_TYPES.map((tp) => (
+                      <option key={tp} value={tp}>
+                        {formatServerType(tp)}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div className="space-y-1.5">
                   <label className="block text-xs font-medium text-vp-text-secondary">
-                    Minecraft Version
+                    {t("server.import_modal.mc_version")}
                   </label>
                   <VersionCombobox
                     id="import-mc-version"
@@ -654,10 +670,13 @@ export function ImportServerModal({
             ) : (
               <div className="space-y-4 rounded-xl border border-vp-border bg-vp-bg p-4">
                 <div className="rounded-lg border border-vp-accent/35 bg-vp-accent-soft px-3 py-2 text-xs text-vp-text-secondary">
-                  <span className="font-semibold text-vp-text">Clean Modpack Import:</span> Keeps
-                  your world, <span className="font-mono">server.properties</span> game settings,
-                  and player lists. Old <span className="font-mono">mods/</span> folders are
-                  removed so the selected modpack installs cleanly on first start.
+                  {renderRichText(t("server.import_modal.clean_modpack_notice"), {
+                    label: (children) => (
+                      <span className="font-semibold text-vp-text">{children}</span>
+                    ),
+                    mono1: (children) => <span className="font-mono">{children}</span>,
+                    mono2: (children) => <span className="font-mono">{children}</span>,
+                  })}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -686,7 +705,9 @@ export function ImportServerModal({
                           void handleSearchModpacks();
                         }
                       }}
-                      placeholder={`Search ${platform} modpacks...`}
+                      placeholder={t("server.import_modal.modpack_search_placeholder", {
+                        platform,
+                      })}
                       className="min-w-0 flex-1 rounded-lg border border-vp-border-strong bg-vp-surface px-3 py-1.5 text-xs text-vp-text"
                     />
                     <button
@@ -694,14 +715,14 @@ export function ImportServerModal({
                       onClick={() => void handleSearchModpacks()}
                       className="rounded-lg border border-vp-border-strong bg-vp-surface px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
                     >
-                      Search
+                      {t("server.import_modal.modpack_search_btn")}
                     </button>
                   </div>
                 </div>
 
                 {platform === "curseforge" && !cfConfigured && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
-                    <span>CurseForge API key is required to search CurseForge modpacks.</span>
+                    <span>{t("server.import_modal.curseforge_key_notice")}</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -710,7 +731,7 @@ export function ImportServerModal({
                       }}
                       className="rounded bg-amber-600 px-2.5 py-1 font-medium text-white"
                     >
-                      Open Settings
+                      {t("server.import_modal.open_settings")}
                     </button>
                   </div>
                 )}
@@ -722,7 +743,7 @@ export function ImportServerModal({
                 <div className="grid max-h-52 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">
                   {searchingModpacks ? (
                     <p className="col-span-full py-4 text-center text-xs text-vp-muted">
-                      Searching modpacks...
+                      {t("server.import_modal.modpack_searching")}
                     </p>
                   ) : (
                     modpackResults.map((mp) => {
@@ -740,7 +761,10 @@ export function ImportServerModal({
                         >
                           <p className="truncate text-xs font-semibold text-vp-text">{mp.name}</p>
                           <p className="mt-0.5 truncate text-[11px] text-vp-muted">
-                            {mp.author ?? mp.platform} · {formatDownloads(mp.downloads)} downloads
+                            {mp.author ?? mp.platform} ·{" "}
+                            {t("server.import_modal.modpack_downloads", {
+                              count: formatDownloads(mp.downloads, locale),
+                            })}
                           </p>
                         </button>
                       );
@@ -751,10 +775,12 @@ export function ImportServerModal({
                 {selectedModpack && (
                   <div className="space-y-2 rounded-lg border border-vp-border bg-vp-surface p-3">
                     <p className="text-xs font-semibold text-vp-text">
-                      Selected: {selectedModpack.name}
+                      {t("server.import_modal.modpack_selected", { name: selectedModpack.name })}
                     </p>
                     {loadingDetail ? (
-                      <p className="text-xs text-vp-muted">Loading versions...</p>
+                      <p className="text-xs text-vp-muted">
+                        {t("server.import_modal.modpack_loading_versions")}
+                      </p>
                     ) : modpackDetail && modpackDetail.versions.length > 0 ? (
                       <select
                         value={selectedVersionId}
@@ -776,7 +802,7 @@ export function ImportServerModal({
                         onChange={(e) => setKeepConfigOverrides(e.target.checked)}
                         className="h-4 w-4 rounded accent-vp-accent"
                       />
-                      <span>Keep custom config/ &amp; defaultconfigs/ overrides from archive</span>
+                      <span>{t("server.import_modal.keep_config_overrides")}</span>
                     </label>
                   </div>
                 )}
@@ -787,7 +813,7 @@ export function ImportServerModal({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <label className="block text-xs font-medium text-vp-text-secondary">
-                  Server Name
+                  {t("server.import_modal.server_name")}
                 </label>
                 <input
                   type="text"
@@ -802,7 +828,7 @@ export function ImportServerModal({
 
               <div className="space-y-1.5">
                 <label className="block text-xs font-medium text-vp-text-secondary">
-                  Host Port
+                  {t("server.import_modal.port_label")}
                 </label>
                 <div className="flex gap-2">
                   <select
@@ -811,9 +837,11 @@ export function ImportServerModal({
                     className="rounded-xl border border-vp-border-strong bg-vp-bg px-3 py-2 text-sm text-vp-text"
                   >
                     <option value="auto">
-                      Auto (:{meta?.next_available_port ?? 25565})
+                      {t("server.import_modal.port_auto", {
+                        port: meta?.next_available_port ?? 25565,
+                      })}
                     </option>
-                    <option value="manual">Manual</option>
+                    <option value="manual">{t("server.import_modal.port_manual")}</option>
                   </select>
                   {portMode === "manual" && (
                     <input
@@ -878,7 +906,7 @@ export function ImportServerModal({
                   onChange={(e) => setAutoStart(e.target.checked)}
                   className="h-4 w-4 rounded accent-vp-accent"
                 />
-                <span>Start server immediately after import</span>
+                <span>{t("server.import_modal.auto_start")}</span>
               </label>
               <div>
                 <div
@@ -899,16 +927,18 @@ export function ImportServerModal({
                       className="mt-0.5 h-4 w-4 rounded accent-vp-accent"
                     />
                     <span>
-                      I agree to the{" "}
-                      <a
-                        href="https://aka.ms/MinecraftEULA"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-semibold text-amber-700 underline hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200"
-                      >
-                        Minecraft End User License Agreement (EULA)
-                      </a>
-                      .
+                      {renderRichText(t("server.import_modal.eula_text"), {
+                        eula: (children) => (
+                          <a
+                            href="https://aka.ms/MinecraftEULA"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold text-amber-700 underline hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200"
+                          >
+                            {children}
+                          </a>
+                        ),
+                      })}
                     </span>
                   </label>
                 </div>
@@ -927,14 +957,16 @@ export function ImportServerModal({
                 onClick={handleCloseAndCleanup}
                 className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
               >
-                Cancel
+                {t("server.import_modal.cancel")}
               </button>
               <button
                 type="submit"
                 disabled={submitting}
                 className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-40"
               >
-                {submitting ? "Importing Server..." : "Import & Create Server"}
+                {submitting
+                  ? t("server.import_modal.submit_importing")
+                  : t("server.import_modal.submit_import")}
               </button>
             </div>
           </form>

@@ -1,4 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { useI18n } from "../i18n/I18nContext";
+import { renderRichText } from "../i18n/richText";
 import type { FileEntry } from "../types/files";
 
 export type FileActionModalState =
@@ -31,6 +33,7 @@ export function FileActionModal({
   onBulkDelete,
   onConfirmDiscard,
 }: FileActionModalProps) {
+  const { t, formatNumber } = useI18n();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [nameInput, setNameInput] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
@@ -65,16 +68,16 @@ export function FileActionModal({
   function validateName(raw: string): string | null {
     const trimmed = raw.trim();
     if (!trimmed) {
-      return "Please enter a name.";
+      return t("files.modal.err_name_required");
     }
     if (trimmed === "." || trimmed === "..") {
-      return "Name cannot be '.' or '..'.";
+      return t("files.modal.err_name_dots");
     }
     if (trimmed.includes("\0") || /[/\\:]/.test(trimmed)) {
-      return "Name cannot contain '/', '\\', ':', or null characters.";
+      return t("files.modal.err_name_chars");
     }
     if (trimmed.startsWith(".voxelpod-")) {
-      return "Names starting with '.voxelpod-' are reserved.";
+      return t("files.modal.err_name_reserved");
     }
     return null;
   }
@@ -125,26 +128,41 @@ export function FileActionModal({
     (state.kind === "bulk-delete" && state.entries.some((item) => item.is_world_path));
 
   let title = "";
-  let submitLabel = "Confirm";
+  let submitLabel = t("files.modal.confirm");
   let danger = false;
 
   if (state.kind === "mkdir") {
-    title = "Create Folder";
-    submitLabel = "Create Folder";
+    title = t("files.modal.title_mkdir");
+    submitLabel = t("files.modal.submit_mkdir");
   } else if (state.kind === "rename") {
-    title = `Rename ${state.entry.is_dir ? "Folder" : "File"}`;
-    submitLabel = "Rename";
+    title = state.entry.is_dir
+      ? t("files.modal.title_rename_dir")
+      : t("files.modal.title_rename_file");
+    submitLabel = t("files.modal.submit_rename");
   } else if (state.kind === "delete") {
-    title = `Delete ${state.entry.is_dir ? "Folder" : "File"}`;
-    submitLabel = "Delete Permanently";
+    title = state.entry.is_dir
+      ? t("files.modal.title_delete_dir")
+      : t("files.modal.title_delete_file");
+    submitLabel = t("files.modal.submit_delete");
     danger = true;
   } else if (state.kind === "bulk-delete") {
-    title = `Delete ${state.entries.length} Selected Item${state.entries.length === 1 ? "" : "s"}`;
-    submitLabel = `Delete ${state.entries.length} Item${state.entries.length === 1 ? "" : "s"}`;
+    const count = formatNumber(state.entries.length);
+    title = t(
+      state.entries.length === 1
+        ? "files.modal.title_bulk_delete_one"
+        : "files.modal.title_bulk_delete_other",
+      { count },
+    );
+    submitLabel = t(
+      state.entries.length === 1
+        ? "files.modal.submit_bulk_delete_one"
+        : "files.modal.submit_bulk_delete_other",
+      { count },
+    );
     danger = true;
   } else {
-    title = "Unsaved Changes";
-    submitLabel = "Discard Changes";
+    title = t("files.modal.title_discard");
+    submitLabel = t("files.modal.submit_discard");
     danger = true;
   }
 
@@ -169,7 +187,7 @@ export function FileActionModal({
             type="button"
             disabled={busy}
             onClick={onClose}
-            aria-label="Close dialog"
+            aria-label={t("files.modal.close_aria")}
             className="rounded-lg px-2 py-1 text-sm text-vp-muted hover:bg-vp-elevated hover:text-vp-text disabled:opacity-40"
           >
             &times;
@@ -191,15 +209,18 @@ export function FileActionModal({
               role="alert"
               className="rounded-xl border border-amber-500/40 bg-amber-500/12 px-3.5 py-2.5 text-sm text-amber-800 dark:text-amber-200"
             >
-              <span className="font-semibold">World data warning:</span> This action affects active
-              world files. Create a backup first if you might need to roll back later.
+              {renderRichText(t("files.modal.world_warning"), {
+                label: (children) => <span className="font-semibold">{children}</span>,
+              })}
             </div>
           )}
 
           {(state.kind === "mkdir" || state.kind === "rename") && (
             <div className="space-y-1.5">
               <label htmlFor="file-action-name" className="block text-sm font-medium text-vp-text-secondary">
-                {state.kind === "mkdir" ? "Folder Name" : "New Name"}
+                {state.kind === "mkdir"
+                  ? t("files.modal.folder_name_label")
+                  : t("files.modal.new_name_label")}
               </label>
               <input
                 id="file-action-name"
@@ -207,7 +228,11 @@ export function FileActionModal({
                 autoFocus
                 value={nameInput}
                 onChange={(e) => setNameInput(e.target.value)}
-                placeholder={state.kind === "mkdir" ? "e.g. datapacks" : state.entry.name}
+                placeholder={
+                  state.kind === "mkdir"
+                    ? t("files.modal.folder_name_placeholder")
+                    : state.entry.name
+                }
                 className="w-full rounded-xl border border-vp-border-strong bg-vp-bg px-3.5 py-2 text-sm text-vp-text placeholder:text-vp-muted focus:border-vp-accent focus:outline-none"
               />
             </div>
@@ -215,28 +240,43 @@ export function FileActionModal({
 
           {state.kind === "delete" && (
             <p className="text-sm text-vp-text-secondary">
-              Are you sure you want to permanently delete{" "}
-              <span className="font-mono font-semibold text-vp-text">{state.entry.path}</span>
-              {state.entry.is_dir ? " and everything inside it" : ""}? This cannot be undone.
+              {renderRichText(
+                t(
+                  state.entry.is_dir
+                    ? "files.modal.delete_confirm_dir"
+                    : "files.modal.delete_confirm_file",
+                  { path: state.entry.path },
+                ),
+                {
+                  target: (children) => (
+                    <span className="font-mono font-semibold text-vp-text">{children}</span>
+                  ),
+                },
+              )}
             </p>
           )}
 
           {state.kind === "bulk-delete" && (
             <div className="space-y-3">
               <p className="text-sm text-vp-text-secondary">
-                The following {state.entries.length} item{state.entries.length === 1 ? "" : "s"} will
-                be permanently deleted:
+                {t(
+                  state.entries.length === 1
+                    ? "files.modal.bulk_delete_one"
+                    : "files.modal.bulk_delete_other",
+                  { count: formatNumber(state.entries.length) },
+                )}
               </p>
               {state.skippedProtectedCount > 0 && (
                 <p className="rounded-lg border border-vp-border bg-vp-surface-muted px-3 py-2 text-xs text-vp-muted">
-                  Protected items (such as <span className="font-mono">server.properties</span>) were
-                  automatically excluded from deletion.
+                  {renderRichText(t("files.modal.bulk_protected_note"), {
+                    prop: (children) => <span className="font-mono">{children}</span>,
+                  })}
                 </p>
               )}
               <ul className="max-h-48 space-y-1 overflow-y-auto rounded-xl border border-vp-border bg-vp-bg p-3 font-mono text-xs text-vp-text-secondary">
                 {state.entries.map((item) => (
                   <li key={item.path} className="truncate">
-                    {item.is_dir ? "[dir] " : ""}
+                    {item.is_dir ? t("files.modal.dir_prefix") : ""}
                     {item.path}
                   </li>
                 ))}
@@ -245,10 +285,7 @@ export function FileActionModal({
           )}
 
           {state.kind === "discard-changes" && (
-            <p className="text-sm text-vp-text-secondary">
-              You have unsaved edits in the file editor. Do you want to discard them and return to the
-              folder view?
-            </p>
+            <p className="text-sm text-vp-text-secondary">{t("files.modal.discard_prompt")}</p>
           )}
         </div>
 
@@ -259,7 +296,7 @@ export function FileActionModal({
             onClick={onClose}
             className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3.5 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
           >
-            Cancel
+            {t("files.modal.cancel")}
           </button>
           <button
             type="submit"
@@ -268,7 +305,7 @@ export function FileActionModal({
               danger ? "bg-rose-600 hover:bg-rose-500" : "bg-vp-accent hover:bg-vp-accent-hover"
             }`}
           >
-            {busy ? "Working..." : submitLabel}
+            {busy ? t("files.modal.working") : submitLabel}
           </button>
         </div>
       </form>

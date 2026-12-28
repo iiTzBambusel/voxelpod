@@ -1,50 +1,63 @@
+import { useI18n } from "../i18n/I18nContext";
 import type { ActiveOperation, RuntimeState } from "../types/server";
 
-const STATE_STYLES: Record<RuntimeState, { label: string; classes: string }> = {
+const STATE_STYLES: Record<
+  RuntimeState,
+  {
+    labelKey:
+      | "common.states.running"
+      | "common.states.starting"
+      | "common.states.stopping"
+      | "common.states.stopped"
+      | "common.states.not_created"
+      | "common.states.crashed"
+      | "common.states.error";
+    classes: string;
+  }
+> = {
   running: {
-    label: "Running",
+    labelKey: "common.states.running",
     classes:
       "bg-emerald-500/12 text-emerald-700 ring-1 ring-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30",
   },
   starting: {
-    label: "Starting",
+    labelKey: "common.states.starting",
     classes:
       "bg-amber-500/12 text-amber-800 ring-1 ring-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30",
   },
   stopping: {
-    label: "Stopping",
+    labelKey: "common.states.stopping",
     classes:
       "bg-amber-500/12 text-amber-800 ring-1 ring-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30",
   },
   stopped: {
-    label: "Stopped",
+    labelKey: "common.states.stopped",
     classes:
       "bg-vp-elevated text-vp-text-secondary ring-1 ring-vp-border-strong",
   },
   not_created: {
-    label: "Not created",
+    labelKey: "common.states.not_created",
     classes:
       "bg-vp-surface-muted text-vp-muted ring-1 ring-vp-border-strong",
   },
   crashed: {
-    label: "Crashed",
+    labelKey: "common.states.crashed",
     classes:
       "bg-rose-500/12 text-rose-700 ring-1 ring-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-500/30",
   },
   error: {
-    label: "Error",
+    labelKey: "common.states.error",
     classes:
       "bg-rose-500/15 text-rose-700 ring-1 ring-rose-500/40 dark:bg-rose-500/20 dark:text-rose-200 dark:ring-rose-500/40",
   },
 };
 
-const OPERATION_LABELS: Record<ActiveOperation, string> = {
-  none: "",
-  creating: "Creating...",
-  recreating: "Recreating...",
-  backing_up: "Backing up...",
-  restoring: "Restoring...",
-  deleting: "Deleting...",
+const OPERATION_LABEL_KEYS: Record<Exclude<ActiveOperation, "none">, string> = {
+  creating: "common.operations.creating",
+  recreating: "common.operations.recreating",
+  backing_up: "common.operations.backing_up",
+  restoring: "common.operations.restoring",
+  deleting: "common.operations.deleting",
 };
 
 export function RuntimeStateBadge({
@@ -56,12 +69,13 @@ export function RuntimeStateBadge({
   health?: string | null;
   oomKilled?: boolean;
 }) {
+  const { t } = useI18n();
   const style = STATE_STYLES[state] ?? STATE_STYLES.error;
   const suffix =
     state === "starting" && health === "starting"
-      ? " (healthcheck)"
+      ? t("common.states.healthcheck_suffix")
       : state === "crashed" && oomKilled
-        ? " (OOMKilled)"
+        ? t("common.states.oom_killed_suffix")
         : "";
   return (
     <span
@@ -78,20 +92,22 @@ export function RuntimeStateBadge({
                 : "bg-slate-400"
         }`}
       />
-      {style.label}
+      {t(style.labelKey)}
       {suffix}
     </span>
   );
 }
 
 export function OperationBadge({ operation }: { operation: ActiveOperation }) {
+  const { t } = useI18n();
   if (operation === "none") {
     return null;
   }
+  const labelKey = OPERATION_LABEL_KEYS[operation];
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full bg-vp-accent-soft px-2.5 py-0.5 text-xs font-medium text-vp-accent ring-1 ring-vp-accent/35">
       <span className="h-1.5 w-1.5 animate-ping rounded-full bg-vp-accent" />
-      {OPERATION_LABELS[operation] ?? operation}
+      {labelKey ? t(labelKey) : operation}
     </span>
   );
 }

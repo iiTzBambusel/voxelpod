@@ -1,0 +1,23 @@
+{
+  "help_prefix": "Hilfe: {{label}}",
+  "title": "Hilfe & Doku",
+  "subtitle": "Offline-Benutzerhandbuch für alle VoxelPod-Funktionen, Einstellungen und Abläufe.",
+  "back_default": "Zurück zu den Servern",
+  "search_label": "Dokumentation durchsuchen",
+  "search_placeholder": "Dokumentation durchsuchen...",
+  "clear": "Leeren",
+  "search_results_aria": "Suchergebnisse",
+  "search_matches_one": "{{count}} passender Abschnitt",
+  "search_matches_other": "{{count}} passende Abschnitte",
+  "search_no_matches": "Keine passenden Dokumentationsabschnitte gefunden",
+  "clear_search": "Suche leeren",
+  "search_hint": "Probiere ein anderes Stichwort wie <k1>rollback</k1>, <k2>webhook</k2>, <k3>modpack</k3> oder <k4>voxelpod-cli</k4>.",
+  "chapters_aria": "Dokumentationskapitel",
+  "pagination_aria": "Kapitelnavigation",
+  "english_articles_notice": "Hinweis: Die Artikel des Benutzerhandbuchs sind derzeit auf Englisch verfasst.",
+  "enlarge_screenshot": "Klicken zum Vergrößern des Screenshots",
+  "click_to_zoom": "Zum Zoomen klicken",
+  "screenshot_preview": "Screenshot-Vorschau",
+  "screenshot": "Screenshot",
+  "close": "Schließen"
+}

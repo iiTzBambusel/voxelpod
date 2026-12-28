@@ -1,0 +1,23 @@
+{
+  "help_prefix": "Help: {{label}}",
+  "title": "Help & Docs",
+  "subtitle": "Offline user guide for all VoxelPod features, settings, and workflows.",
+  "back_default": "Back to Servers",
+  "search_label": "Search documentation",
+  "search_placeholder": "Search documentation...",
+  "clear": "Clear",
+  "search_results_aria": "Search results",
+  "search_matches_one": "{{count}} matching section",
+  "search_matches_other": "{{count}} matching sections",
+  "search_no_matches": "No matching documentation sections",
+  "clear_search": "Clear search",
+  "search_hint": "Try another keyword such as <k1>rollback</k1>, <k2>webhook</k2>, <k3>modpack</k3>, or <k4>voxelpod-cli</k4>.",
+  "chapters_aria": "Documentation chapters",
+  "pagination_aria": "Chapter pagination",
+  "english_articles_notice": "User guide articles are written in English.",
+  "enlarge_screenshot": "Click to enlarge screenshot",
+  "click_to_zoom": "Click to zoom",
+  "screenshot_preview": "Screenshot preview",
+  "screenshot": "Screenshot",
+  "close": "Close"
+}

@@ -1,5 +1,4 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError } from "../api/client";
 import { deployModpack, getModpackDetail, searchModpacks } from "../api/modpacks";
 import type {
   ModpackDetailResponse,
@@ -14,6 +13,9 @@ import type {
   Server,
   ServerMetaResponse,
 } from "../types/server";
+import { useI18n } from "../i18n/I18nContext";
+import { translateApiError } from "../i18n/apiErrors";
+import { renderRichText } from "../i18n/richText";
 import { formatDownloads } from "../utils/format";
 import {
   DEFAULT_GAME_SETTINGS,
@@ -51,6 +53,7 @@ export function ModpackCreateFlow({
   onOpenSettings,
   onCreated,
 }: ModpackCreateFlowProps) {
+  const { locale, t } = useI18n();
   const [platform, setPlatform] = useState<ModpackPlatform>("modrinth");
   const [queryInput, setQueryInput] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -150,7 +153,7 @@ export function ModpackCreateFlow({
         if (reqId !== requestIdRef.current) {
           return;
         }
-        const msg = err instanceof ApiError ? err.message : "Failed to load modpacks.";
+        const msg = translateApiError(err, t, "modpacks.errors.load_failed");
         if (isReset) {
           setBrowseError(msg);
           setItems([]);
@@ -166,7 +169,7 @@ export function ModpackCreateFlow({
         }
       }
     },
-    [platform, debouncedQuery, mcVersionFilter, loader, sort],
+    [platform, debouncedQuery, mcVersionFilter, loader, sort, t],
   );
 
   useEffect(() => {
@@ -246,9 +249,7 @@ export function ModpackCreateFlow({
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setSubmitError(
-            err instanceof ApiError ? err.message : "Failed to load modpack versions.",
-          );
+          setSubmitError(translateApiError(err, t, "modpacks.errors.versions_failed"));
         }
       })
       .finally(() => {
@@ -260,7 +261,7 @@ export function ModpackCreateFlow({
     return () => {
       cancelled = true;
     };
-  }, [selectedPack, meta?.next_available_port, meta?.host_memory?.host_total_memory_mb]);
+  }, [selectedPack, meta?.next_available_port, meta?.host_memory?.host_total_memory_mb, t]);
 
   const filteredVersions = useMemo(() => {
     if (!detail) {
@@ -312,22 +313,22 @@ export function ModpackCreateFlow({
   function validateDeployStep1(): { errors: Record<string, string>; parsedPort: number | null } {
     const errors: Record<string, string> = {};
     if (!serverName.trim()) {
-      errors.serverName = "Please enter a server name.";
+      errors.serverName = t("modpacks.errors.name_required");
     }
     if (!Number.isFinite(memoryMb) || memoryMb < 512 || memoryMb > 65536) {
-      errors.memoryMb = "Memory must be between 512 MB and 65536 MB.";
+      errors.memoryMb = t("modpacks.errors.memory_invalid");
     }
     let parsedPort: number | null = null;
     if (portMode === "manual") {
       parsedPort = Number.parseInt(manualPort, 10);
       if (!Number.isFinite(parsedPort) || parsedPort < 1024 || parsedPort > 65535) {
-        errors.manualPort = "Manual port must be between 1024 and 65535.";
+        errors.manualPort = t("modpacks.errors.port_range");
       }
     }
     if (!acceptEula) {
-      errors.acceptEula = "You must accept the Minecraft EULA to continue.";
+      errors.acceptEula = t("modpacks.errors.eula_required");
     }
-    const jvmCompat = isJvmPresetCompatibleWithImage(jvmFlagsPreset, image);
+    const jvmCompat = isJvmPresetCompatibleWithImage(jvmFlagsPreset, image, t);
     if (!jvmCompat.compatible && jvmCompat.reason) {
       errors.jvmFlagsPreset = jvmCompat.reason;
     }
@@ -336,7 +337,7 @@ export function ModpackCreateFlow({
       mcLogRetentionDays < 0 ||
       mcLogRetentionDays > 3650
     ) {
-      errors.mcLogRetentionDays = "Must be between 0 and 3650 days.";
+      errors.mcLogRetentionDays = t("modpacks.errors.retention_range");
     }
     return { errors, parsedPort };
   }
@@ -357,7 +358,7 @@ export function ModpackCreateFlow({
 
     const { errors, parsedPort } = validateDeployStep1();
     if (deployStep === 2) {
-      Object.assign(errors, validateGameSettings(gameSettings));
+      Object.assign(errors, validateGameSettings(gameSettings, t));
     }
 
     setFieldErrors(errors);
@@ -390,7 +391,7 @@ export function ModpackCreateFlow({
       onCreated(created);
       onClose();
     } catch (err) {
-      setSubmitError(err instanceof ApiError ? err.message : "Failed to deploy modpack.");
+      setSubmitError(translateApiError(err, t, "modpacks.errors.deploy_failed"));
     } finally {
       setSubmitting(false);
     }
@@ -411,7 +412,9 @@ export function ModpackCreateFlow({
             <p className="truncate text-sm font-semibold text-vp-text">{selectedPack.name}</p>
             <p className="text-xs text-vp-muted">
               {PLATFORMS.find((p) => p.key === selectedPack.platform)?.label}
-              {selectedPack.author ? ` · by ${selectedPack.author}` : ""}
+              {selectedPack.author
+                ? t("modpacks.detail.by_author", { author: selectedPack.author })
+                : ""}
             </p>
           </div>
           <button
@@ -419,7 +422,7 @@ export function ModpackCreateFlow({
             onClick={() => setSelectedPack(null)}
             className="rounded-lg border border-vp-border-strong bg-vp-surface px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
           >
-            &larr; Change Modpack
+            {t("modpacks.detail.change_modpack")}
           </button>
         </div>
 
@@ -444,7 +447,7 @@ export function ModpackCreateFlow({
           <>
         <div>
           <label htmlFor="mp-server-name" className="block text-sm font-medium text-vp-text-secondary">
-            Server Name
+            {t("modpacks.detail.server_name")}
           </label>
           <input
             id="mp-server-name"
@@ -472,16 +475,18 @@ export function ModpackCreateFlow({
         <div>
           <div className="flex items-center justify-between">
             <label htmlFor="mp-version" className="block text-sm font-medium text-vp-text-secondary">
-              Modpack Version
+              {t("modpacks.detail.modpack_version")}
             </label>
-            {loadingDetail && <span className="text-xs text-vp-muted">Loading versions...</span>}
+            {loadingDetail && (
+              <span className="text-xs text-vp-muted">{t("modpacks.detail.loading_versions")}</span>
+            )}
           </div>
           <input
             type="search"
-            aria-label="Filter modpack versions"
+            aria-label={t("modpacks.detail.version_filter_aria")}
             value={versionQuery}
             onChange={(e) => setVersionQuery(e.target.value)}
-            placeholder="Filter by version or MC version..."
+            placeholder={t("modpacks.detail.version_filter_placeholder")}
             className="mt-1.5 block w-full rounded-lg border border-vp-border bg-vp-input px-3 py-1.5 text-xs text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none"
           />
           <select
@@ -493,8 +498,10 @@ export function ModpackCreateFlow({
           >
             <option value="">
               {detail?.latest_version
-                ? `Latest (${detail.latest_version.version_name}${detail.latest_version.mc_versions[0] ? ` · MC ${detail.latest_version.mc_versions[0]}` : ""})`
-                : "Latest"}
+                ? t("modpacks.detail.version_latest_name", {
+                    name: `${detail.latest_version.version_name}${detail.latest_version.mc_versions[0] ? ` · MC ${detail.latest_version.mc_versions[0]}` : ""}`,
+                  })
+                : t("modpacks.detail.version_latest")}
             </option>
             {filteredVersions.map((ver) => (
               <option key={ver.version_id} value={ver.version_id}>
@@ -522,29 +529,29 @@ export function ModpackCreateFlow({
               {detail.memory_recommendation_source === "platform" ? (
                 <>
                   <span className="inline-flex items-center rounded-md border border-vp-accent/35 bg-vp-accent-soft px-2 py-0.5 font-medium text-vp-text">
-                    Recommended: {(detail.recommended_memory_mb / 1024).toFixed(1).replace(/\.0$/, "")} GB
+                    {t("modpacks.detail.ram_recommended", {
+                      size: (detail.recommended_memory_mb / 1024).toFixed(1).replace(/\.0$/, ""),
+                    })}
                   </span>
                   {(selectedVersion?.minimum_memory_mb ?? detail.minimum_memory_mb) !== null && (
                     <span className="inline-flex items-center rounded-md border border-vp-border bg-vp-surface-muted px-2 py-0.5 text-vp-text-secondary">
-                      Minimum:{" "}
-                      {(
-                        ((selectedVersion?.minimum_memory_mb ?? detail.minimum_memory_mb) ?? 0) /
-                        1024
-                      )
-                        .toFixed(1)
-                        .replace(/\.0$/, "")}{" "}
-                      GB
+                      {t("modpacks.detail.ram_minimum", {
+                        size: (
+                          ((selectedVersion?.minimum_memory_mb ?? detail.minimum_memory_mb) ?? 0) /
+                          1024
+                        )
+                          .toFixed(1)
+                          .replace(/\.0$/, ""),
+                      })}
                     </span>
                   )}
                 </>
               ) : (
-                <span>
-                  Defaulted to 6 GB (platform does not provide RAM requirements).
-                </span>
+                <span>{t("modpacks.detail.ram_default_hint")}</span>
               )}
               {memoryCappedToHost && (
                 <span className="text-amber-700 dark:text-amber-300">
-                  Capped to 80% of host RAM.
+                  {t("modpacks.detail.ram_host_cap")}
                 </span>
               )}
               {sanitizeHttpsHref(detail.website_url ?? "") && (
@@ -554,7 +561,7 @@ export function ModpackCreateFlow({
                   rel="noopener noreferrer"
                   className="font-medium text-vp-accent underline hover:text-vp-accent-hover"
                 >
-                  Check modpack page &#8599;
+                  {t("modpacks.detail.website_link")}
                 </a>
               )}
             </div>
@@ -577,7 +584,9 @@ export function ModpackCreateFlow({
         <RamOvercommitNotice hostMemory={meta?.host_memory} additionalMemoryMb={memoryMb} />
 
         <div>
-          <span className="block text-sm font-medium text-vp-text-secondary">Game Port</span>
+          <span className="block text-sm font-medium text-vp-text-secondary">
+            {t("modpacks.detail.game_port")}
+          </span>
           <div className="mt-1.5 flex flex-wrap items-center gap-4 text-sm">
             <label className="inline-flex items-center gap-2 text-vp-text-secondary">
               <input
@@ -590,7 +599,9 @@ export function ModpackCreateFlow({
                 }}
                 className="accent-vp-accent"
               />
-              Auto ({meta?.next_available_port ?? "next free"})
+              {t("modpacks.detail.port_auto", {
+                port: meta?.next_available_port ?? t("modpacks.detail.port_auto_next"),
+              })}
             </label>
             <label className="inline-flex items-center gap-2 text-vp-text-secondary">
               <input
@@ -600,11 +611,11 @@ export function ModpackCreateFlow({
                 onChange={() => setPortMode("manual")}
                 className="accent-vp-accent"
               />
-              Manual
+              {t("modpacks.detail.port_manual")}
             </label>
             {portMode === "manual" && (
               <input
-                aria-label="Manual host port"
+                aria-label={t("modpacks.detail.port_manual_aria")}
                 type="number"
                 value={manualPort}
                 onChange={(e) => {
@@ -640,9 +651,9 @@ export function ModpackCreateFlow({
 
         {isJava8CurseForge && (
           <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
-            Legacy Java 8 CurseForge modpack: VoxelPod will securely provide your configured
-            CurseForge API key via <code className="font-semibold">CF_API_KEY_FILE</code>{" "}
-            (excluded from backups).
+            {renderRichText(t("modpacks.detail.java8_notice"), {
+              codeTag: (children) => <code className="font-semibold">{children}</code>,
+            })}
           </div>
         )}
 
@@ -653,7 +664,7 @@ export function ModpackCreateFlow({
             onChange={(e) => setAutoStart(e.target.checked)}
             className="h-4 w-4 rounded accent-vp-accent"
           />
-          Start server immediately after creation
+          {t("modpacks.detail.auto_start")}
         </label>
 
         <div>
@@ -675,16 +686,18 @@ export function ModpackCreateFlow({
                 className="mt-0.5 h-4 w-4 rounded accent-vp-accent"
               />
               <span>
-                I agree to the{" "}
-                <a
-                  href="https://aka.ms/MinecraftEULA"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-semibold text-amber-700 underline hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200"
-                >
-                  Minecraft End User License Agreement (EULA)
-                </a>
-                .
+                {renderRichText(t("modpacks.detail.eula_text"), {
+                  eula: (children) => (
+                    <a
+                      href="https://aka.ms/MinecraftEULA"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-amber-700 underline hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200"
+                    >
+                      {children}
+                    </a>
+                  ),
+                })}
               </span>
             </label>
           </div>
@@ -705,14 +718,14 @@ export function ModpackCreateFlow({
                 onClick={() => setDeployStep(1)}
                 className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
               >
-                &larr; Back
+                {t("modpacks.detail.back")}
               </button>
               <button
                 type="submit"
                 disabled={submitting}
                 className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
               >
-                {submitting ? "Deploying..." : "Deploy Modpack"}
+                {submitting ? t("modpacks.detail.deploying_btn") : t("modpacks.detail.deploy_btn")}
               </button>
             </>
           ) : (
@@ -722,7 +735,7 @@ export function ModpackCreateFlow({
                 onClick={onClose}
                 className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
               >
-                Cancel
+                {t("modpacks.detail.cancel")}
               </button>
               <div className="flex flex-col-reverse gap-2 sm:flex-row">
                 <button
@@ -730,14 +743,14 @@ export function ModpackCreateFlow({
                   onClick={handleNextDeployStep}
                   className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
                 >
-                  Next: Game Settings &rarr;
+                  {t("modpacks.detail.next_game_settings")}
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
                   className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
                 >
-                  {submitting ? "Deploying..." : "Deploy Modpack"}
+                  {submitting ? t("modpacks.detail.deploying_btn") : t("modpacks.detail.deploy_btn")}
                 </button>
               </div>
             </>
@@ -778,44 +791,46 @@ export function ModpackCreateFlow({
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
           <input
             type="search"
-            aria-label="Search modpacks"
+            aria-label={t("modpacks.browse.search_aria")}
             value={queryInput}
             onChange={(e) => setQueryInput(e.target.value)}
-            placeholder={`Search ${PLATFORMS.find((p) => p.key === platform)?.label ?? ""}...`}
+            placeholder={t("modpacks.browse.search_placeholder", {
+              platform: PLATFORMS.find((p) => p.key === platform)?.label ?? "",
+            })}
             className="rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none sm:col-span-2 lg:col-span-5"
           />
           <VersionCombobox
             id="mp-mc-version-filter"
             mode="filter"
             mcType="VANILLA"
-            ariaLabel="Filter by Minecraft version"
+            ariaLabel={t("modpacks.browse.mc_version_aria")}
             value={mcVersionFilter}
             onChange={setMcVersionFilter}
-            placeholder="All MC versions"
+            placeholder={t("modpacks.browse.mc_version_all")}
             className="lg:col-span-3"
           />
           <select
-            aria-label="Filter by mod loader"
+            aria-label={t("modpacks.browse.loader_aria")}
             value={loader}
             onChange={(e) => setLoader(e.target.value)}
             className="rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none lg:col-span-2"
           >
-            <option value="">All loaders</option>
+            <option value="">{t("modpacks.browse.loader_all")}</option>
             <option value="forge">Forge</option>
             <option value="neoforge">NeoForge</option>
             <option value="fabric">Fabric</option>
             <option value="quilt">Quilt</option>
           </select>
           <select
-            aria-label="Sort modpacks"
+            aria-label={t("modpacks.browse.sort_aria")}
             value={sort}
             disabled={platform === "ftb"}
             onChange={(e) => setSort(e.target.value as ModpackSort)}
             className="rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none disabled:opacity-50 lg:col-span-2"
           >
-            <option value="downloads">Popular</option>
-            <option value="updated">Updated</option>
-            <option value="relevance">Relevance</option>
+            <option value="downloads">{t("modpacks.browse.sort_downloads")}</option>
+            <option value="updated">{t("modpacks.browse.sort_updated")}</option>
+            <option value="relevance">{t("modpacks.browse.sort_relevance")}</option>
           </select>
         </div>
       </div>
@@ -826,9 +841,11 @@ export function ModpackCreateFlow({
       >
         {platform === "curseforge" && !curseforgeConfigured && !initialLoading ? (
           <div className="rounded-xl border border-vp-border bg-vp-surface-muted p-6 text-center">
-            <h2 className="text-sm font-semibold text-vp-text">CurseForge API Key Required</h2>
+            <h2 className="text-sm font-semibold text-vp-text">
+              {t("modpacks.browse.curseforge_title")}
+            </h2>
             <p className="mx-auto mt-1.5 max-w-md text-xs text-vp-muted">
-              Add your free CurseForge API key in Settings to browse CurseForge modpacks.
+              {t("modpacks.browse.curseforge_notice")}
             </p>
             <button
               type="button"
@@ -838,7 +855,7 @@ export function ModpackCreateFlow({
               }}
               className="mt-3 rounded-lg bg-vp-accent px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-vp-accent-hover"
             >
-              Open Settings
+              {t("modpacks.browse.open_settings")}
             </button>
           </div>
         ) : initialLoading && items.length === 0 ? (
@@ -861,12 +878,12 @@ export function ModpackCreateFlow({
               onClick={() => void fetchPage(1, true)}
               className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-500/25 dark:text-rose-100"
             >
-              Retry
+              {t("modpacks.browse.retry")}
             </button>
           </div>
         ) : items.length === 0 ? (
           <div className="rounded-xl border border-vp-border bg-vp-surface-muted p-6 text-center text-sm text-vp-muted">
-            No modpacks found matching your search.
+            {t("modpacks.browse.empty")}
           </div>
         ) : (
           <>
@@ -892,13 +909,17 @@ export function ModpackCreateFlow({
                       <div className="min-w-0 flex-1">
                         <h3 className="truncate text-sm font-semibold text-vp-text">{pack.name}</h3>
                         <p className="truncate text-[11px] text-vp-muted">
-                          {pack.author ? `by ${pack.author} · ` : ""}
-                          {formatDownloads(pack.downloads)} downloads
+                          {pack.author
+                            ? t("modpacks.browse.by_author", { author: pack.author })
+                            : ""}
+                          {t("modpacks.browse.downloads", {
+                            count: formatDownloads(pack.downloads, locale),
+                          })}
                         </p>
                       </div>
                     </div>
                     <p className="line-clamp-2 text-xs text-vp-text-secondary">
-                      {pack.summary || "No description provided."}
+                      {pack.summary || t("modpacks.browse.no_description")}
                     </p>
                   </div>
 
@@ -918,7 +939,7 @@ export function ModpackCreateFlow({
                       onClick={() => setSelectedPack(pack)}
                       className="rounded-lg bg-vp-accent px-3 py-1 text-xs font-semibold text-white hover:bg-vp-accent-hover"
                     >
-                      Select
+                      {t("modpacks.browse.select_btn")}
                     </button>
                   </div>
                 </div>
@@ -940,13 +961,17 @@ export function ModpackCreateFlow({
                   onClick={() => void fetchPage(page + 1, false)}
                   className="rounded border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 font-medium text-rose-700 hover:bg-rose-500/25 dark:text-rose-100"
                 >
-                  Retry
+                  {t("modpacks.browse.retry")}
                 </button>
               </div>
             ) : loadingMore ? (
-              <p className="py-3 text-center text-xs text-vp-muted">Loading more modpacks...</p>
+              <p className="py-3 text-center text-xs text-vp-muted">
+                {t("modpacks.browse.loading_more")}
+              </p>
             ) : !hasMore ? (
-              <p className="py-3 text-center text-xs text-vp-subtle">End of results</p>
+              <p className="py-3 text-center text-xs text-vp-subtle">
+                {t("modpacks.browse.end_of_results")}
+              </p>
             ) : null}
 
             {hasMore && !loadMoreError && (

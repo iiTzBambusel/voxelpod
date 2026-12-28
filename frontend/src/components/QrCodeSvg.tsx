@@ -1,3 +1,5 @@
+import { useI18n } from "../i18n/I18nContext";
+
 interface QrCodeSvgProps {
   matrix: string[];
   label?: string;
@@ -5,8 +7,10 @@ interface QrCodeSvgProps {
 
 export function QrCodeSvg({
   matrix,
-  label = "Two-factor authentication QR code",
+  label,
 }: QrCodeSvgProps) {
+  const { t } = useI18n();
+  const resolvedLabel = label ?? t("auth.qr.default_label");
   const size = matrix.length;
   if (size === 0) {
     return null;
@@ -16,7 +20,7 @@ export function QrCodeSvg({
     <div className="inline-block rounded-xl border border-vp-border bg-white p-3 shadow-sm">
       <svg
         role="img"
-        aria-label={label}
+        aria-label={resolvedLabel}
         viewBox={`0 0 ${size} ${size}`}
         shapeRendering="crispEdges"
         className="h-44 w-44 sm:h-48 sm:w-48"

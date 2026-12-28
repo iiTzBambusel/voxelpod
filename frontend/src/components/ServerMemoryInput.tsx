@@ -1,4 +1,6 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { useI18n } from "../i18n/I18nContext";
+import { renderRichText } from "../i18n/richText";
 import type { HostMemorySummary } from "../types/server";
 import { calculateContainerHeadroomMb, calculateContainerLimitMb } from "../utils/jvmPresets";
 
@@ -70,6 +72,7 @@ export function ServerMemoryInput({
   onClearError,
   minPresetMb = 1024,
 }: ServerMemoryInputProps) {
+  const { t } = useI18n();
   const [unit, setUnit] = useState<MemoryUnit>("gb");
   const [rawText, setRawText] = useState(() => formatInputValue(valueMb, "gb"));
   const inputFocusedRef = useRef(false);
@@ -152,14 +155,14 @@ export function ServerMemoryInput({
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label htmlFor={sliderId} className="text-sm font-medium text-vp-text-secondary">
-          Memory (RAM)
+          {t("server.memory.label")}
         </label>
 
         <div className="flex items-center gap-2">
           <div className="flex items-center">
             <input
               id={inputId}
-              aria-label={`Memory in ${unit.toUpperCase()}`}
+              aria-label={t("server.memory.input_aria", { unit: unit.toUpperCase() })}
               type="number"
               min={unit === "gb" ? 0.5 : MIN_MEMORY_MB}
               max={unit === "gb" ? 64 : MAX_MEMORY_MB}
@@ -184,7 +187,7 @@ export function ServerMemoryInput({
 
           <div
             role="group"
-            aria-label="Memory unit"
+            aria-label={t("server.memory.unit_aria")}
             className="inline-flex rounded-lg border border-vp-border-strong bg-vp-surface-muted p-0.5 text-xs"
           >
             <button
@@ -256,21 +259,29 @@ export function ServerMemoryInput({
 
       {Number.isFinite(valueMb) && valueMb > 0 && (
         <p className="text-[11px] text-vp-subtle">
-          Docker container limit:{" "}
-          <span className="font-mono font-medium text-vp-text-secondary">
-            {formatMbAsGb(calculateContainerLimitMb(valueMb))} GB (
-            {calculateContainerLimitMb(valueMb)} MB)
-          </span>{" "}
-          — includes +{calculateContainerHeadroomMb(valueMb)} MB JVM off-heap headroom (swap
-          disabled).
+          {renderRichText(
+            t("server.memory.limit_hint", {
+              limitGb: formatMbAsGb(calculateContainerLimitMb(valueMb)),
+              limitMb: calculateContainerLimitMb(valueMb),
+              headroomMb: calculateContainerHeadroomMb(valueMb),
+            }),
+            {
+              highlight: (content) => (
+                <span className="font-mono font-medium text-vp-text-secondary">{content}</span>
+              ),
+            },
+          )}
         </p>
       )}
 
       {hostTotalMb && hostTotalMb > 0 && (
         <p className="text-[11px] text-vp-muted">
           {exceedsSliderMax
-            ? `Current value (${formatMbAsGb(valueMb)} GB) exceeds the 80% host RAM slider limit (${formatMbAsGb(sliderMaxMb)} GB).`
-            : `Slider max: ${formatMbAsGb(sliderMaxMb)} GB (80% of host RAM · custom values up to 64 GB via input)`}
+            ? t("server.memory.slider_exceeds", {
+                valueGb: formatMbAsGb(valueMb),
+                maxGb: formatMbAsGb(sliderMaxMb),
+              })
+            : t("server.memory.slider_max", { maxGb: formatMbAsGb(sliderMaxMb) })}
         </p>
       )}
 

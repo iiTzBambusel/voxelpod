@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useI18n } from "../i18n/I18nContext";
 
 interface TimePickerInputProps {
   id: string;
@@ -16,6 +17,7 @@ export function TimePickerInput({
   onChange,
   hasError = false,
 }: TimePickerInputProps) {
+  const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
 
@@ -69,7 +71,7 @@ export function TimePickerInput({
         />
         <button
           type="button"
-          aria-label="Toggle time picker"
+          aria-label={t("backups.time_picker.toggle_aria")}
           aria-expanded={open}
           onClick={() => setOpen((prev) => !prev)}
           className="absolute right-2 rounded p-1 text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
@@ -92,12 +94,12 @@ export function TimePickerInput({
       {open && (
         <div
           role="dialog"
-          aria-label="Choose time (UTC)"
+          aria-label={t("backups.time_picker.dialog_aria")}
           className="absolute right-0 z-30 mt-1.5 w-48 rounded-xl border border-vp-border-strong bg-vp-surface p-2.5 shadow-2xl"
         >
           <div className="mb-1.5 flex items-center justify-between px-1 text-[11px] font-medium text-vp-muted">
-            <span>Hour</span>
-            <span>Minute</span>
+            <span>{t("backups.time_picker.hour")}</span>
+            <span>{t("backups.time_picker.minute")}</span>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div className="max-h-44 space-y-0.5 overflow-y-auto pr-1">

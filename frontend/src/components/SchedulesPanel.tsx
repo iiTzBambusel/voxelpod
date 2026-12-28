@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { listBackupConfigs } from "../api/backups";
-import { ApiError } from "../api/client";
 import { deleteSchedule, listSchedules, updateSchedule } from "../api/schedules";
+import { useI18n, type TranslateFn } from "../i18n/I18nContext";
+import { translateApiError } from "../i18n/apiErrors";
 import type { BackupConfig, ServerSchedule } from "../types/backup";
 import { HelpLink } from "./HelpLink";
 import { ScheduleModal } from "./ScheduleModal";
@@ -11,46 +12,63 @@ interface SchedulesPanelProps {
   onOpenDocs?: (path: string) => void;
 }
 
-const WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
-function formatAction(schedule: ServerSchedule): string {
+function formatAction(schedule: ServerSchedule, t: TranslateFn): string {
   switch (schedule.action) {
     case "start_server":
-      return "Start Server";
+      return t("backups.schedules.action_start");
     case "restart_server":
-      return "Restart Server";
+      return t("backups.schedules.action_restart");
     case "shutdown_server":
-      return "Shutdown Server";
+      return t("backups.schedules.action_shutdown");
     case "backup_server":
       return schedule.backup_config_name
-        ? `Backup (${schedule.backup_config_name})`
-        : "Backup Server";
+        ? t("backups.schedules.action_backup_named", { name: schedule.backup_config_name })
+        : t("backups.schedules.action_backup");
     case "custom_command":
-      return schedule.custom_command ? `Command: ${schedule.custom_command}` : "Custom Command";
+      return schedule.custom_command
+        ? t("backups.schedules.action_command_value", { command: schedule.custom_command })
+        : t("backups.schedules.action_command");
   }
 }
 
-function formatTiming(schedule: ServerSchedule): string {
+function formatTiming(schedule: ServerSchedule, t: TranslateFn): string {
   if (schedule.schedule_type === "interval") {
-    return `Every ${schedule.interval_value ?? 1} ${schedule.interval_unit ?? "hours"}`;
+    const unitKey = `backups.schedules.unit_${schedule.interval_unit ?? "hours"}`;
+    return t("backups.schedules.timing_interval", {
+      value: schedule.interval_value ?? 1,
+      unit: t(unitKey),
+    });
   }
   if (schedule.schedule_type === "every_x_days") {
     const count = schedule.interval_value ?? 1;
-    const unit = count === 1 ? "day" : "days";
-    return `Every ${count} ${unit} at ${schedule.time_of_day ?? "00:00"} UTC`;
+    return t(
+      count === 1
+        ? "backups.schedules.timing_every_days_one"
+        : "backups.schedules.timing_every_days_other",
+      {
+        count,
+        time: schedule.time_of_day ?? "00:00",
+      },
+    );
   }
   if (schedule.schedule_type === "weekly") {
     const days =
       schedule.days_of_week && schedule.days_of_week.length > 0
         ? schedule.days_of_week
         : [schedule.day_of_week ?? 0];
-    const labels = days.map((d) => WEEKDAY_NAMES[d] ?? "Mon").join(", ");
-    return `Weekly on ${labels} at ${schedule.time_of_day ?? "00:00"} UTC`;
+    const labels = days.map((d) => t(`backups.schedules.weekdays.${d}`)).join(", ");
+    return t("backups.schedules.timing_weekly", {
+      days: labels,
+      time: schedule.time_of_day ?? "00:00",
+    });
   }
-  return `Daily at ${schedule.time_of_day ?? "00:00"} UTC`;
+  return t("backups.schedules.timing_daily", {
+    time: schedule.time_of_day ?? "00:00",
+  });
 }
 
 export function SchedulesPanel({ serverId, onOpenDocs }: SchedulesPanelProps) {
+  const { t, formatDateTime } = useI18n();
   const [schedules, setSchedules] = useState<ServerSchedule[]>([]);
   const [backupConfigs, setBackupConfigs] = useState<BackupConfig[]>([]);
   const [loading, setLoading] = useState(true);
@@ -74,18 +92,14 @@ export function SchedulesPanel({ serverId, onOpenDocs }: SchedulesPanelProps) {
         setBackupConfigs(cfgList);
         setError(null);
       } catch (err) {
-        if (err instanceof ApiError) {
-          setError(err.message);
-        } else {
-          setError("Failed to load schedules.");
-        }
+        setError(translateApiError(err, t, "backups.schedules.err_load"));
       } finally {
         if (!silent) {
           setLoading(false);
         }
       }
     },
-    [serverId],
+    [serverId, t],
   );
 
   useEffect(() => {
@@ -99,11 +113,7 @@ export function SchedulesPanel({ serverId, onOpenDocs }: SchedulesPanelProps) {
       await updateSchedule(serverId, schedule.id, { enabled: !schedule.enabled });
       await loadAll(true);
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError("Failed to update schedule.");
-      }
+      setError(translateApiError(err, t, "backups.schedules.err_update"));
     } finally {
       setBusyId(null);
     }
@@ -116,11 +126,7 @@ export function SchedulesPanel({ serverId, onOpenDocs }: SchedulesPanelProps) {
       await deleteSchedule(serverId, schedule.id);
       await loadAll(true);
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError("Failed to delete schedule.");
-      }
+      setError(translateApiError(err, t, "backups.schedules.err_delete"));
     } finally {
       setBusyId(null);
     }
@@ -129,7 +135,7 @@ export function SchedulesPanel({ serverId, onOpenDocs }: SchedulesPanelProps) {
   if (loading && schedules.length === 0) {
     return (
       <div className="rounded-2xl border border-vp-border bg-vp-surface p-8 text-center text-sm text-vp-muted">
-        Loading schedules...
+        {t("backups.schedules.loading")}
       </div>
     );
   }
@@ -148,16 +154,16 @@ export function SchedulesPanel({ serverId, onOpenDocs }: SchedulesPanelProps) {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-vp-border bg-vp-surface p-4">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-vp-text">Server Schedules</h2>
+            <h2 className="text-sm font-semibold text-vp-text">
+              {t("backups.schedules.title")}
+            </h2>
             <HelpLink
               to="/docs/backups-and-schedules#schedules"
-              label="Server Schedules"
+              label={t("backups.schedules.help_label")}
               onNavigate={onOpenDocs}
             />
           </div>
-          <p className="text-xs text-vp-muted">
-            Schedule automated backups, restarts, starts, shutdowns, or RCON commands.
-          </p>
+          <p className="text-xs text-vp-muted">{t("backups.schedules.subtitle")}</p>
         </div>
         <button
           type="button"
@@ -167,13 +173,13 @@ export function SchedulesPanel({ serverId, onOpenDocs }: SchedulesPanelProps) {
           }}
           className="rounded-lg bg-vp-accent px-3.5 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover"
         >
-          + New Schedule
+          {t("backups.schedules.new_btn")}
         </button>
       </div>
 
       {schedules.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-vp-border-strong bg-vp-surface p-6 text-center text-sm text-vp-muted">
-          No schedules configured for this server yet.
+          {t("backups.schedules.empty")}
         </div>
       ) : (
         <div className="space-y-3">
@@ -192,21 +198,28 @@ export function SchedulesPanel({ serverId, onOpenDocs }: SchedulesPanelProps) {
                         : "bg-vp-surface-muted text-vp-muted"
                     }`}
                   >
-                    {sch.enabled ? "Enabled" : "Disabled"}
+                    {sch.enabled
+                      ? t("backups.schedules.enabled")
+                      : t("backups.schedules.disabled")}
                   </span>
                   {sch.delete_after_execution && (
                     <span className="rounded-full bg-vp-accent-soft px-2 py-0.5 text-xs font-medium text-vp-accent">
-                      One-time
+                      {t("backups.schedules.one_time")}
                     </span>
                   )}
                 </div>
                 <p className="text-xs text-vp-text-secondary">
-                  {formatAction(sch)} · {formatTiming(sch)}
+                  {formatAction(sch, t)} · {formatTiming(sch, t)}
                 </p>
                 <p className="text-xs text-vp-muted">
-                  Next run:{" "}
-                  {sch.next_run_at ? new Date(sch.next_run_at).toLocaleString() : "Not scheduled"}
-                  {sch.last_status ? ` · Last status: ${sch.last_status}` : ""}
+                  {t("backups.schedules.next_run", {
+                    date: sch.next_run_at
+                      ? formatDateTime(sch.next_run_at)
+                      : t("backups.schedules.not_scheduled"),
+                  })}
+                  {sch.last_status
+                    ? t("backups.schedules.last_status", { status: sch.last_status })
+                    : ""}
                   {sch.last_error ? ` (${sch.last_error})` : ""}
                 </p>
               </div>
@@ -218,7 +231,7 @@ export function SchedulesPanel({ serverId, onOpenDocs }: SchedulesPanelProps) {
                   onClick={() => void handleToggle(sch)}
                   className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
                 >
-                  {sch.enabled ? "Disable" : "Enable"}
+                  {sch.enabled ? t("backups.schedules.disable") : t("backups.schedules.enable")}
                 </button>
                 <button
                   type="button"
@@ -229,7 +242,7 @@ export function SchedulesPanel({ serverId, onOpenDocs }: SchedulesPanelProps) {
                   }}
                   className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
                 >
-                  Edit
+                  {t("backups.schedules.edit")}
                 </button>
                 <button
                   type="button"
@@ -237,7 +250,7 @@ export function SchedulesPanel({ serverId, onOpenDocs }: SchedulesPanelProps) {
                   onClick={() => void handleDelete(sch)}
                   className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-500/20 disabled:opacity-40 dark:text-rose-200"
                 >
-                  Delete
+                  {t("backups.schedules.delete")}
                 </button>
               </div>
             </div>

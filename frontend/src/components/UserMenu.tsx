@@ -1,4 +1,5 @@
 import { type CSSProperties, type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import { useI18n } from "../i18n/I18nContext";
 
 interface UserMenuProps {
   username: string;
@@ -29,6 +30,7 @@ export function UserMenu({
   onOpenWebhooks,
   onLogout,
 }: UserMenuProps) {
+  const { t } = useI18n();
   const reactId = useId();
   const safeId = reactId.replace(/[^a-zA-Z0-9_-]/g, "");
   const triggerId = `user-menu-trigger-${safeId}`;
@@ -272,7 +274,7 @@ export function UserMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={menuId}
-        aria-label={`Account menu (${username})`}
+        aria-label={t("common.user_menu.aria_label", { username })}
         onClick={() => toggleMenu(false)}
         onKeyDown={handleTriggerKeyDown}
         className={`flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-vp-accent to-vp-accent-dark text-xs font-bold tracking-wide text-white shadow-sm ring-2 transition focus:outline-none focus-visible:ring-vp-accent ${
@@ -306,7 +308,7 @@ export function UserMenu({
             </div>
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-vp-text">{username}</p>
-              <p className="text-xs text-vp-muted">Administrator</p>
+              <p className="text-xs text-vp-muted">{t("common.user_menu.role_admin")}</p>
             </div>
           </div>
 
@@ -345,7 +347,7 @@ export function UserMenu({
                 transform="translate(-2 -2)"
               />
             </svg>
-            <span>Settings</span>
+            <span>{t("common.user_menu.settings")}</span>
           </button>
 
           <button
@@ -376,7 +378,7 @@ export function UserMenu({
                 transform="translate(-2 -1.5) scale(0.95)"
               />
             </svg>
-            <span>System Webhooks</span>
+            <span>{t("common.user_menu.system_webhooks")}</span>
           </button>
 
           <hr aria-hidden="true" className="my-1.5 border-vp-border" />
@@ -404,7 +406,7 @@ export function UserMenu({
                 d="M13 4.5V3.75A1.75 1.75 0 0 0 11.25 2h-6.5A1.75 1.75 0 0 0 3 3.75v12.5C3 17.216 3.784 18 4.75 18h6.5A1.75 1.75 0 0 0 13 16.25V15.5M8.5 10H18m0 0-2.75-2.75M18 10l-2.75 2.75"
               />
             </svg>
-            <span>Sign out</span>
+            <span>{t("common.user_menu.sign_out")}</span>
           </button>
 
           <button
@@ -430,7 +432,7 @@ export function UserMenu({
                 d="M9 12.75 11.25 15 15 9.75M4.5 5.25h11a1.5 1.5 0 0 1 1.5 1.5v6.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 13.25v-6.5a1.5 1.5 0 0 1 1.5-1.5Z"
               />
             </svg>
-            <span>Sign out all devices</span>
+            <span>{t("common.user_menu.sign_out_all")}</span>
           </button>
         </div>
       </div>

@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import { ApiError } from "../api/client";
 import { createSchedule, updateSchedule } from "../api/schedules";
+import { useI18n } from "../i18n/I18nContext";
+import { translateApiError } from "../i18n/apiErrors";
 import type {
   BackupConfig,
   IntervalUnit,
@@ -19,15 +20,7 @@ interface ScheduleModalProps {
   onSaved: () => void;
 }
 
-const WEEKDAYS = [
-  { value: 0, short: "Mon" },
-  { value: 1, short: "Tue" },
-  { value: 2, short: "Wed" },
-  { value: 3, short: "Thu" },
-  { value: 4, short: "Fri" },
-  { value: 5, short: "Sat" },
-  { value: 6, short: "Sun" },
-];
+const WEEKDAY_VALUES = [0, 1, 2, 3, 4, 5, 6];
 
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -39,6 +32,7 @@ export function ScheduleModal({
   onClose,
   onSaved,
 }: ScheduleModalProps) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const nameId = useId();
@@ -132,13 +126,13 @@ export function ScheduleModal({
 
     const errors: Record<string, string> = {};
     if (!name.trim()) {
-      errors.name = "Please enter a schedule name.";
+      errors.name = t("backups.schedule_modal.err_name_required");
     }
     if (action === "backup_server" && !backupConfigId) {
-      errors.backupConfigId = "Please select a backup configuration.";
+      errors.backupConfigId = t("backups.schedule_modal.err_config_required");
     }
     if (action === "custom_command" && !customCommand.trim()) {
-      errors.customCommand = "Please enter an RCON command.";
+      errors.customCommand = t("backups.schedule_modal.err_command_required");
     }
 
     const parsedInterval = Number.parseInt(intervalValue, 10);
@@ -146,12 +140,12 @@ export function ScheduleModal({
 
     if (scheduleType === "interval") {
       if (!Number.isFinite(parsedInterval) || parsedInterval < 1 || parsedInterval > 10080) {
-        errors.intervalValue = "Interval must be between 1 and 10080.";
+        errors.intervalValue = t("backups.schedule_modal.err_interval_range");
       }
     }
     if (scheduleType === "every_x_days") {
       if (!Number.isFinite(parsedEveryDays) || parsedEveryDays < 1 || parsedEveryDays > 365) {
-        errors.everyXDays = "Day interval must be between 1 and 365.";
+        errors.everyXDays = t("backups.schedule_modal.err_days_range");
       }
     }
     if (
@@ -160,10 +154,10 @@ export function ScheduleModal({
         scheduleType === "weekly") &&
       !TIME_RE.test(timeOfDay.trim())
     ) {
-      errors.timeOfDay = "Please enter a valid 24-hour time (HH:MM).";
+      errors.timeOfDay = t("backups.schedule_modal.err_time_invalid");
     }
     if (scheduleType === "weekly" && daysOfWeek.length === 0) {
-      errors.daysOfWeek = "Select at least one day of the week.";
+      errors.daysOfWeek = t("backups.schedule_modal.err_weekdays_required");
     }
 
     setFieldErrors(errors);
@@ -206,11 +200,7 @@ export function ScheduleModal({
       onSaved();
       onClose();
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError("Failed to save schedule.");
-      }
+      setError(translateApiError(err, t, "backups.schedule_modal.err_save"));
     } finally {
       setSubmitting(false);
     }
@@ -226,18 +216,18 @@ export function ScheduleModal({
       <div className="flex items-center justify-between gap-4 border-b border-vp-border pb-4">
         <div>
           <h1 id={titleId} className="text-lg font-semibold text-vp-text">
-            {schedule ? "Edit Schedule" : "New Server Schedule"}
+            {schedule
+              ? t("backups.schedule_modal.title_edit")
+              : t("backups.schedule_modal.title_new")}
           </h1>
-          <p className="mt-1 text-sm text-vp-muted">
-            Automate server starts, restarts, shutdowns, backups, or console commands (UTC).
-          </p>
+          <p className="mt-1 text-sm text-vp-muted">{t("backups.schedule_modal.subtitle")}</p>
         </div>
         <button
           type="button"
           onClick={onClose}
           className="rounded-lg px-2.5 py-1 text-sm text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
         >
-          Close
+          {t("backups.schedule_modal.close")}
         </button>
       </div>
 
@@ -253,7 +243,7 @@ export function ScheduleModal({
       <form noValidate onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4">
         <div>
           <label htmlFor={nameId} className="block text-xs font-medium text-vp-text-secondary">
-            Schedule Name
+            {t("backups.schedule_modal.name_label")}
           </label>
           <input
             id={nameId}
@@ -265,7 +255,7 @@ export function ScheduleModal({
               setName(e.target.value);
               setFieldErrors((prev) => ({ ...prev, name: "" }));
             }}
-            placeholder="e.g. Nightly Backup"
+            placeholder={t("backups.schedule_modal.name_placeholder")}
             aria-invalid={Boolean(fieldErrors.name)}
             className={`mt-1 w-full rounded-lg border bg-vp-input px-3 py-2 text-sm text-vp-text placeholder-vp-subtle focus:outline-none ${
               fieldErrors.name
@@ -280,7 +270,7 @@ export function ScheduleModal({
 
         <div>
           <label htmlFor={actionId} className="block text-xs font-medium text-vp-text-secondary">
-            Action
+            {t("backups.schedule_modal.action_label")}
           </label>
           <select
             id={actionId}
@@ -295,11 +285,11 @@ export function ScheduleModal({
             }}
             className="mt-1 w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none"
           >
-            <option value="backup_server">Backup Server</option>
-            <option value="restart_server">Restart Server</option>
-            <option value="start_server">Start Server</option>
-            <option value="shutdown_server">Shutdown Server</option>
-            <option value="custom_command">Custom Command</option>
+            <option value="backup_server">{t("backups.schedules.action_backup")}</option>
+            <option value="restart_server">{t("backups.schedules.action_restart")}</option>
+            <option value="start_server">{t("backups.schedules.action_start")}</option>
+            <option value="shutdown_server">{t("backups.schedules.action_shutdown")}</option>
+            <option value="custom_command">{t("backups.schedules.action_command")}</option>
           </select>
         </div>
 
@@ -309,11 +299,11 @@ export function ScheduleModal({
               htmlFor={configSelectId}
               className="block text-xs font-medium text-vp-text-secondary"
             >
-              Backup Configuration
+              {t("backups.schedule_modal.config_label")}
             </label>
             {backupConfigs.length === 0 ? (
               <p className="mt-1 rounded-lg border border-amber-500/35 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200">
-                Create a Backup Configuration in the Backups tab first.
+                {t("backups.schedule_modal.no_configs_hint")}
               </p>
             ) : (
               <select
@@ -327,7 +317,11 @@ export function ScheduleModal({
               >
                 {backupConfigs.map((cfg) => (
                   <option key={cfg.id} value={cfg.id}>
-                    {cfg.name} ({cfg.mode === "cold" ? "Cold" : "Live"})
+                    {cfg.name} (
+                    {cfg.mode === "cold"
+                      ? t("backups.panel.mode_cold")
+                      : t("backups.panel.mode_live")}
+                    )
                   </option>
                 ))}
               </select>
@@ -343,7 +337,7 @@ export function ScheduleModal({
         {action === "custom_command" && (
           <div>
             <label htmlFor={cmdId} className="block text-xs font-medium text-vp-text-secondary">
-              RCON Command
+              {t("backups.schedule_modal.rcon_label")}
             </label>
             <input
               id={cmdId}
@@ -354,7 +348,7 @@ export function ScheduleModal({
                 setCustomCommand(e.target.value);
                 setFieldErrors((prev) => ({ ...prev, customCommand: "" }));
               }}
-              placeholder="e.g. say Server maintenance in 10 minutes"
+              placeholder={t("backups.schedule_modal.rcon_placeholder")}
               aria-invalid={Boolean(fieldErrors.customCommand)}
               className={`mt-1 w-full rounded-lg border bg-vp-input px-3 py-2 font-mono text-xs text-vp-text placeholder-vp-subtle focus:outline-none ${
                 fieldErrors.customCommand
@@ -373,7 +367,7 @@ export function ScheduleModal({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label htmlFor={typeId} className="block text-xs font-medium text-vp-text-secondary">
-              Frequency
+              {t("backups.schedule_modal.frequency_label")}
             </label>
             <select
               id={typeId}
@@ -390,10 +384,10 @@ export function ScheduleModal({
               }}
               className="mt-1 w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none"
             >
-              <option value="daily">Daily</option>
-              <option value="every_x_days">Every X Days</option>
-              <option value="weekly">Weekly</option>
-              <option value="interval">Repeating Interval</option>
+              <option value="daily">{t("backups.schedule_modal.freq_daily")}</option>
+              <option value="every_x_days">{t("backups.schedule_modal.freq_every_x_days")}</option>
+              <option value="weekly">{t("backups.schedule_modal.freq_weekly")}</option>
+              <option value="interval">{t("backups.schedule_modal.freq_interval")}</option>
             </select>
           </div>
 
@@ -404,7 +398,7 @@ export function ScheduleModal({
                   htmlFor={intervalValId}
                   className="block text-xs font-medium text-vp-text-secondary"
                 >
-                  Every
+                  {t("backups.schedule_modal.every_label")}
                 </label>
                 <input
                   id={intervalValId}
@@ -433,7 +427,7 @@ export function ScheduleModal({
                   htmlFor={intervalUnitId}
                   className="block text-xs font-medium text-vp-text-secondary"
                 >
-                  Unit
+                  {t("backups.schedule_modal.unit_label")}
                 </label>
                 <select
                   id={intervalUnitId}
@@ -441,16 +435,16 @@ export function ScheduleModal({
                   onChange={(e) => setIntervalUnit(e.target.value as IntervalUnit)}
                   className="mt-1 w-full rounded-lg border border-vp-border-strong bg-vp-input px-2.5 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none"
                 >
-                  <option value="minutes">Minutes</option>
-                  <option value="hours">Hours</option>
-                  <option value="days">Days</option>
+                  <option value="minutes">{t("backups.schedule_modal.unit_minutes")}</option>
+                  <option value="hours">{t("backups.schedule_modal.unit_hours")}</option>
+                  <option value="days">{t("backups.schedule_modal.unit_days")}</option>
                 </select>
               </div>
             </div>
           ) : (
             <div>
               <label htmlFor={timeId} className="block text-xs font-medium text-vp-text-secondary">
-                Time (UTC)
+                {t("backups.schedule_modal.time_label")}
               </label>
               <div className="mt-1">
                 <TimePickerInput
@@ -478,7 +472,7 @@ export function ScheduleModal({
               htmlFor={everyDaysId}
               className="block text-xs font-medium text-vp-text-secondary"
             >
-              Repeat Every (Days)
+              {t("backups.schedule_modal.repeat_days_label")}
             </label>
             <div className="mt-1 flex items-center gap-2">
               <input
@@ -497,7 +491,9 @@ export function ScheduleModal({
                     : "border-vp-border-strong focus:border-vp-accent"
                 }`}
               />
-              <span className="text-xs text-vp-muted">days</span>
+              <span className="text-xs text-vp-muted">
+                {t("backups.schedule_modal.days_suffix")}
+              </span>
             </div>
             {fieldErrors.everyXDays && (
               <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
@@ -509,23 +505,25 @@ export function ScheduleModal({
 
         {scheduleType === "weekly" && (
           <div>
-            <span className="block text-xs font-medium text-vp-text-secondary">Days of Week</span>
+            <span className="block text-xs font-medium text-vp-text-secondary">
+              {t("backups.schedule_modal.weekdays_label")}
+            </span>
             <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {WEEKDAYS.map((day) => {
-                const selected = daysOfWeek.includes(day.value);
+              {WEEKDAY_VALUES.map((dayVal) => {
+                const selected = daysOfWeek.includes(dayVal);
                 return (
                   <button
-                    key={day.value}
+                    key={dayVal}
                     type="button"
                     aria-pressed={selected}
-                    onClick={() => toggleWeekday(day.value)}
+                    onClick={() => toggleWeekday(dayVal)}
                     className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                       selected
                         ? "bg-vp-accent text-white"
                         : "border border-vp-border-strong bg-vp-input text-vp-text-secondary hover:bg-vp-elevated"
                     }`}
                   >
-                    {day.short}
+                    {t(`backups.schedules.weekdays.${dayVal}`)}
                   </button>
                 );
               })}
@@ -547,7 +545,9 @@ export function ScheduleModal({
               onChange={(e) => setEnabled(e.target.checked)}
               className="h-4 w-4 rounded accent-vp-accent"
             />
-            <span className="text-vp-text-secondary">Schedule enabled</span>
+            <span className="text-vp-text-secondary">
+              {t("backups.schedule_modal.enabled_label")}
+            </span>
           </label>
           <label
             htmlFor={deleteAfterId}
@@ -560,7 +560,9 @@ export function ScheduleModal({
               onChange={(e) => setDeleteAfter(e.target.checked)}
               className="h-4 w-4 rounded accent-vp-accent"
             />
-            <span className="text-vp-text-secondary">Delete schedule after one execution</span>
+            <span className="text-vp-text-secondary">
+              {t("backups.schedule_modal.delete_after_label")}
+            </span>
           </label>
         </div>
 
@@ -570,14 +572,18 @@ export function ScheduleModal({
             onClick={onClose}
             className="rounded-lg border border-vp-border-strong bg-vp-elevated px-4 py-2 text-sm font-medium text-vp-text hover:bg-vp-surface-muted"
           >
-            Cancel
+            {t("backups.schedule_modal.cancel")}
           </button>
           <button
             type="submit"
             disabled={submitting || (action === "backup_server" && backupConfigs.length === 0)}
             className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
           >
-            {submitting ? "Saving..." : schedule ? "Save Changes" : "Create Schedule"}
+            {submitting
+              ? t("backups.schedule_modal.saving")
+              : schedule
+                ? t("backups.schedule_modal.save_changes")
+                : t("backups.schedule_modal.create_btn")}
           </button>
         </div>
       </form>

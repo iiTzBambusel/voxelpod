@@ -9,8 +9,9 @@ import {
   type TouchEvent,
   type WheelEvent,
 } from "react";
-import { ApiError } from "../api/client";
 import { buildConsoleWsUrl, sendServerCommand } from "../api/servers";
+import { translateApiError } from "../i18n/apiErrors";
+import { useI18n } from "../i18n/I18nContext";
 import type { ActiveOperation, JvmFlagsPreset, RuntimeState } from "../types/server";
 import { parseConsoleLine } from "../utils/ansi";
 
@@ -54,6 +55,7 @@ export function ConsolePanel({
   onStatusPush,
   onServerDeleted,
 }: ConsolePanelProps) {
+  const { t } = useI18n();
   const [entries, setEntries] = useState<ConsoleEntry[]>([]);
   const [wsState, setWsState] = useState<"connecting" | "connected" | "disconnected">(
     "connecting",
@@ -75,8 +77,10 @@ export function ConsolePanel({
 
   const onStatusPushRef = useRef(onStatusPush);
   const onServerDeletedRef = useRef(onServerDeleted);
+  const tRef = useRef(t);
   onStatusPushRef.current = onStatusPush;
   onServerDeletedRef.current = onServerDeleted;
+  tRef.current = t;
 
   const setAutoScrollState = useCallback((next: boolean) => {
     autoScrollRef.current = next;
@@ -162,6 +166,13 @@ export function ConsolePanel({
         }
         setWsState("disconnected");
         if (TERMINAL_WS_CLOSE_CODES.has(closeEvent.code)) {
+          if (closeEvent.code === 4401) {
+            appendEntry("info", tRef.current("server.console.ws_closed_4401"));
+          } else if (closeEvent.code === 4404) {
+            appendEntry("info", tRef.current("server.console.ws_closed_4404"));
+          } else if (closeEvent.code === 1008) {
+            appendEntry("info", tRef.current("server.console.ws_closed_1008"));
+          }
           return;
         }
         const delayMs = Math.min(1000 * 2 ** attempt, 15000);
@@ -273,16 +284,12 @@ export function ConsolePanel({
 
     try {
       const result = await sendServerCommand(serverId, trimmed);
-      const reply = result.output.trim() || "(no output)";
+      const reply = result.output.trim() || t("server.console.no_output");
       for (const line of reply.split(/\r?\n/)) {
         appendEntry("rcon", line);
       }
     } catch (err) {
-      if (err instanceof ApiError) {
-        setCommandError(err.message);
-      } else {
-        setCommandError("Failed to execute RCON command.");
-      }
+      setCommandError(translateApiError(err, t, "server.console.rcon_error"));
     } finally {
       setSending(false);
     }
@@ -315,7 +322,7 @@ export function ConsolePanel({
     <section className="rounded-2xl border border-vp-border bg-vp-surface p-4 shadow-xl">
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
         <div className="flex items-center gap-3">
-          <h2 className="text-sm font-semibold text-vp-text">Live Console</h2>
+          <h2 className="text-sm font-semibold text-vp-text">{t("server.console.title")}</h2>
           <span
             className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ${
               wsState === "connected"
@@ -335,10 +342,10 @@ export function ConsolePanel({
               }`}
             />
             {wsState === "connected"
-              ? "Stream connected"
+              ? t("server.console.ws_connected")
               : wsState === "connecting"
-                ? "Connecting..."
-                : "Disconnected"}
+                ? t("server.console.ws_connecting")
+                : t("server.console.ws_disconnected")}
           </span>
         </div>
 
@@ -349,7 +356,7 @@ export function ConsolePanel({
               onClick={() => setAutoScrollState(false)}
               className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-2.5 py-1 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
             >
-              Auto-scroll: On
+              {t("server.console.autoscroll_on")}
             </button>
           ) : (
             <button
@@ -357,7 +364,7 @@ export function ConsolePanel({
               onClick={jumpToBottom}
               className="rounded-lg border border-vp-accent/40 bg-vp-accent-soft px-2.5 py-1 text-xs font-medium text-vp-accent hover:bg-vp-accent/25"
             >
-              Auto-scroll: Off · Jump to bottom
+              {t("server.console.autoscroll_off")}
             </button>
           )}
           <button
@@ -365,7 +372,7 @@ export function ConsolePanel({
             onClick={() => setEntries([])}
             className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-2.5 py-1 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
           >
-            Clear
+            {t("server.console.clear")}
           </button>
         </div>
       </div>
@@ -380,7 +387,7 @@ export function ConsolePanel({
         className="vp-terminal-scroll h-96 overflow-y-auto rounded-xl border border-slate-800 bg-[#0B0F19] p-3 font-mono text-xs leading-5 text-slate-100"
       >
         {entries.length === 0 ? (
-          <p className="text-slate-400">Waiting for console output...</p>
+          <p className="text-slate-400">{t("server.console.waiting")}</p>
         ) : (
           entries.map((entry) => (
             <div
@@ -424,15 +431,15 @@ export function ConsolePanel({
       <form onSubmit={(e) => void handleCommandSubmit(e)} className="mt-3 flex gap-2">
         <input
           type="text"
-          aria-label="RCON command"
+          aria-label={t("server.console.input_aria")}
           value={command}
           disabled={!canSendRcon || sending}
           onKeyDown={handleKeyDown}
           onChange={(e) => setCommand(e.target.value)}
           placeholder={
             canSendRcon
-              ? "Enter RCON command (e.g. list, say Hello)..."
-              : "Start the server to send RCON commands"
+              ? t("server.console.input_placeholder_ready")
+              : t("server.console.input_placeholder_stopped")
           }
           className="flex-1 rounded-lg border border-slate-700 bg-[#0B0F19] px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-vp-accent focus:outline-none disabled:opacity-50"
         />
@@ -441,7 +448,7 @@ export function ConsolePanel({
           disabled={!canSendRcon || sending || !command.trim()}
           className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
         >
-          {sending ? "Sending..." : "Send"}
+          {sending ? t("server.console.sending") : t("server.console.send")}
         </button>
       </form>
     </section>

@@ -1,4 +1,5 @@
 import { Fragment, type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { useI18n } from "../i18n/I18nContext";
 import {
   type CalloutVariant,
   type MarkdownInline,
@@ -135,6 +136,7 @@ export function SafeMarkdown({
   resolveInternalLink,
   onNavigateInternal,
 }: SafeMarkdownProps) {
+  const { t } = useI18n();
   const blocks = parseSafeMarkdown(content, {
     resolveImage,
     resolveInternalLink,
@@ -332,7 +334,7 @@ export function SafeMarkdown({
                     type="button"
                     onClick={() => setLightboxImage({ src: block.src, alt: block.alt })}
                     className="group block w-full overflow-hidden rounded-lg text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-vp-accent"
-                    title="Click to enlarge screenshot"
+                    title={t("docs.enlarge_screenshot")}
                   >
                     <img
                       src={block.src}
@@ -344,7 +346,9 @@ export function SafeMarkdown({
                   {block.alt && (
                     <figcaption className="mt-2 flex items-center justify-between gap-2 px-1 text-xs text-vp-muted">
                       <span>{block.alt}</span>
-                      <span className="shrink-0 text-[11px] text-vp-subtle">Click to zoom</span>
+                      <span className="shrink-0 text-[11px] text-vp-subtle">
+                        {t("docs.click_to_zoom")}
+                      </span>
                     </figcaption>
                   )}
                 </figure>
@@ -366,7 +370,7 @@ export function SafeMarkdown({
 
       <dialog
         ref={dialogRef}
-        aria-label={lightboxImage?.alt || "Screenshot preview"}
+        aria-label={lightboxImage?.alt || t("docs.screenshot_preview")}
         onClose={() => setLightboxImage(null)}
         onClick={(event) => {
           if (event.target === dialogRef.current) {
@@ -379,14 +383,14 @@ export function SafeMarkdown({
           <>
             <div className="flex items-center justify-between gap-3 border-b border-vp-border px-4 py-3">
               <p className="truncate text-sm font-medium text-vp-text">
-                {lightboxImage.alt || "Screenshot"}
+                {lightboxImage.alt || t("docs.screenshot")}
               </p>
               <button
                 type="button"
                 onClick={() => setLightboxImage(null)}
                 className="rounded-lg border border-vp-border-strong px-2.5 py-1 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
               >
-                Close
+                {t("docs.close")}
               </button>
             </div>
             <div className="overflow-auto bg-[#0b0f19] p-3">

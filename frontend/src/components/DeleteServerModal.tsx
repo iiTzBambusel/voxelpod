@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { ApiError } from "../api/client";
 import { deleteServer } from "../api/servers";
+import { translateApiError } from "../i18n/apiErrors";
+import { useI18n } from "../i18n/I18nContext";
+import { renderRichText } from "../i18n/richText";
 import type { Server } from "../types/server";
 
 interface DeleteServerModalProps {
@@ -16,6 +18,7 @@ export function DeleteServerModal({
   onClose,
   onDeleted,
 }: DeleteServerModalProps) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const checkboxId = useId();
@@ -46,11 +49,7 @@ export function DeleteServerModal({
       onDeleted();
       onClose();
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError("Failed to delete server.");
-      }
+      setError(translateApiError(err, t, "server.delete_modal.err_failed"));
     } finally {
       setSubmitting(false);
     }
@@ -64,11 +63,12 @@ export function DeleteServerModal({
       className="m-auto max-h-[90vh] w-full max-w-[95vw] overflow-y-auto rounded-2xl border border-vp-border bg-vp-surface p-4 text-vp-text shadow-2xl open:flex open:flex-col sm:w-[90vw] sm:max-w-2xl sm:p-6"
     >
       <h1 id={titleId} className="text-lg font-semibold text-vp-text">
-        Delete Server &ldquo;{server.name}&rdquo;?
+        {t("server.delete_modal.title", { name: server.name })}
       </h1>
       <p className="mt-2 text-sm text-vp-text-secondary">
-        This stops and removes the Docker container and deletes the server entry{" "}
-        <span className="font-mono text-xs text-vp-muted">({server.id})</span> from VoxelPod.
+        {renderRichText(t("server.delete_modal.description", { id: server.id }), {
+          code: (content) => <span className="font-mono text-xs text-vp-muted">{content}</span>,
+        })}
       </p>
 
       {error && (
@@ -94,7 +94,7 @@ export function DeleteServerModal({
               clipRule="evenodd"
             />
           </svg>
-          Danger Zone — Irreversible Data Loss
+          {t("server.delete_modal.danger_title")}
         </div>
 
         <label
@@ -110,11 +110,12 @@ export function DeleteServerModal({
           />
           <span>
             <strong className="font-semibold text-rose-950 dark:text-white">
-              Permanently delete world files and server data on disk
+              {t("server.delete_modal.delete_data_title")}
             </strong>
             <span className="mt-1 block text-xs text-rose-800 dark:text-rose-200/90">
-              Removes <span className="font-mono">servers/{server.id}/</span> forever. Leave
-              unchecked to keep your world saves safe on the host.
+              {renderRichText(t("server.delete_modal.delete_data_hint", { id: server.id }), {
+                code: (content) => <span className="font-mono">{content}</span>,
+              })}
             </span>
           </span>
         </label>
@@ -127,7 +128,7 @@ export function DeleteServerModal({
           onClick={onClose}
           className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
         >
-          Cancel
+          {t("common.actions.cancel")}
         </button>
         <button
           type="button"
@@ -136,10 +137,10 @@ export function DeleteServerModal({
           className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
         >
           {submitting
-            ? "Deleting..."
+            ? t("server.delete_modal.deleting")
             : deleteData
-              ? "Delete Server & World Files"
-              : "Delete Server (Keep World)"}
+              ? t("server.delete_modal.confirm_with_data")
+              : t("server.delete_modal.confirm_keep_data")}
         </button>
       </div>
     </dialog>

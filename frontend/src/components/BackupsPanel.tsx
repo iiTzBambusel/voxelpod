@@ -7,9 +7,11 @@ import {
   listBackupConfigs,
   listBackups,
 } from "../api/backups";
-import { ApiError } from "../api/client";
+import { useI18n, type TranslateFn } from "../i18n/I18nContext";
+import { translateApiError } from "../i18n/apiErrors";
 import type { ActiveOperation, Server } from "../types/server";
 import type { Backup, BackupConfig } from "../types/backup";
+import { formatBytes } from "../utils/format";
 import { BackupConfigModal } from "./BackupConfigModal";
 import { HelpLink } from "./HelpLink";
 import { RestoreBackupModal } from "./RestoreBackupModal";
@@ -22,44 +24,27 @@ interface BackupsPanelProps {
   onOpenDocs?: (path: string) => void;
 }
 
-function formatBytes(bytes: number | null): string {
-  if (bytes === null || !Number.isFinite(bytes)) {
-    return "—";
-  }
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  const units = ["KiB", "MiB", "GiB", "TiB"];
-  let value = bytes / 1024;
-  let idx = 0;
-  while (value >= 1024 && idx < units.length - 1) {
-    value /= 1024;
-    idx += 1;
-  }
-  return `${value.toFixed(1)} ${units[idx]}`;
-}
-
-function formatModeLabel(mode: string): string {
+function formatModeLabel(mode: string, t: TranslateFn): string {
   if (mode === "cold") {
-    return "Cold";
+    return t("backups.panel.mode_cold");
   }
   if (mode === "live") {
-    return "Live";
+    return t("backups.panel.mode_live");
   }
-  return "Offline";
+  return t("backups.panel.mode_offline");
 }
 
-function formatTriggerLabel(trigger: string): string {
+function formatTriggerLabel(trigger: string, t: TranslateFn): string {
   if (trigger === "pre_rollback") {
-    return "Pre-Rollback";
+    return t("backups.panel.trigger_pre_rollback");
   }
   if (trigger === "pre_upgrade") {
-    return "Pre-Upgrade";
+    return t("backups.panel.trigger_pre_upgrade");
   }
   if (trigger === "scheduled") {
-    return "Scheduled";
+    return t("backups.panel.trigger_scheduled");
   }
-  return "Manual";
+  return t("backups.panel.trigger_manual");
 }
 
 function formatBackupMetadataLabel(bkp: Backup): string | null {
@@ -82,6 +67,7 @@ export function BackupsPanel({
   onOperationStarted,
   onOpenDocs,
 }: BackupsPanelProps) {
+  const { locale, t, formatDateTime, formatNumber } = useI18n();
   const [configs, setConfigs] = useState<BackupConfig[]>([]);
   const [backups, setBackups] = useState<Backup[]>([]);
   const [freeDiskBytes, setFreeDiskBytes] = useState<number>(0);
@@ -109,18 +95,14 @@ export function BackupsPanel({
         setFreeDiskBytes(bkpResp.free_disk_bytes);
         setError(null);
       } catch (err) {
-        if (err instanceof ApiError) {
-          setError(err.message);
-        } else {
-          setError("Failed to load backups.");
-        }
+        setError(translateApiError(err, t, "backups.panel.err_load"));
       } finally {
         if (!silent) {
           setLoading(false);
         }
       }
     },
-    [serverId],
+    [serverId, t],
   );
 
   useEffect(() => {
@@ -150,11 +132,7 @@ export function BackupsPanel({
       onOperationStarted();
       await loadAll(true);
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError("Failed to start backup.");
-      }
+      setError(translateApiError(err, t, "backups.panel.err_start"));
     } finally {
       setBusy(false);
     }
@@ -168,11 +146,7 @@ export function BackupsPanel({
       onOperationStarted();
       await loadAll(true);
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError("Failed to run backup configuration.");
-      }
+      setError(translateApiError(err, t, "backups.panel.err_run_config"));
     } finally {
       setBusy(false);
     }
@@ -185,11 +159,7 @@ export function BackupsPanel({
       await deleteBackupConfig(serverId, config.id);
       await loadAll(true);
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError("Failed to delete backup configuration.");
-      }
+      setError(translateApiError(err, t, "backups.panel.err_delete_config"));
     } finally {
       setBusy(false);
     }
@@ -202,11 +172,7 @@ export function BackupsPanel({
       await deleteBackup(serverId, backup.id);
       await loadAll(true);
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError("Failed to delete backup.");
-      }
+      setError(translateApiError(err, t, "backups.panel.err_delete_backup"));
     } finally {
       setBusy(false);
     }
@@ -215,7 +181,7 @@ export function BackupsPanel({
   if (loading && backups.length === 0 && configs.length === 0) {
     return (
       <div className="rounded-2xl border border-vp-border bg-vp-surface p-8 text-center text-sm text-vp-muted">
-        Loading backups...
+        {t("backups.panel.loading")}
       </div>
     );
   }
@@ -234,8 +200,8 @@ export function BackupsPanel({
       {(activeOperation === "backing_up" || activeOperation === "restoring") && (
         <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3.5 text-sm text-amber-800 dark:text-amber-200">
           {activeOperation === "backing_up"
-            ? "Backup in progress. Other server lifecycle actions are paused until it finishes."
-            : "Restore in progress. Server files are being safely verified and swapped."}
+            ? t("backups.panel.backing_up_notice")
+            : t("backups.panel.restoring_notice")}
         </div>
       )}
 
@@ -246,7 +212,7 @@ export function BackupsPanel({
             maxLength={200}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="Optional note (e.g. Before Nether reset)"
+            placeholder={t("backups.panel.note_placeholder")}
             className="w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none sm:w-64"
           />
           <button
@@ -255,11 +221,13 @@ export function BackupsPanel({
             onClick={() => void handleQuickBackup()}
             className="rounded-lg bg-vp-accent px-3.5 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-40"
           >
-            Quick Backup
+            {t("backups.panel.quick_backup")}
           </button>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-vp-muted sm:justify-end">
-          <span>Free disk space: {formatBytes(freeDiskBytes)}</span>
+          <span>
+            {t("backups.panel.free_disk", { size: formatBytes(freeDiskBytes, locale) })}
+          </span>
           <button
             type="button"
             onClick={() => {
@@ -268,7 +236,7 @@ export function BackupsPanel({
             }}
             className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-2 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
           >
-            + New Backup Config
+            {t("backups.panel.new_config")}
           </button>
         </div>
       </div>
@@ -276,22 +244,21 @@ export function BackupsPanel({
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-vp-text">Backup Configurations</h2>
+            <h2 className="text-sm font-semibold text-vp-text">
+              {t("backups.panel.configs_title")}
+            </h2>
             <HelpLink
               to="/docs/backups-and-schedules#backup-profiles"
-              label="Backup Profiles"
+              label={t("backups.panel.configs_help_label")}
               onNavigate={onOpenDocs}
             />
           </div>
-          <span className="text-xs text-vp-muted">
-            Profiles define mode, retention, exclusions, and RCON hooks.
-          </span>
+          <span className="text-xs text-vp-muted">{t("backups.panel.configs_subtitle")}</span>
         </div>
 
         {configs.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-vp-border-strong bg-vp-surface p-5 text-sm text-vp-muted">
-            No backup configurations yet. Create one to configure Live/Cold backups, retention,
-            exclusions, or scheduled backups.
+            {t("backups.panel.configs_empty")}
           </div>
         ) : (
           <div className="grid gap-3 md:grid-cols-2">
@@ -310,12 +277,16 @@ export function BackupsPanel({
                           : "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-200"
                       }`}
                     >
-                      {formatModeLabel(cfg.mode)} Backup
+                      {t("backups.panel.mode_badge", { mode: formatModeLabel(cfg.mode, t) })}
                     </span>
                   </div>
                   <p className="mt-1.5 text-xs text-vp-muted">
-                    Keep last {cfg.max_backups} · {cfg.exclude_paths.length} exclusions ·{" "}
-                    {cfg.before_commands.length} before / {cfg.after_commands.length} after commands
+                    {t("backups.panel.config_summary", {
+                      max: formatNumber(cfg.max_backups),
+                      excludes: formatNumber(cfg.exclude_paths.length),
+                      before: formatNumber(cfg.before_commands.length),
+                      after: formatNumber(cfg.after_commands.length),
+                    })}
                   </p>
                 </div>
 
@@ -326,7 +297,7 @@ export function BackupsPanel({
                     onClick={() => void handleRunConfig(cfg.id, false)}
                     className="rounded-lg bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text hover:bg-vp-elevated disabled:opacity-40"
                   >
-                    Run Now
+                    {t("backups.panel.run_now")}
                   </button>
                   {cfg.mode === "cold" && (
                     <button
@@ -335,7 +306,7 @@ export function BackupsPanel({
                       onClick={() => void handleRunConfig(cfg.id, true)}
                       className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-500/20 disabled:opacity-40 dark:text-amber-200"
                     >
-                      Run (Skip Countdown)
+                      {t("backups.panel.run_skip_countdown")}
                     </button>
                   )}
                   <button
@@ -347,7 +318,7 @@ export function BackupsPanel({
                     }}
                     className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
                   >
-                    Edit
+                    {t("backups.panel.edit")}
                   </button>
                   <button
                     type="button"
@@ -355,7 +326,7 @@ export function BackupsPanel({
                     onClick={() => void handleDeleteConfig(cfg)}
                     className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-500/20 disabled:opacity-40 dark:text-rose-200"
                   >
-                    Delete
+                    {t("backups.panel.delete")}
                   </button>
                 </div>
               </div>
@@ -366,16 +337,18 @@ export function BackupsPanel({
 
       <section className="space-y-3">
         <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-vp-text">Backup History</h2>
+          <h2 className="text-sm font-semibold text-vp-text">
+            {t("backups.panel.history_title")}
+          </h2>
           <HelpLink
             to="/docs/backups-and-schedules#one-click-rollback"
-            label="One-Click Rollback"
+            label={t("backups.panel.history_help_label")}
             onNavigate={onOpenDocs}
           />
         </div>
         {backups.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-vp-border-strong bg-vp-surface p-6 text-center text-sm text-vp-muted">
-            No backups recorded for this server yet.
+            {t("backups.panel.history_empty")}
           </div>
         ) : (
           <>
@@ -383,28 +356,30 @@ export function BackupsPanel({
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-vp-border bg-vp-surface-muted text-xs text-vp-muted">
                   <tr>
-                    <th className="px-4 py-3 font-medium">Created</th>
-                    <th className="px-4 py-3 font-medium">Profile / Trigger</th>
-                    <th className="px-4 py-3 font-medium">Mode</th>
-                    <th className="px-4 py-3 font-medium">Status</th>
-                    <th className="px-4 py-3 font-medium">Size</th>
-                    <th className="px-4 py-3 font-medium">Note</th>
-                    <th className="px-4 py-3 text-right font-medium">Actions</th>
+                    <th className="px-4 py-3 font-medium">{t("backups.panel.col_created")}</th>
+                    <th className="px-4 py-3 font-medium">{t("backups.panel.col_profile")}</th>
+                    <th className="px-4 py-3 font-medium">{t("backups.panel.col_mode")}</th>
+                    <th className="px-4 py-3 font-medium">{t("backups.panel.col_status")}</th>
+                    <th className="px-4 py-3 font-medium">{t("backups.panel.col_size")}</th>
+                    <th className="px-4 py-3 font-medium">{t("backups.panel.col_note")}</th>
+                    <th className="px-4 py-3 text-right font-medium">
+                      {t("backups.panel.col_actions")}
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-vp-border text-vp-text-secondary">
                   {backups.map((bkp) => (
                     <tr key={bkp.id} className="hover:bg-vp-surface-muted/60">
                       <td className="whitespace-nowrap px-4 py-3 text-xs text-vp-text-secondary">
-                        {new Date(bkp.created_at).toLocaleString()}
+                        {formatDateTime(bkp.created_at)}
                       </td>
                       <td className="px-4 py-3 text-xs">
                         <span className="font-medium text-vp-text">
-                          {bkp.config_name ?? formatTriggerLabel(bkp.trigger)}
+                          {bkp.config_name ?? formatTriggerLabel(bkp.trigger, t)}
                         </span>
                         {bkp.config_name && (
                           <span className="ml-1.5 text-vp-muted">
-                            ({formatTriggerLabel(bkp.trigger)})
+                            ({formatTriggerLabel(bkp.trigger, t)})
                           </span>
                         )}
                         {formatBackupMetadataLabel(bkp) && (
@@ -414,7 +389,7 @@ export function BackupsPanel({
                         )}
                       </td>
                       <td className="px-4 py-3 text-xs text-vp-text-secondary">
-                        {formatModeLabel(bkp.mode)}
+                        {formatModeLabel(bkp.mode, t)}
                       </td>
                       <td className="px-4 py-3 text-xs">
                         <span
@@ -427,10 +402,10 @@ export function BackupsPanel({
                           }`}
                         >
                           {bkp.status === "completed"
-                            ? "Completed"
+                            ? t("backups.panel.status_completed")
                             : bkp.status === "running"
-                              ? "Running"
-                              : "Failed"}
+                              ? t("backups.panel.status_running")
+                              : t("backups.panel.status_failed")}
                         </span>
                         {bkp.error_message && (
                           <div className="mt-1 max-w-xs truncate text-[11px] text-rose-600 dark:text-rose-300">
@@ -439,7 +414,7 @@ export function BackupsPanel({
                         )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-vp-text-secondary">
-                        {formatBytes(bkp.size_bytes)}
+                        {bkp.size_bytes !== null ? formatBytes(bkp.size_bytes, locale) : "—"}
                       </td>
                       <td className="max-w-xs truncate px-4 py-3 text-xs text-vp-muted">
                         {bkp.note ?? "—"}
@@ -454,14 +429,14 @@ export function BackupsPanel({
                                 onClick={() => setRestoreTarget(bkp)}
                                 className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-800 hover:bg-amber-500/20 disabled:opacity-40 dark:text-amber-200"
                               >
-                                Restore
+                                {t("backups.panel.restore")}
                               </button>
                               <a
                                 href={getBackupDownloadUrl(serverId, bkp.id)}
                                 download={bkp.filename}
                                 className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-2.5 py-1 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
                               >
-                                Download
+                                {t("backups.panel.download")}
                               </a>
                             </>
                           )}
@@ -472,7 +447,7 @@ export function BackupsPanel({
                               onClick={() => void handleDeleteBackup(bkp)}
                               className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-500/20 disabled:opacity-40 dark:text-rose-200"
                             >
-                              Delete
+                              {t("backups.panel.delete")}
                             </button>
                           )}
                         </div>
@@ -492,11 +467,11 @@ export function BackupsPanel({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-vp-text">
-                        {bkp.config_name ?? formatTriggerLabel(bkp.trigger)}
+                        {bkp.config_name ?? formatTriggerLabel(bkp.trigger, t)}
                       </p>
                       <p className="text-xs text-vp-muted">
-                        {new Date(bkp.created_at).toLocaleString()} · {formatModeLabel(bkp.mode)} ·{" "}
-                        {formatBytes(bkp.size_bytes)}
+                        {formatDateTime(bkp.created_at)} · {formatModeLabel(bkp.mode, t)} ·{" "}
+                        {bkp.size_bytes !== null ? formatBytes(bkp.size_bytes, locale) : "—"}
                       </p>
                       {formatBackupMetadataLabel(bkp) && (
                         <p className="mt-0.5 text-[11px] text-vp-muted">
@@ -514,10 +489,10 @@ export function BackupsPanel({
                       }`}
                     >
                       {bkp.status === "completed"
-                        ? "Completed"
+                        ? t("backups.panel.status_completed")
                         : bkp.status === "running"
-                          ? "Running"
-                          : "Failed"}
+                          ? t("backups.panel.status_running")
+                          : t("backups.panel.status_failed")}
                     </span>
                   </div>
                   {bkp.note && <p className="text-xs text-vp-text-secondary">{bkp.note}</p>}
@@ -533,14 +508,14 @@ export function BackupsPanel({
                           onClick={() => setRestoreTarget(bkp)}
                           className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-800 disabled:opacity-40 dark:text-amber-200"
                         >
-                          Restore
+                          {t("backups.panel.restore")}
                         </button>
                         <a
                           href={getBackupDownloadUrl(serverId, bkp.id)}
                           download={bkp.filename}
                           className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary"
                         >
-                          Download
+                          {t("backups.panel.download")}
                         </a>
                       </>
                     )}
@@ -551,7 +526,7 @@ export function BackupsPanel({
                         onClick={() => void handleDeleteBackup(bkp)}
                         className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-700 disabled:opacity-40 dark:text-rose-200"
                       >
-                        Delete
+                        {t("backups.panel.delete")}
                       </button>
                     )}
                   </div>

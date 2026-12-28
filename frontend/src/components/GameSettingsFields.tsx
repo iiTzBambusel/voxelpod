@@ -1,3 +1,5 @@
+import { useI18n } from "../i18n/I18nContext";
+import { renderRichText } from "../i18n/richText";
 import type { DifficultyType, GamemodeType, InitialGameSettings } from "../types/server";
 
 interface GameSettingsFieldsProps {
@@ -15,12 +17,16 @@ export function GameSettingsFields({
   onClearError,
   idPrefix = "gs",
 }: GameSettingsFieldsProps) {
+  const { t } = useI18n();
+
   return (
     <div className="space-y-4">
       <div className="rounded-xl border border-vp-border bg-vp-surface-muted p-3 text-xs text-vp-text-secondary">
-        Optional initial <code className="font-semibold text-vp-accent">server.properties</code>{" "}
-        settings applied before the first world launch. You can change any of these later in the
-        Config tab.
+        {renderRichText(t("server.game_settings.intro"), {
+          code: (content) => (
+            <code className="font-semibold text-vp-accent">{content}</code>
+          ),
+        })}
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -29,7 +35,7 @@ export function GameSettingsFields({
             htmlFor={`${idPrefix}-gamemode`}
             className="block text-sm font-medium text-vp-text-secondary"
           >
-            Gamemode
+            {t("server.game_settings.gamemode")}
           </label>
           <select
             id={`${idPrefix}-gamemode`}
@@ -37,10 +43,10 @@ export function GameSettingsFields({
             onChange={(e) => onChange({ ...value, gamemode: e.target.value as GamemodeType })}
             className="mt-1.5 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none"
           >
-            <option value="survival">Survival</option>
-            <option value="creative">Creative</option>
-            <option value="adventure">Adventure</option>
-            <option value="spectator">Spectator</option>
+            <option value="survival">{t("server.game_settings.gamemode_survival")}</option>
+            <option value="creative">{t("server.game_settings.gamemode_creative")}</option>
+            <option value="adventure">{t("server.game_settings.gamemode_adventure")}</option>
+            <option value="spectator">{t("server.game_settings.gamemode_spectator")}</option>
           </select>
         </div>
 
@@ -49,7 +55,7 @@ export function GameSettingsFields({
             htmlFor={`${idPrefix}-difficulty`}
             className="block text-sm font-medium text-vp-text-secondary"
           >
-            Difficulty
+            {t("server.game_settings.difficulty")}
           </label>
           <select
             id={`${idPrefix}-difficulty`}
@@ -57,10 +63,10 @@ export function GameSettingsFields({
             onChange={(e) => onChange({ ...value, difficulty: e.target.value as DifficultyType })}
             className="mt-1.5 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none"
           >
-            <option value="peaceful">Peaceful</option>
-            <option value="easy">Easy</option>
-            <option value="normal">Normal</option>
-            <option value="hard">Hard</option>
+            <option value="peaceful">{t("server.game_settings.difficulty_peaceful")}</option>
+            <option value="easy">{t("server.game_settings.difficulty_easy")}</option>
+            <option value="normal">{t("server.game_settings.difficulty_normal")}</option>
+            <option value="hard">{t("server.game_settings.difficulty_hard")}</option>
           </select>
         </div>
 
@@ -69,7 +75,7 @@ export function GameSettingsFields({
             htmlFor={`${idPrefix}-max-players`}
             className="block text-sm font-medium text-vp-text-secondary"
           >
-            Max Players
+            {t("server.game_settings.max_players")}
           </label>
           <input
             id={`${idPrefix}-max-players`}
@@ -99,7 +105,7 @@ export function GameSettingsFields({
             htmlFor={`${idPrefix}-view-distance`}
             className="block text-sm font-medium text-vp-text-secondary"
           >
-            View Distance (chunks)
+            {t("server.game_settings.view_distance")}
           </label>
           <input
             id={`${idPrefix}-view-distance`}
@@ -130,7 +136,7 @@ export function GameSettingsFields({
           htmlFor={`${idPrefix}-motd`}
           className="block text-sm font-medium text-vp-text-secondary"
         >
-          Message of the Day (MOTD)
+          {t("server.game_settings.motd")}
         </label>
         <input
           id={`${idPrefix}-motd`}
@@ -157,13 +163,13 @@ export function GameSettingsFields({
           htmlFor={`${idPrefix}-seed`}
           className="block text-sm font-medium text-vp-text-secondary"
         >
-          World Seed (optional)
+          {t("server.game_settings.level_seed")}
         </label>
         <input
           id={`${idPrefix}-seed`}
           type="text"
           maxLength={128}
-          placeholder="Leave blank for random world seed"
+          placeholder={t("server.game_settings.level_seed_placeholder")}
           value={value.level_seed}
           onChange={(e) => {
             onChange({ ...value, level_seed: e.target.value });
@@ -187,7 +193,7 @@ export function GameSettingsFields({
           onChange={(e) => onChange({ ...value, pvp: e.target.checked })}
           className="h-4 w-4 rounded accent-vp-accent"
         />
-        Enable Player vs. Player (PvP)
+        {t("server.game_settings.pvp")}
       </label>
     </div>
   );

@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { login, verifyMfaLogin } from "../api/auth";
-import { ApiError } from "../api/client";
 import { BrandLogo } from "../components/BrandLogo";
+import { translateApiError } from "../i18n/apiErrors";
+import { useI18n } from "../i18n/I18nContext";
 import type { AuthResponse } from "../types/auth";
 import { isValidRecoveryCode, isValidTotpCode } from "../utils/mfa";
 
@@ -10,6 +11,7 @@ interface LoginPageProps {
 }
 
 export function LoginPage({ onSuccess }: LoginPageProps) {
+  const { t } = useI18n();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -24,7 +26,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
   async function handleCredentialsSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!username.trim() || !password) {
-      setError("Please enter both username and password.");
+      setError(t("auth.login.error_missing_credentials"));
       return;
     }
 
@@ -44,15 +46,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
         onSuccess(res);
       }
     } catch (err) {
-      if (err instanceof ApiError) {
-        if (err.status === 429 && err.retryAfterSeconds) {
-          setError(`${err.message} Retry in ${err.retryAfterSeconds}s.`);
-        } else {
-          setError(err.message);
-        }
-      } else {
-        setError("Sign in failed. Please try again.");
-      }
+      setError(translateApiError(err, t, "auth.login.error_failed"));
     } finally {
       setSubmitting(false);
     }
@@ -66,11 +60,11 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
 
     if (useRecoveryCode) {
       if (!isValidRecoveryCode(mfaCode)) {
-        setError("Enter a valid recovery code (e.g. XXXXX-XXXXX).");
+        setError(t("auth.login.error_invalid_recovery"));
         return;
       }
     } else if (!isValidTotpCode(mfaCode)) {
-      setError("Enter the 6-digit code from your authenticator app.");
+      setError(t("auth.login.error_invalid_totp"));
       return;
     }
 
@@ -81,15 +75,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
       const auth = await verifyMfaLogin(mfaToken, mfaCode.trim());
       onSuccess(auth);
     } catch (err) {
-      if (err instanceof ApiError) {
-        if (err.status === 429 && err.retryAfterSeconds) {
-          setError(`${err.message} Retry in ${err.retryAfterSeconds}s.`);
-        } else {
-          setError(err.message);
-        }
-      } else {
-        setError("Two-factor verification failed. Please try again.");
-      }
+      setError(translateApiError(err, t, "auth.login.error_mfa_failed"));
     } finally {
       setSubmitting(false);
     }
@@ -109,14 +95,14 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
           <BrandLogo size="md" />
         </div>
         <h1 className="sr-only">
-          {mfaToken ? "VoxelPod Two-Factor Verification" : "VoxelPod Sign In"}
+          {mfaToken ? t("auth.login.sr_title_mfa") : t("auth.login.sr_title")}
         </h1>
         <p className="text-sm text-vp-muted">
           {mfaToken
             ? useRecoveryCode
-              ? "Enter one of your single-use recovery codes to sign in."
-              : "Enter the 6-digit verification code from your authenticator app."
-            : "Sign in to manage your Minecraft servers."}
+              ? t("auth.login.subtitle_recovery")
+              : t("auth.login.subtitle_totp")
+            : t("auth.login.subtitle")}
         </p>
 
         {error && (
@@ -140,7 +126,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
                 htmlFor="login-username"
                 className="block text-sm font-medium text-vp-text-secondary"
               >
-                Username
+                {t("auth.login.username_label")}
               </label>
               <input
                 id="login-username"
@@ -163,7 +149,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
                   htmlFor="login-password"
                   className="block text-sm font-medium text-vp-text-secondary"
                 >
-                  Password
+                  {t("auth.login.password_label")}
                 </label>
                 <button
                   type="button"
@@ -171,7 +157,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
                   onClick={() => setShowPassword((prev) => !prev)}
                   className="text-xs font-medium text-vp-muted hover:text-vp-text"
                 >
-                  {showPassword ? "Hide password" : "Show password"}
+                  {showPassword ? t("auth.setup.hide_password") : t("auth.setup.show_password")}
                 </button>
               </div>
               <input
@@ -191,7 +177,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
               disabled={submitting}
               className="w-full rounded-lg bg-vp-accent px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-vp-accent-hover disabled:opacity-50"
             >
-              {submitting ? "Signing in..." : "Sign in"}
+              {submitting ? t("auth.login.submitting") : t("auth.login.submit")}
             </button>
           </form>
         ) : (
@@ -205,7 +191,9 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
                 htmlFor="login-mfa-code"
                 className="block text-sm font-medium text-vp-text-secondary"
               >
-                {useRecoveryCode ? "Recovery Code" : "Authenticator Code"}
+                {useRecoveryCode
+                  ? t("auth.login.recovery_code_label")
+                  : t("auth.login.mfa_code_label")}
               </label>
               <input
                 id="login-mfa-code"
@@ -227,7 +215,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
               disabled={submitting}
               className="w-full rounded-lg bg-vp-accent px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-vp-accent-hover disabled:opacity-50"
             >
-              {submitting ? "Verifying..." : "Verify & Sign in"}
+              {submitting ? t("auth.login.mfa_submitting") : t("auth.login.mfa_submit")}
             </button>
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -240,14 +228,16 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
                 }}
                 className="font-medium text-vp-accent hover:text-vp-accent-hover"
               >
-                {useRecoveryCode ? "Use an authenticator code" : "Use a recovery code"}
+                {useRecoveryCode
+                  ? t("auth.login.use_authenticator")
+                  : t("auth.login.use_recovery")}
               </button>
               <button
                 type="button"
                 onClick={handleBackToLogin}
                 className="text-vp-muted hover:text-vp-text"
               >
-                &larr; Back to sign in
+                &larr; {t("auth.login.back_to_login")}
               </button>
             </div>
           </form>

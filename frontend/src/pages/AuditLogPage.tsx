@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { downloadAuditExport, listAuditLogs, type AuditExportFormat } from "../api/audit";
-import { ApiError } from "../api/client";
 import { listServers } from "../api/servers";
+import { useI18n, type TranslateFn } from "../i18n/I18nContext";
+import { translateApiError } from "../i18n/apiErrors";
+import { renderRichText } from "../i18n/richText";
 import type { AuditCategory, AuditLogEntry, AuditLogListResponse, AuditOutcome } from "../types/audit";
 import type { Server } from "../types/server";
 
@@ -11,25 +13,21 @@ interface AuditLogPageProps {
   onOpenSettings: () => void;
 }
 
-const CATEGORY_OPTIONS: Array<{ value: AuditCategory; label: string }> = [
-  { value: "auth", label: "Auth" },
-  { value: "security", label: "Security" },
-  { value: "server", label: "Server" },
-  { value: "console", label: "Console" },
-  { value: "config", label: "Config" },
-  { value: "backup", label: "Backup" },
-  { value: "schedule", label: "Schedule" },
-  { value: "player", label: "Player" },
-  { value: "files", label: "Files" },
-  { value: "webhook", label: "Webhooks" },
-  { value: "settings", label: "Settings" },
+const CATEGORY_VALUES: AuditCategory[] = [
+  "auth",
+  "security",
+  "server",
+  "console",
+  "config",
+  "backup",
+  "schedule",
+  "player",
+  "files",
+  "webhook",
+  "settings",
 ];
 
-const OUTCOME_OPTIONS: Array<{ value: AuditOutcome; label: string }> = [
-  { value: "success", label: "Success" },
-  { value: "failure", label: "Failure" },
-  { value: "denied", label: "Denied" },
-];
+const OUTCOME_VALUES: AuditOutcome[] = ["success", "failure", "denied"];
 
 type TimeRange = "all" | "24h" | "7d" | "30d";
 
@@ -43,15 +41,18 @@ function outcomeBadgeClass(outcome: string): string {
   return "bg-rose-500/12 text-rose-700 ring-1 ring-rose-500/35 dark:bg-rose-500/15 dark:text-rose-200 dark:ring-rose-500/30";
 }
 
-function formatOutcome(outcome: string): string {
-  if (outcome === "success") return "Success";
-  if (outcome === "denied") return "Denied";
-  if (outcome === "failure") return "Failure";
+function formatOutcome(outcome: string, t: TranslateFn): string {
+  if (outcome === "success") return t("audit.outcomes.success");
+  if (outcome === "denied") return t("audit.outcomes.denied");
+  if (outcome === "failure") return t("audit.outcomes.failure");
   return outcome;
 }
 
-function formatCategory(category: string): string {
-  return CATEGORY_OPTIONS.find((c) => c.value === category)?.label ?? category;
+function formatCategory(category: string, t: TranslateFn): string {
+  if ((CATEGORY_VALUES as string[]).includes(category)) {
+    return t(`audit.categories.${category}`);
+  }
+  return category;
 }
 
 function resolveFromDate(range: TimeRange): string | undefined {
@@ -71,6 +72,7 @@ export function AuditLogPage({
   onOpenServer,
   onOpenSettings,
 }: AuditLogPageProps) {
+  const { t, formatDateTime, formatNumber } = useI18n();
   const [data, setData] = useState<AuditLogListResponse | null>(null);
   const [servers, setServers] = useState<Server[]>([]);
   const [loading, setLoading] = useState(true);
@@ -111,11 +113,11 @@ export function AuditLogPage({
       setData(res);
       setError(null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load audit log.");
+      setError(translateApiError(err, t, "audit.errors.load"));
     } finally {
       setLoading(false);
     }
-  }, [category, outcome, serverId, search, timeRange, page]);
+  }, [category, outcome, serverId, search, timeRange, page, t]);
 
   useEffect(() => {
     void loadLogs();
@@ -152,7 +154,7 @@ export function AuditLogPage({
         format,
       );
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to export audit log.");
+      setError(translateApiError(err, t, "audit.errors.export"));
     } finally {
       setExporting(null);
     }
@@ -162,10 +164,8 @@ export function AuditLogPage({
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold text-vp-text">Audit Log</h1>
-          <p className="text-sm text-vp-muted">
-            Append-only history of security and administrative actions across VoxelPod.
-          </p>
+          <h1 className="text-xl font-semibold text-vp-text">{t("audit.title")}</h1>
+          <p className="text-sm text-vp-muted">{t("audit.subtitle")}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -175,8 +175,15 @@ export function AuditLogPage({
               onClick={onOpenSettings}
               className="rounded-lg border border-vp-border bg-vp-surface px-3 py-1.5 text-xs text-vp-text-secondary hover:bg-vp-elevated"
             >
-              Retention: <strong className="text-vp-text">{data.retention_days} days</strong> · Max{" "}
-              {data.max_rows.toLocaleString()} entries
+              {renderRichText(
+                t("audit.retention_badge", {
+                  days: data.retention_days,
+                  max: formatNumber(data.max_rows),
+                }),
+                {
+                  days: (children) => <strong className="text-vp-text">{children}</strong>,
+                },
+              )}
             </button>
           )}
           <button
@@ -185,7 +192,7 @@ export function AuditLogPage({
             disabled={loading || exporting !== null || !data || data.total === 0}
             className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-50"
           >
-            {exporting === "json" ? "Exporting JSON..." : "Export JSON"}
+            {exporting === "json" ? t("audit.exporting_json") : t("audit.export_json")}
           </button>
           <button
             type="button"
@@ -193,7 +200,7 @@ export function AuditLogPage({
             disabled={loading || exporting !== null || !data || data.total === 0}
             className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-50"
           >
-            {exporting === "csv" ? "Exporting CSV..." : "Export CSV"}
+            {exporting === "csv" ? t("audit.exporting_csv") : t("audit.export_csv")}
           </button>
           <button
             type="button"
@@ -201,7 +208,7 @@ export function AuditLogPage({
             disabled={loading}
             className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-50"
           >
-            {loading ? "Refreshing..." : "Refresh"}
+            {loading ? t("audit.refreshing") : t("audit.refresh")}
           </button>
         </div>
       </div>
@@ -210,7 +217,7 @@ export function AuditLogPage({
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div className="lg:col-span-2">
             <label htmlFor="audit-search" className="block text-xs font-medium text-vp-muted">
-              Search
+              {t("audit.search_label")}
             </label>
             <input
               id="audit-search"
@@ -220,14 +227,14 @@ export function AuditLogPage({
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search action, actor, target, summary, IP..."
+              placeholder={t("audit.search_placeholder")}
               className="mt-1 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 text-sm text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none"
             />
           </div>
 
           <div>
             <label htmlFor="audit-category" className="block text-xs font-medium text-vp-muted">
-              Category
+              {t("audit.category_label")}
             </label>
             <select
               id="audit-category"
@@ -238,10 +245,10 @@ export function AuditLogPage({
               }}
               className="mt-1 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 text-sm text-vp-text focus:border-vp-accent focus:outline-none"
             >
-              <option value="">All categories</option>
-              {CATEGORY_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
+              <option value="">{t("audit.all_categories")}</option>
+              {CATEGORY_VALUES.map((val) => (
+                <option key={val} value={val}>
+                  {t(`audit.categories.${val}`)}
                 </option>
               ))}
             </select>
@@ -249,7 +256,7 @@ export function AuditLogPage({
 
           <div>
             <label htmlFor="audit-outcome" className="block text-xs font-medium text-vp-muted">
-              Outcome
+              {t("audit.outcome_label")}
             </label>
             <select
               id="audit-outcome"
@@ -260,10 +267,10 @@ export function AuditLogPage({
               }}
               className="mt-1 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 text-sm text-vp-text focus:border-vp-accent focus:outline-none"
             >
-              <option value="">All outcomes</option>
-              {OUTCOME_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
+              <option value="">{t("audit.all_outcomes")}</option>
+              {OUTCOME_VALUES.map((val) => (
+                <option key={val} value={val}>
+                  {t(`audit.outcomes.${val}`)}
                 </option>
               ))}
             </select>
@@ -271,7 +278,7 @@ export function AuditLogPage({
 
           <div>
             <label htmlFor="audit-range" className="block text-xs font-medium text-vp-muted">
-              Timeframe
+              {t("audit.timeframe_label")}
             </label>
             <select
               id="audit-range"
@@ -282,10 +289,10 @@ export function AuditLogPage({
               }}
               className="mt-1 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 text-sm text-vp-text focus:border-vp-accent focus:outline-none"
             >
-              <option value="all">All time</option>
-              <option value="24h">Last 24 hours</option>
-              <option value="7d">Last 7 days</option>
-              <option value="30d">Last 30 days</option>
+              <option value="all">{t("audit.range_all")}</option>
+              <option value="24h">{t("audit.range_24h")}</option>
+              <option value="7d">{t("audit.range_7d")}</option>
+              <option value="30d">{t("audit.range_30d")}</option>
             </select>
           </div>
         </div>
@@ -293,7 +300,7 @@ export function AuditLogPage({
         <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
           <div className="w-full sm:w-72">
             <label htmlFor="audit-server" className="block text-xs font-medium text-vp-muted">
-              Server
+              {t("audit.server_label")}
             </label>
             <select
               id="audit-server"
@@ -304,7 +311,7 @@ export function AuditLogPage({
               }}
               className="mt-1 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 text-sm text-vp-text focus:border-vp-accent focus:outline-none"
             >
-              <option value="">All servers &amp; global events</option>
+              <option value="">{t("audit.all_servers")}</option>
               {servers.map((srv) => (
                 <option key={srv.id} value={srv.id}>
                   {srv.name} ({srv.id})
@@ -322,7 +329,7 @@ export function AuditLogPage({
               onClick={clearFilters}
               className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
             >
-              Clear filters
+              {t("audit.clear_filters")}
             </button>
           )}
         </div>
@@ -339,11 +346,11 @@ export function AuditLogPage({
 
       {loading && !data ? (
         <div className="rounded-2xl border border-vp-border bg-vp-surface p-8 text-center text-sm text-vp-muted">
-          Loading audit log...
+          {t("audit.loading")}
         </div>
       ) : data && data.items.length === 0 ? (
         <div className="rounded-2xl border border-vp-border bg-vp-surface p-8 text-center text-sm text-vp-muted">
-          No audit entries match the current filters.
+          {t("audit.empty")}
         </div>
       ) : (
         data && (
@@ -353,16 +360,22 @@ export function AuditLogPage({
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-vp-border bg-vp-surface-muted/60 text-xs font-medium text-vp-muted">
-                    <th className="px-4 py-3">Time</th>
-                    <th className="px-4 py-3">Outcome</th>
-                    <th className="px-4 py-3">Category</th>
-                    <th className="px-4 py-3">Actor</th>
-                    <th className="px-4 py-3">Summary &amp; Details</th>
+                    <th className="px-4 py-3">{t("audit.col_time")}</th>
+                    <th className="px-4 py-3">{t("audit.col_outcome")}</th>
+                    <th className="px-4 py-3">{t("audit.col_category")}</th>
+                    <th className="px-4 py-3">{t("audit.col_actor")}</th>
+                    <th className="px-4 py-3">{t("audit.col_summary")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-vp-border">
                   {data.items.map((entry) => (
-                    <AuditRow key={entry.id} entry={entry} onOpenServer={onOpenServer} />
+                    <AuditRow
+                      key={entry.id}
+                      entry={entry}
+                      onOpenServer={onOpenServer}
+                      t={t}
+                      formatDateTime={formatDateTime}
+                    />
                   ))}
                 </tbody>
               </table>
@@ -371,15 +384,23 @@ export function AuditLogPage({
             {/* Mobile cards */}
             <div className="space-y-2.5 md:hidden">
               {data.items.map((entry) => (
-                <AuditCard key={entry.id} entry={entry} onOpenServer={onOpenServer} />
+                <AuditCard
+                  key={entry.id}
+                  entry={entry}
+                  onOpenServer={onOpenServer}
+                  t={t}
+                  formatDateTime={formatDateTime}
+                />
               ))}
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-vp-border bg-vp-surface px-4 py-2.5 text-xs text-vp-muted">
               <span>
-                Showing {(data.page - 1) * data.page_size + 1}–
-                {Math.min(data.page * data.page_size, data.total)} of {data.total.toLocaleString()}{" "}
-                entries
+                {t("audit.pagination_showing", {
+                  from: formatNumber((data.page - 1) * data.page_size + 1),
+                  to: formatNumber(Math.min(data.page * data.page_size, data.total)),
+                  total: formatNumber(data.total),
+                })}
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -388,18 +409,16 @@ export function AuditLogPage({
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                   className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1 font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
                 >
-                  Previous
+                  {t("audit.previous")}
                 </button>
-                <span>
-                  Page {page} of {totalPages}
-                </span>
+                <span>{t("audit.page_of", { page, total: totalPages })}</span>
                 <button
                   type="button"
                   disabled={page >= totalPages || loading}
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                   className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1 font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
                 >
-                  Next
+                  {t("audit.next")}
                 </button>
               </div>
             </div>
@@ -413,25 +432,29 @@ export function AuditLogPage({
 function AuditRow({
   entry,
   onOpenServer,
+  t,
+  formatDateTime,
 }: {
   entry: AuditLogEntry;
   onOpenServer: (serverId: string) => void;
+  t: TranslateFn;
+  formatDateTime: (value: string | number | Date) => string;
 }) {
   return (
     <tr className="align-top hover:bg-vp-surface-muted/40">
       <td className="whitespace-nowrap px-4 py-3 text-xs text-vp-muted" title={entry.created_at}>
-        {new Date(entry.created_at).toLocaleString()}
+        {formatDateTime(entry.created_at)}
       </td>
       <td className="whitespace-nowrap px-4 py-3">
         <span
           className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${outcomeBadgeClass(entry.outcome)}`}
         >
-          {formatOutcome(entry.outcome)}
+          {formatOutcome(entry.outcome, t)}
         </span>
       </td>
       <td className="whitespace-nowrap px-4 py-3 text-xs">
         <span className="rounded-md border border-vp-border-strong bg-vp-surface-muted px-2 py-0.5 font-medium text-vp-text-secondary">
-          {formatCategory(entry.category)}
+          {formatCategory(entry.category, t)}
         </span>
         <div className="mt-1 font-mono text-[11px] text-vp-muted">{entry.action}</div>
       </td>
@@ -455,12 +478,14 @@ function AuditRow({
               {entry.server_id}
             </button>
           )}
-          {entry.target_label && <span>Target: {entry.target_label}</span>}
+          {entry.target_label && (
+            <span>{t("audit.target_prefix", { target: entry.target_label })}</span>
+          )}
         </div>
         {entry.details && Object.keys(entry.details).length > 0 && (
           <details className="mt-1.5">
             <summary className="cursor-pointer text-[11px] font-medium text-vp-accent hover:text-vp-accent-hover">
-              Details
+              {t("audit.details")}
             </summary>
             <pre className="mt-1 max-w-xl overflow-x-auto rounded-lg border border-vp-border bg-vp-surface-muted p-2 font-mono text-[11px] text-vp-text-secondary">
               {JSON.stringify(entry.details, null, 2)}
@@ -475,9 +500,13 @@ function AuditRow({
 function AuditCard({
   entry,
   onOpenServer,
+  t,
+  formatDateTime,
 }: {
   entry: AuditLogEntry;
   onOpenServer: (serverId: string) => void;
+  t: TranslateFn;
+  formatDateTime: (value: string | number | Date) => string;
 }) {
   return (
     <article className="rounded-xl border border-vp-border bg-vp-surface p-3.5 text-xs">
@@ -486,21 +515,23 @@ function AuditCard({
           <span
             className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${outcomeBadgeClass(entry.outcome)}`}
           >
-            {formatOutcome(entry.outcome)}
+            {formatOutcome(entry.outcome, t)}
           </span>
           <span className="rounded-md border border-vp-border-strong bg-vp-surface-muted px-2 py-0.5 font-medium text-vp-text-secondary">
-            {formatCategory(entry.category)}
+            {formatCategory(entry.category, t)}
           </span>
         </div>
         <span className="text-[11px] text-vp-muted" title={entry.created_at}>
-          {new Date(entry.created_at).toLocaleString()}
+          {formatDateTime(entry.created_at)}
         </span>
       </div>
 
       <p className="mt-2 text-sm text-vp-text">{entry.summary}</p>
       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-vp-muted">
         <span className="font-mono">{entry.action}</span>
-        <span>Actor: {entry.actor_name ?? entry.actor_type}</span>
+        <span>
+          {t("audit.actor_prefix", { actor: entry.actor_name ?? entry.actor_type })}
+        </span>
         {entry.ip_address && <span className="font-mono">{entry.ip_address}</span>}
         {entry.server_id && (
           <button
@@ -516,7 +547,7 @@ function AuditCard({
       {entry.details && Object.keys(entry.details).length > 0 && (
         <details className="mt-2">
           <summary className="cursor-pointer text-[11px] font-medium text-vp-accent hover:text-vp-accent-hover">
-            Details
+            {t("audit.details")}
           </summary>
           <pre className="mt-1 overflow-x-auto rounded-lg border border-vp-border bg-vp-surface-muted p-2 font-mono text-[11px] text-vp-text-secondary">
             {JSON.stringify(entry.details, null, 2)}

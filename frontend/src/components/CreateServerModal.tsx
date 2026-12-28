@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { ApiError } from "../api/client";
 import { createServer } from "../api/servers";
+import { translateApiError } from "../i18n/apiErrors";
+import { useI18n } from "../i18n/I18nContext";
+import { renderRichText } from "../i18n/richText";
 import type {
   InitialGameSettings,
   JvmFlagsPreset,
@@ -40,6 +42,7 @@ export function CreateServerModal({
   onOpenSettings,
   onCreated,
 }: CreateServerModalProps) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -94,31 +97,31 @@ export function CreateServerModal({
   function validateStep1(): { errors: Record<string, string>; parsedPort: number | null } {
     const errors: Record<string, string> = {};
     if (!name.trim()) {
-      errors.name = "Please enter a server name.";
+      errors.name = t("server.create_modal.err_name_required");
     }
     if (!Number.isFinite(memoryMb) || memoryMb < 512 || memoryMb > 65536) {
-      errors.memoryMb = "Memory must be between 512 MB and 65536 MB.";
+      errors.memoryMb = t("server.create_modal.err_memory_range");
     }
     if (
       !Number.isFinite(mcLogRetentionDays) ||
       mcLogRetentionDays < 0 ||
       mcLogRetentionDays > 3650
     ) {
-      errors.mcLogRetentionDays = "Must be between 0 and 3650 days.";
+      errors.mcLogRetentionDays = t("server.create_modal.err_retention_range");
     }
 
     let parsedPort: number | null = null;
     if (portMode === "manual") {
       parsedPort = Number.parseInt(manualPort, 10);
       if (!Number.isFinite(parsedPort) || parsedPort < 1024 || parsedPort > 65535) {
-        errors.manualPort = "Manual port must be between 1024 and 65535.";
+        errors.manualPort = t("server.create_modal.err_port_range");
       }
     }
 
     if (!acceptEula) {
-      errors.acceptEula = "You must accept the Minecraft EULA to continue.";
+      errors.acceptEula = t("server.create_modal.err_eula_required");
     }
-    const jvmCompat = isJvmPresetCompatibleWithImage(jvmFlagsPreset, image);
+    const jvmCompat = isJvmPresetCompatibleWithImage(jvmFlagsPreset, image, t);
     if (!jvmCompat.compatible && jvmCompat.reason) {
       errors.jvmFlagsPreset = jvmCompat.reason;
     }
@@ -138,7 +141,7 @@ export function CreateServerModal({
 
     const { errors, parsedPort } = validateStep1();
     if (step === 2) {
-      Object.assign(errors, validateGameSettings(gameSettings));
+      Object.assign(errors, validateGameSettings(gameSettings, t));
     }
 
     setFieldErrors(errors);
@@ -166,11 +169,7 @@ export function CreateServerModal({
       onCreated(server);
       onClose();
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError("Failed to create server.");
-      }
+      setError(translateApiError(err, t, "server.create_modal.err_create_failed"));
     } finally {
       setSubmitting(false);
     }
@@ -189,7 +188,7 @@ export function CreateServerModal({
         <div className="flex items-center justify-between gap-4 border-b border-vp-border pb-4">
           <div className="flex items-center gap-2">
             <h1 id={titleId} className="text-lg font-semibold text-vp-text">
-              Create Minecraft Server
+              {t("server.create_modal.title")}
             </h1>
             <HelpLink
               to={
@@ -197,7 +196,11 @@ export function CreateServerModal({
                   ? "/docs/modpacks-and-upgrades#modpack-hub"
                   : "/docs/dashboard-and-servers#creating-a-server"
               }
-              label={modeTab === "modpacks" ? "Modpack Hub" : "Creating a Server"}
+              label={
+                modeTab === "modpacks"
+                  ? t("server.create_modal.help_modpacks")
+                  : t("server.create_modal.help_base")
+              }
               newTab
             />
           </div>
@@ -206,13 +209,13 @@ export function CreateServerModal({
             onClick={onClose}
             className="rounded-lg px-2.5 py-1 text-sm text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
           >
-            Close
+            {t("common.actions.close")}
           </button>
         </div>
 
         <div
           role="tablist"
-          aria-label="Server creation mode"
+          aria-label={t("server.create_modal.mode_aria")}
           className="mt-4 inline-flex w-full rounded-xl border border-vp-border bg-vp-surface-muted p-1 sm:w-auto"
         >
           <button
@@ -226,7 +229,7 @@ export function CreateServerModal({
                 : "text-vp-muted hover:text-vp-text"
             }`}
           >
-            Base Server
+            {t("server.create_modal.tab_base")}
           </button>
           <button
             type="button"
@@ -239,7 +242,7 @@ export function CreateServerModal({
                 : "text-vp-muted hover:text-vp-text"
             }`}
           >
-            Modpacks
+            {t("server.create_modal.tab_modpacks")}
           </button>
         </div>
       </div>
@@ -277,14 +280,14 @@ export function CreateServerModal({
               <>
             <div>
               <label htmlFor="create-name" className="block text-sm font-medium text-vp-text-secondary">
-                Server Name
+                {t("server.create_modal.name_label")}
               </label>
               <input
                 id="create-name"
                 type="text"
                 maxLength={100}
                 autoFocus
-                placeholder="e.g. Survival SMP"
+                placeholder={t("server.create_modal.name_placeholder")}
                 value={name}
                 onChange={(e) => {
                   setName(e.target.value);
@@ -305,7 +308,7 @@ export function CreateServerModal({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="create-type" className="block text-sm font-medium text-vp-text-secondary">
-                  Server Type
+                  {t("server.create_modal.type_label")}
                 </label>
                 <select
                   id="create-type"
@@ -326,7 +329,7 @@ export function CreateServerModal({
                   htmlFor="create-version"
                   className="block text-sm font-medium text-vp-text-secondary"
                 >
-                  Minecraft Version
+                  {t("server.create_modal.version_label")}
                 </label>
                 <VersionCombobox
                   id="create-version"
@@ -365,7 +368,9 @@ export function CreateServerModal({
             <RamOvercommitNotice hostMemory={meta?.host_memory} additionalMemoryMb={memoryMb} />
 
             <div>
-              <span className="block text-sm font-medium text-vp-text-secondary">Game Port</span>
+              <span className="block text-sm font-medium text-vp-text-secondary">
+                {t("server.create_modal.port_label")}
+              </span>
               <div className="mt-1.5 flex flex-wrap items-center gap-4 text-sm">
                 <label className="inline-flex items-center gap-2 text-vp-text-secondary">
                   <input
@@ -378,7 +383,9 @@ export function CreateServerModal({
                     }}
                     className="accent-vp-accent"
                   />
-                  Auto ({meta?.next_available_port ?? "next free"})
+                  {t("server.create_modal.port_auto", {
+                    port: meta?.next_available_port ?? t("server.create_modal.port_auto_next_free"),
+                  })}
                 </label>
                 <label className="inline-flex items-center gap-2 text-vp-text-secondary">
                   <input
@@ -388,11 +395,11 @@ export function CreateServerModal({
                     onChange={() => setPortMode("manual")}
                     className="accent-vp-accent"
                   />
-                  Manual
+                  {t("server.create_modal.port_manual")}
                 </label>
                 {portMode === "manual" && (
                   <input
-                    aria-label="Manual host port"
+                    aria-label={t("server.create_modal.port_manual_aria")}
                     type="number"
                     value={manualPort}
                     onChange={(e) => {
@@ -414,7 +421,10 @@ export function CreateServerModal({
               )}
               {meta && (
                 <p className="mt-1 text-xs text-vp-muted">
-                  Auto range: {meta.port_range} · Bind: {meta.mc_bind_address}
+                  {t("server.create_modal.port_hint", {
+                    range: meta.port_range,
+                    bind: meta.mc_bind_address,
+                  })}
                 </p>
               )}
             </div>
@@ -438,7 +448,7 @@ export function CreateServerModal({
                 onChange={(e) => setAutoStart(e.target.checked)}
                 className="h-4 w-4 rounded accent-vp-accent"
               />
-              Start server immediately after creation
+              {t("server.create_modal.auto_start")}
             </label>
 
             <div>
@@ -460,16 +470,18 @@ export function CreateServerModal({
                     className="mt-0.5 h-4 w-4 rounded accent-vp-accent"
                   />
                   <span>
-                    I agree to the{" "}
-                    <a
-                      href="https://aka.ms/MinecraftEULA"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-semibold text-amber-700 underline hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200"
-                    >
-                      Minecraft End User License Agreement (EULA)
-                    </a>
-                    .
+                    {renderRichText(t("server.create_modal.eula_label"), {
+                      eula: (content) => (
+                        <a
+                          href="https://aka.ms/MinecraftEULA"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-semibold text-amber-700 underline hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200"
+                        >
+                          {content}
+                        </a>
+                      ),
+                    })}
                   </span>
                 </label>
               </div>
@@ -490,14 +502,14 @@ export function CreateServerModal({
                     onClick={() => setStep(1)}
                     className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
                   >
-                    &larr; Back
+                    &larr; {t("server.create_modal.back")}
                   </button>
                   <button
                     type="submit"
                     disabled={submitting}
                     className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
                   >
-                    {submitting ? "Creating..." : "Create Server"}
+                    {submitting ? t("server.create_modal.creating") : t("server.create_modal.submit")}
                   </button>
                 </>
               ) : (
@@ -507,7 +519,7 @@ export function CreateServerModal({
                     onClick={onClose}
                     className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
                   >
-                    Cancel
+                    {t("common.actions.cancel")}
                   </button>
                   <div className="flex flex-col-reverse gap-2 sm:flex-row">
                     <button
@@ -515,14 +527,14 @@ export function CreateServerModal({
                       onClick={handleNextStep}
                       className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
                     >
-                      Next: Game Settings &rarr;
+                      {t("server.create_modal.next_game_settings")} &rarr;
                     </button>
                     <button
                       type="submit"
                       disabled={submitting}
                       className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
                     >
-                      {submitting ? "Creating..." : "Create Server"}
+                      {submitting ? t("server.create_modal.creating") : t("server.create_modal.submit")}
                     </button>
                   </div>
                 </>

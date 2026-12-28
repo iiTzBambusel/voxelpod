@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { disableMfa, regenerateRecoveryCodes } from "../api/auth";
-import { ApiError } from "../api/client";
+import { translateApiError } from "../i18n/apiErrors";
+import { useI18n } from "../i18n/I18nContext";
 import { copyTextWithFallback } from "../utils/clipboard";
 import {
   formatRecoveryCodesDownload,
@@ -23,6 +24,7 @@ export function MfaManageModal({
   onClose,
   onCompleted,
 }: MfaManageModalProps) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -53,11 +55,11 @@ export function MfaManageModal({
 
   function handleRequestClose() {
     if (newCodes && !savedConfirmed) {
-      setError("Please confirm that you have saved your new recovery codes.");
+      setError(t("auth.mfa_manage.error_confirm_saved"));
       return;
     }
     if (newCodes) {
-      onCompleted("Generated 8 new 2FA recovery codes.");
+      onCompleted(t("auth.mfa_manage.completed_regenerated"));
     }
     onClose();
   }
@@ -65,15 +67,15 @@ export function MfaManageModal({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!password) {
-      setError("Please enter your current password.");
+      setError(t("auth.mfa_setup.error_missing_password"));
       return;
     }
     if (mode === "regenerate" && !isValidTotpCode(code)) {
-      setError("Enter a valid 6-digit authenticator code.");
+      setError(t("auth.mfa_manage.error_invalid_totp"));
       return;
     }
     if (mode === "disable" && !isValidTotpCode(code) && !isValidRecoveryCode(code)) {
-      setError("Enter a valid 6-digit authenticator code or recovery code.");
+      setError(t("auth.mfa_manage.error_invalid_totp_or_recovery"));
       return;
     }
 
@@ -87,15 +89,11 @@ export function MfaManageModal({
         setCode("");
       } else {
         await disableMfa(password, code.trim());
-        onCompleted("Two-factor authentication disabled.");
+        onCompleted(t("auth.mfa_manage.completed_disabled"));
         onClose();
       }
     } catch (err) {
-      if (err instanceof ApiError && err.status === 429 && err.retryAfterSeconds) {
-        setError(`${err.message} Retry in ${err.retryAfterSeconds}s.`);
-      } else {
-        setError(err instanceof ApiError ? err.message : "Operation failed.");
-      }
+      setError(translateApiError(err, t, "auth.mfa_manage.error_failed"));
     } finally {
       setSubmitting(false);
     }
@@ -112,7 +110,13 @@ export function MfaManageModal({
 
   function handleDownloadCodes() {
     if (!newCodes) return;
-    const content = formatRecoveryCodesDownload(username, newCodes);
+    const content = formatRecoveryCodesDownload(username, newCodes, {
+      title: t("auth.recovery_download.title"),
+      accountPrefix: t("auth.recovery_download.account_prefix"),
+      generatedPrefix: t("auth.recovery_download.generated_prefix"),
+      line1: t("auth.recovery_download.line1"),
+      line2: t("auth.recovery_download.line2"),
+    });
     const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -140,15 +144,15 @@ export function MfaManageModal({
       <div className="flex items-center justify-between border-b border-vp-border px-5 py-4">
         <h2 id={titleId} className="text-base font-semibold text-vp-text">
           {mode === "regenerate"
-            ? "Regenerate Recovery Codes"
-            : "Disable Two-Factor Authentication"}
+            ? t("auth.mfa_manage.title_regenerate")
+            : t("auth.mfa_manage.title_disable")}
         </h2>
         <button
           type="button"
           onClick={handleRequestClose}
           className="rounded-lg px-2 py-1 text-sm text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
         >
-          Close
+          {t("common.actions.close")}
         </button>
       </div>
 
@@ -165,7 +169,7 @@ export function MfaManageModal({
         {newCodes ? (
           <div className="space-y-4">
             <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-sm text-amber-800 dark:text-amber-200">
-              All previous recovery codes are now invalid. Save these new codes before closing.
+              {t("auth.mfa_manage.new_codes_warning")}
             </div>
 
             <div className="grid grid-cols-2 gap-2 rounded-xl border border-vp-border bg-vp-surface-muted/60 p-4 font-mono text-sm text-vp-text">
@@ -185,14 +189,14 @@ export function MfaManageModal({
                 onClick={() => void handleCopyCodes()}
                 className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
               >
-                {copiedCodes ? "Copied!" : "Copy All"}
+                {copiedCodes ? t("common.actions.copied") : t("common.actions.copy_all")}
               </button>
               <button
                 type="button"
                 onClick={handleDownloadCodes}
                 className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
               >
-                Download .txt
+                {t("common.actions.download_txt")}
               </button>
             </div>
 
@@ -208,7 +212,7 @@ export function MfaManageModal({
                 }}
                 className="h-4 w-4 rounded border-vp-border-strong bg-vp-input accent-vp-accent"
               />
-              I have saved my new recovery codes
+              {t("auth.mfa_manage.confirm_saved")}
             </label>
 
             <div className="flex justify-end pt-2">
@@ -218,7 +222,7 @@ export function MfaManageModal({
                 onClick={handleRequestClose}
                 className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white hover:bg-vp-accent-hover disabled:opacity-50"
               >
-                Done
+                {t("common.actions.done")}
               </button>
             </div>
           </div>
@@ -226,12 +230,10 @@ export function MfaManageModal({
           <form noValidate onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
             {mode === "disable" ? (
               <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-sm text-amber-800 dark:text-amber-200">
-                Disabling 2FA reduces account security. Signing in will only require your password.
+                {t("auth.mfa_manage.disable_warning")}
               </div>
             ) : (
-              <p className="text-sm text-vp-muted">
-                Generating new recovery codes immediately invalidates all unused previous codes.
-              </p>
+              <p className="text-sm text-vp-muted">{t("auth.mfa_manage.regenerate_intro")}</p>
             )}
 
             <div>
@@ -239,7 +241,7 @@ export function MfaManageModal({
                 htmlFor="mfa-manage-password"
                 className="block text-sm font-medium text-vp-text-secondary"
               >
-                Current Password
+                {t("auth.mfa_setup.current_password_label")}
               </label>
               <input
                 id="mfa-manage-password"
@@ -258,15 +260,17 @@ export function MfaManageModal({
                 className="block text-sm font-medium text-vp-text-secondary"
               >
                 {mode === "regenerate"
-                  ? "6-Digit Authenticator Code"
-                  : "Authenticator Code or Recovery Code"}
+                  ? t("auth.mfa_manage.code_label_regenerate")
+                  : t("auth.mfa_manage.code_label_disable")}
               </label>
               <input
                 id="mfa-manage-code"
                 type="text"
                 autoComplete="one-time-code"
                 inputMode={mode === "regenerate" ? "numeric" : "text"}
-                placeholder={mode === "regenerate" ? "123456" : "123456 or XXXXX-XXXXX"}
+                placeholder={
+                  mode === "regenerate" ? "123456" : t("auth.mfa_manage.code_placeholder_disable")
+                }
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
                 className="mt-1.5 block w-full max-w-xs rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 font-mono text-sm tracking-wider text-vp-text focus:border-vp-accent focus:outline-none"
@@ -279,7 +283,7 @@ export function MfaManageModal({
                 onClick={handleRequestClose}
                 className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-medium text-vp-text-secondary hover:bg-vp-elevated"
               >
-                Cancel
+                {t("common.actions.cancel")}
               </button>
               <button
                 type="submit"
@@ -291,10 +295,10 @@ export function MfaManageModal({
                 }`}
               >
                 {submitting
-                  ? "Processing..."
+                  ? t("auth.mfa_manage.processing")
                   : mode === "regenerate"
-                    ? "Regenerate Codes"
-                    : "Disable 2FA"}
+                    ? t("auth.mfa_manage.regenerate_submit")
+                    : t("auth.mfa_manage.disable_submit")}
               </button>
             </div>
           </form>

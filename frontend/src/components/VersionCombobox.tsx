@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { fetchServerVersions } from "../api/servers";
+import { useI18n } from "../i18n/I18nContext";
 import type { ServerType, VersionCatalogResponse } from "../types/server";
 import { formatConfiguredVersion } from "../utils/format";
 import { compareMcVersions, filterAndSortMcVersions } from "../utils/versions";
@@ -27,6 +28,7 @@ export function VersionCombobox({
   ariaLabel,
   className = "",
 }: VersionComboboxProps) {
+  const { t } = useI18n();
   const listboxId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -92,11 +94,13 @@ export function VersionCombobox({
     ? query
     : isFilterMode
       ? value
-      : formatConfiguredVersion(value);
+      : formatConfiguredVersion(value, t);
   const needle = query.trim();
   const needleLower = needle.toLowerCase();
 
-  const latestLabel = catalog?.latest ? `Latest (${catalog.latest})` : "Latest";
+  const latestLabel = catalog?.latest
+    ? t("server.versions.latest_with_ver", { version: catalog.latest })
+    : t("common.format.latest");
   const allVersions = (catalog?.versions ?? []).filter((ver) => {
     if (!minVersion) return true;
     const cmp = compareMcVersions(ver, minVersion);
@@ -105,11 +109,15 @@ export function VersionCombobox({
   const sortedMatches = filterAndSortMcVersions(allVersions, needle);
   const filteredVersions = needle ? sortedMatches.slice(0, 80) : sortedMatches.slice(0, 60);
 
+  const allVersionsLabel = t("server.versions.all_versions");
   const showLatestOption =
     !isFilterMode &&
     (!needleLower || "latest".includes(needleLower) || latestLabel.toLowerCase().includes(needleLower));
   const showAllVersionsOption =
-    isFilterMode && (!needleLower || "all versions".includes(needleLower));
+    isFilterMode &&
+    (!needleLower ||
+      "all versions".includes(needleLower) ||
+      allVersionsLabel.toLowerCase().includes(needleLower));
   const hasExactCatalogMatch =
     Boolean(needle) && allVersions.some((ver) => ver.toLowerCase() === needleLower);
   const showCustomFilterOption = isFilterMode && Boolean(needle) && !hasExactCatalogMatch;
@@ -117,7 +125,7 @@ export function VersionCombobox({
   const selectableItems: Array<{ value: string; label: string; kind: "all" | "latest" | "ver" | "custom" }> =
     [];
   if (showAllVersionsOption) {
-    selectableItems.push({ value: "", label: "All versions", kind: "all" });
+    selectableItems.push({ value: "", label: allVersionsLabel, kind: "all" });
   }
   if (showLatestOption) {
     selectableItems.push({ value: "LATEST", label: latestLabel, kind: "latest" });
@@ -126,7 +134,11 @@ export function VersionCombobox({
     selectableItems.push({ value: ver, label: ver, kind: "ver" });
   }
   if (showCustomFilterOption) {
-    selectableItems.push({ value: needle, label: `Use "${needle}"`, kind: "custom" });
+    selectableItems.push({
+      value: needle,
+      label: t("server.versions.use_custom", { query: needle }),
+      kind: "custom",
+    });
   }
 
   function selectOption(next: string) {
@@ -198,7 +210,12 @@ export function VersionCombobox({
           required={!isFilterMode}
           maxLength={32}
           value={displayValue}
-          placeholder={placeholder ?? (isFilterMode ? "All MC versions" : "Latest or e.g. 1.21.4")}
+          placeholder={
+            placeholder ??
+            (isFilterMode
+              ? t("server.versions.placeholder_filter")
+              : t("server.versions.placeholder_server"))
+          }
           onFocus={() => {
             setQuery(isFilterMode ? value : value.toUpperCase() === "LATEST" ? "" : value);
             setOpen(true);
@@ -234,7 +251,7 @@ export function VersionCombobox({
           <button
             type="button"
             tabIndex={-1}
-            aria-label="Clear Minecraft version filter"
+            aria-label={t("server.versions.clear_filter_aria")}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => selectOption("")}
             className="absolute inset-y-0 right-7 flex items-center px-1.5 text-sm text-vp-muted hover:text-vp-text"
@@ -246,7 +263,7 @@ export function VersionCombobox({
         <button
           type="button"
           tabIndex={-1}
-          aria-label="Toggle version list"
+          aria-label={t("server.versions.toggle_aria")}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
             if (open) {
@@ -274,7 +291,7 @@ export function VersionCombobox({
           className="absolute z-30 mt-1 max-h-56 w-full overflow-y-auto rounded-xl border border-vp-border-strong bg-vp-surface p-1 text-sm shadow-xl"
         >
           {loading && allVersions.length === 0 && (
-            <li className="px-3 py-2 text-xs text-vp-muted">Loading versions...</li>
+            <li className="px-3 py-2 text-xs text-vp-muted">{t("server.versions.loading")}</li>
           )}
 
           {selectableItems.map((item, idx) => {
@@ -302,8 +319,12 @@ export function VersionCombobox({
                   }`}
                 >
                   <span>{item.label}</span>
-                  {item.kind === "latest" && <span className="text-xs text-vp-muted">Auto</span>}
-                  {item.kind === "all" && <span className="text-xs text-vp-muted">Reset</span>}
+                  {item.kind === "latest" && (
+                    <span className="text-xs text-vp-muted">{t("server.versions.auto_badge")}</span>
+                  )}
+                  {item.kind === "all" && (
+                    <span className="text-xs text-vp-muted">{t("server.versions.reset_badge")}</span>
+                  )}
                 </button>
               </li>
             );
@@ -311,7 +332,7 @@ export function VersionCombobox({
 
           {!loading && filteredVersions.length === 0 && !showLatestOption && !showAllVersionsOption && !showCustomFilterOption && (
             <li className="px-3 py-2 text-xs text-vp-muted">
-              No matching version in catalog — custom input &ldquo;{needle}&rdquo; will be used.
+              {t("server.versions.no_match", { query: needle })}
             </li>
           )}
         </ul>

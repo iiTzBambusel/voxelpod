@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getServerFileTree } from "../api/backups";
-import { ApiError } from "../api/client";
+import { useI18n } from "../i18n/I18nContext";
+import { translateApiError } from "../i18n/apiErrors";
+import { renderRichText } from "../i18n/richText";
 import type { FileTreeNode } from "../types/backup";
 
 interface BackupExcludeTreeProps {
@@ -22,6 +24,7 @@ function TreeCheckbox({
   label: string;
   onToggle: () => void;
 }) {
+  const { t } = useI18n();
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (ref.current) {
@@ -33,7 +36,7 @@ function TreeCheckbox({
     <input
       ref={ref}
       type="checkbox"
-      aria-label={`Exclude ${label}`}
+      aria-label={t("backups.exclude_tree.exclude_aria", { label })}
       checked={checked}
       disabled={disabled}
       onChange={onToggle}
@@ -81,6 +84,7 @@ export function BackupExcludeTree({
   selectedPaths,
   onChange,
 }: BackupExcludeTreeProps) {
+  const { t } = useI18n();
   const [treeExists, setTreeExists] = useState(true);
   const [nodes, setNodes] = useState<FileTreeNode[]>([]);
   const [truncated, setTruncated] = useState(false);
@@ -100,11 +104,11 @@ export function BackupExcludeTree({
       setNodes(resp.entries);
       setTruncated(resp.truncated);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load server files.");
+      setError(translateApiError(err, t, "backups.exclude_tree.err_load"));
     } finally {
       setLoading(false);
     }
-  }, [serverId]);
+  }, [serverId, t]);
 
   useEffect(() => {
     void loadRoot();
@@ -164,7 +168,7 @@ export function BackupExcludeTree({
       cleaned.includes(":") ||
       cleaned.startsWith("/")
     ) {
-      setCustomError("Pattern must be a relative path without '..' or backslashes.");
+      setCustomError(t("backups.exclude_tree.err_pattern"));
       return;
     }
     setCustomError(null);
@@ -192,7 +196,11 @@ export function BackupExcludeTree({
             {node.is_dir ? (
               <button
                 type="button"
-                aria-label={`${isOpen ? "Collapse" : "Expand"} ${node.name}`}
+                aria-label={
+                  isOpen
+                    ? t("backups.exclude_tree.collapse_aria", { name: node.name })
+                    : t("backups.exclude_tree.expand_aria", { name: node.name })
+                }
                 onClick={() => void toggleExpand(node)}
                 className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-vp-muted hover:bg-vp-surface-muted hover:text-vp-text"
               >
@@ -218,7 +226,11 @@ export function BackupExcludeTree({
               {node.name}
               {node.is_dir ? "/" : ""}
             </span>
-            {isLoading && <span className="text-[11px] text-vp-subtle">Loading...</span>}
+            {isLoading && (
+              <span className="text-[11px] text-vp-subtle">
+                {t("backups.exclude_tree.loading_dir")}
+              </span>
+            )}
           </div>
           {node.is_dir && isOpen && node.children && node.children.length > 0 && (
             <div>{renderNodes(node.children, depth + 1)}</div>
@@ -232,14 +244,14 @@ export function BackupExcludeTree({
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-medium text-vp-text-secondary">
-          Excluded Files &amp; Folders (optional)
+          {t("backups.exclude_tree.title")}
         </span>
         <button
           type="button"
           onClick={() => void loadRoot()}
           className="text-[11px] text-vp-muted hover:text-vp-text"
         >
-          Refresh tree
+          {t("backups.exclude_tree.refresh")}
         </button>
       </div>
 
@@ -253,7 +265,7 @@ export function BackupExcludeTree({
               {path}
               <button
                 type="button"
-                aria-label={`Remove ${path}`}
+                aria-label={t("backups.exclude_tree.remove_aria", { path })}
                 onClick={() => onChange(selectedPaths.filter((p) => p !== path))}
                 className="text-vp-accent hover:text-vp-text"
               >
@@ -266,19 +278,17 @@ export function BackupExcludeTree({
 
       <div className="max-h-52 overflow-y-auto rounded-xl border border-vp-border bg-vp-input p-2">
         {loading ? (
-          <p className="p-2 text-xs text-vp-muted">Loading server directory tree...</p>
+          <p className="p-2 text-xs text-vp-muted">{t("backups.exclude_tree.loading_tree")}</p>
         ) : error ? (
           <p className="p-2 text-xs text-rose-600 dark:text-rose-300">{error}</p>
         ) : !treeExists || nodes.length === 0 ? (
-          <p className="p-2 text-xs text-vp-muted">
-            No server files on disk yet. Start the server once or add a relative pattern below.
-          </p>
+          <p className="p-2 text-xs text-vp-muted">{t("backups.exclude_tree.empty_tree")}</p>
         ) : (
           <div className="space-y-0.5">
             {renderNodes(nodes)}
             {truncated && (
               <p className="px-2 pt-1 text-[11px] text-amber-700 dark:text-amber-300">
-                Showing first 200 entries per folder. Use custom patterns for deeper matches.
+                {t("backups.exclude_tree.truncated")}
               </p>
             )}
           </div>
@@ -287,7 +297,7 @@ export function BackupExcludeTree({
 
       <details className="rounded-lg border border-vp-border bg-vp-surface-muted p-2.5">
         <summary className="cursor-pointer text-xs text-vp-muted hover:text-vp-text">
-          Add custom exclude pattern (e.g. *.log.gz)
+          {t("backups.exclude_tree.custom_summary")}
         </summary>
         <div className="mt-2 flex gap-2">
           <input
@@ -303,7 +313,7 @@ export function BackupExcludeTree({
                 handleAddCustomPattern();
               }
             }}
-            placeholder="e.g. logs/*.gz"
+            placeholder={t("backups.exclude_tree.custom_placeholder")}
             className="min-w-0 flex-1 rounded-lg border border-vp-border-strong bg-vp-input px-2.5 py-1.5 font-mono text-xs text-vp-text placeholder-vp-subtle focus:border-vp-accent focus:outline-none"
           />
           <button
@@ -311,7 +321,7 @@ export function BackupExcludeTree({
             onClick={handleAddCustomPattern}
             className="rounded-lg border border-vp-border-strong bg-vp-surface px-3 py-1.5 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
           >
-            Add
+            {t("backups.exclude_tree.add_btn")}
           </button>
         </div>
         {customError && (
@@ -320,8 +330,9 @@ export function BackupExcludeTree({
       </details>
 
       <p className="text-[11px] text-vp-muted">
-        System secrets and <span className="font-mono">session.lock</span> are always excluded
-        automatically.
+        {renderRichText(t("backups.exclude_tree.auto_exclude_note"), {
+          lock: (children) => <span className="font-mono">{children}</span>,
+        })}
       </p>
     </div>
   );

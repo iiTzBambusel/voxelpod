@@ -6,7 +6,6 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { ApiError } from "../api/client";
 import {
   fetchHostResources,
   fetchServerMeta,
@@ -24,6 +23,8 @@ import { OperationBadge, RuntimeStateBadge } from "../components/ServerBadges";
 import { ServerPlayersCell } from "../components/ServerPlayersCell";
 import { ServerRamCell } from "../components/ServerRamCell";
 import { StartOvercommitModal } from "../components/StartOvercommitModal";
+import { translateApiError } from "../i18n/apiErrors";
+import { useI18n } from "../i18n/I18nContext";
 import type {
   HostResourcesResponse,
   ListServersParams,
@@ -39,13 +40,22 @@ interface DashboardPageProps {
   onOpenSettings: () => void;
 }
 
-const STATUS_FILTERS: Array<{ key: string; label: string }> = [
-  { key: "", label: "All" },
-  { key: "running", label: "Running" },
-  { key: "starting", label: "Starting" },
-  { key: "stopped", label: "Stopped" },
-  { key: "crashed", label: "Crashed" },
-  { key: "error", label: "Error" },
+const STATUS_FILTERS: Array<{
+  key: string;
+  labelKey:
+    | "dashboard.filters.all"
+    | "dashboard.filters.running"
+    | "dashboard.filters.starting"
+    | "dashboard.filters.stopped"
+    | "dashboard.filters.crashed"
+    | "dashboard.filters.error";
+}> = [
+  { key: "", labelKey: "dashboard.filters.all" },
+  { key: "running", labelKey: "dashboard.filters.running" },
+  { key: "starting", labelKey: "dashboard.filters.starting" },
+  { key: "stopped", labelKey: "dashboard.filters.stopped" },
+  { key: "crashed", labelKey: "dashboard.filters.crashed" },
+  { key: "error", labelKey: "dashboard.filters.error" },
 ];
 
 function arrayMove<T>(items: T[], fromIndex: number, toIndex: number): T[] {
@@ -57,6 +67,7 @@ function arrayMove<T>(items: T[], fromIndex: number, toIndex: number): T[] {
 }
 
 export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPageProps) {
+  const { locale, t, formatNumber } = useI18n();
   const [data, setData] = useState<ServerListResponse | null>(null);
   const [metricsByServer, setMetricsByServer] = useState<Record<string, ServerOverviewMetrics>>({});
   const [meta, setMeta] = useState<ServerMetaResponse | null>(null);
@@ -122,18 +133,14 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
         setData(res);
         setError(null);
       } catch (err) {
-        if (err instanceof ApiError) {
-          setError(err.message);
-        } else {
-          setError("Failed to load servers.");
-        }
+        setError(translateApiError(err, t, "dashboard.errors.load_servers"));
       } finally {
         if (!silent) {
           setLoading(false);
         }
       }
     },
-    [search, statusFilter, typeFilter, sort, order, page, pageSize],
+    [search, statusFilter, typeFilter, sort, order, page, pageSize, t],
   );
 
   const loadMetrics = useCallback(async () => {
@@ -192,10 +199,10 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
         setError(null);
       } catch (err) {
         setData((prev) => (prev ? { ...prev, items: previousItems } : prev));
-        setError(err instanceof ApiError ? err.message : "Failed to save server order.");
+        setError(translateApiError(err, t, "dashboard.errors.save_order"));
       }
     },
-    [],
+    [t],
   );
 
   const cleanupPointerDrag = useCallback(() => {
@@ -312,7 +319,11 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
       const nextItems = arrayMove(prevItems, sourceIndex, targetIndex);
       const movedSrv = prevItems[sourceIndex];
       setLiveAnnouncement(
-        `Moved ${movedSrv?.name ?? serverId} to position ${targetIndex + 1} of ${nextItems.length}.`,
+        t("dashboard.reorder.moved", {
+          name: movedSrv?.name ?? serverId,
+          pos: targetIndex + 1,
+          total: nextItems.length,
+        }),
       );
       void commitOrder(nextItems, prevItems);
     }
@@ -330,12 +341,12 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
       if (e.key === "Escape") {
         e.preventDefault();
         cleanupPointerDrag();
-        setLiveAnnouncement("Reordering cancelled.");
+        setLiveAnnouncement(t("dashboard.reorder.cancelled"));
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [draggingId, cleanupPointerDrag]);
+  }, [draggingId, cleanupPointerDrag, t]);
 
   function handleHandleKeyDown(
     event: ReactKeyboardEvent<HTMLButtonElement>,
@@ -353,17 +364,30 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
         keyboardOriginalOrderRef.current = null;
         if (original && original.map((s) => s.id).join(",") !== data.items.map((s) => s.id).join(",")) {
           setLiveAnnouncement(
-            `Dropped ${server.name} at position ${index + 1} of ${data.items.length}.`,
+            t("dashboard.reorder.dropped", {
+              name: server.name,
+              pos: index + 1,
+              total: data.items.length,
+            }),
           );
           void commitOrder(data.items, original);
         } else {
-          setLiveAnnouncement(`Dropped ${server.name} at position ${index + 1}.`);
+          setLiveAnnouncement(
+            t("dashboard.reorder.dropped_short", {
+              name: server.name,
+              pos: index + 1,
+            }),
+          );
         }
       } else {
         keyboardOriginalOrderRef.current = [...data.items];
         setKeyboardGrabbedId(server.id);
         setLiveAnnouncement(
-          `Grabbed ${server.name}, position ${index + 1} of ${data.items.length}. Use Up and Down arrows to move, Space or Enter to drop, Escape to cancel.`,
+          t("dashboard.reorder.grabbed", {
+            name: server.name,
+            pos: index + 1,
+            total: data.items.length,
+          }),
         );
       }
       return;
@@ -380,7 +404,9 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
       if (original) {
         setData((prev) => (prev ? { ...prev, items: original } : prev));
       }
-      setLiveAnnouncement(`Reordering cancelled for ${server.name}.`);
+      setLiveAnnouncement(
+        t("dashboard.reorder.cancelled_server", { name: server.name }),
+      );
       return;
     }
 
@@ -393,7 +419,11 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
       const nextItems = arrayMove(data.items, index, targetIndex);
       setData((prev) => (prev ? { ...prev, items: nextItems } : prev));
       setLiveAnnouncement(
-        `Moved ${server.name} to position ${targetIndex + 1} of ${nextItems.length}.`,
+        t("dashboard.reorder.moved", {
+          name: server.name,
+          pos: targetIndex + 1,
+          total: nextItems.length,
+        }),
       );
       window.requestAnimationFrame(() => {
         handleRefs.current[server.id]?.focus({ preventScroll: true });
@@ -409,7 +439,11 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
     const nextItems = arrayMove(prevItems, index, targetIndex);
     const movedSrv = prevItems[index];
     setLiveAnnouncement(
-      `Moved ${movedSrv?.name ?? "server"} to position ${targetIndex + 1} of ${nextItems.length}.`,
+      t("dashboard.reorder.moved", {
+        name: movedSrv?.name ?? "server",
+        pos: targetIndex + 1,
+        total: nextItems.length,
+      }),
     );
     void commitOrder(nextItems, prevItems);
   }
@@ -451,11 +485,13 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
       setOvercommitPrompt(null);
       await Promise.all([loadServers(true), loadHostResources(), loadMetrics()]);
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError(`Failed to ${action} server.`);
-      }
+      const fallbackKey =
+        action === "start"
+          ? "dashboard.errors.action_start"
+          : action === "stop"
+            ? "dashboard.errors.action_stop"
+            : "dashboard.errors.action_restart";
+      setError(translateApiError(err, t, fallbackKey));
     } finally {
       setActionBusyId(null);
     }
@@ -485,9 +521,9 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
       <HostResourcesBar resources={hostResources} />
 
       <div>
-        <h1 className="text-xl font-semibold text-vp-text">Minecraft Servers</h1>
+        <h1 className="text-xl font-semibold text-vp-text">{t("dashboard.page.title")}</h1>
         <p className="text-sm text-vp-muted">
-          Manage containers, resources, and live consoles ({totalAll} total).
+          {t("dashboard.page.subtitle", { count: formatNumber(totalAll) })}
         </p>
       </div>
 
@@ -512,13 +548,13 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                     : "border border-vp-border bg-vp-surface text-vp-text-secondary hover:bg-vp-elevated"
                 }`}
               >
-                <span>{flt.label}</span>
+                <span>{t(flt.labelKey)}</span>
                 <span
                   className={`rounded-full px-1.5 py-0.5 text-[11px] ${
                     active ? "bg-vp-accent-dark text-white" : "bg-vp-surface-muted text-vp-muted"
                   }`}
                 >
-                  {count}
+                  {formatNumber(count)}
                 </span>
               </button>
             );
@@ -534,7 +570,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
             }}
             className="rounded-lg border border-vp-border-strong bg-vp-surface-muted px-4 py-2 text-sm font-semibold text-vp-text-secondary hover:bg-vp-elevated"
           >
-            Import Server
+            {t("dashboard.actions.import_server")}
           </button>
           <button
             type="button"
@@ -544,7 +580,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
             }}
             className="rounded-lg bg-vp-accent px-4 py-2 text-sm font-semibold text-white shadow hover:bg-vp-accent-hover"
           >
-            + New Server
+            {t("dashboard.actions.new_server")}
           </button>
         </div>
       </div>
@@ -553,8 +589,8 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
       <div className="flex flex-col gap-2.5 rounded-xl border border-vp-border bg-vp-surface p-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
         <input
           type="search"
-          aria-label="Search servers"
-          placeholder="Search by name or ID..."
+          aria-label={t("dashboard.search.aria")}
+          placeholder={t("dashboard.search.placeholder")}
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
@@ -565,7 +601,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
 
         <div className="grid grid-cols-2 gap-2.5 sm:flex sm:items-center sm:gap-3">
           <select
-            aria-label="Filter by server type"
+            aria-label={t("dashboard.type_filter.aria")}
             value={typeFilter}
             onChange={(e) => {
               setTypeFilter(e.target.value);
@@ -573,21 +609,21 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
             }}
             className="w-full min-w-0 rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 text-sm text-vp-text-secondary focus:border-vp-accent focus:outline-none sm:w-auto"
           >
-            <option value="">All Types</option>
+            <option value="">{t("dashboard.type_filter.all")}</option>
             {[
               ...(meta?.supported_types ?? ["VANILLA", "PAPER", "FORGE", "NEOFORGE", "FABRIC"]),
               "MODRINTH",
               "AUTO_CURSEFORGE",
               "FTBA",
-            ].map((t) => (
-              <option key={t} value={t}>
-                {formatServerType(t)}
+            ].map((mcType) => (
+              <option key={mcType} value={mcType}>
+                {formatServerType(mcType)}
               </option>
             ))}
           </select>
 
           <select
-            aria-label="Sort servers"
+            aria-label={t("dashboard.sort.aria")}
             value={`${sort}:${order}`}
             onChange={(e) => {
               const [s, o] = e.target.value.split(":") as [
@@ -600,11 +636,11 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
             }}
             className="w-full min-w-0 rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 text-sm text-vp-text-secondary focus:border-vp-accent focus:outline-none sm:w-auto"
           >
-            <option value="custom:asc">Custom Order</option>
-            <option value="created_at:desc">Newest first</option>
-            <option value="name:asc">Name (A-Z)</option>
-            <option value="runtime_state:asc">Status</option>
-            <option value="memory_mb:desc">RAM (High-Low)</option>
+            <option value="custom:asc">{t("dashboard.sort.custom")}</option>
+            <option value="created_at:desc">{t("dashboard.sort.newest")}</option>
+            <option value="name:asc">{t("dashboard.sort.name_asc")}</option>
+            <option value="runtime_state:asc">{t("dashboard.sort.status")}</option>
+            <option value="memory_mb:desc">{t("dashboard.sort.ram_desc")}</option>
           </select>
         </div>
       </div>
@@ -620,14 +656,12 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
 
       {loading && !data ? (
         <div className="rounded-2xl border border-vp-border bg-vp-surface p-10 text-center text-sm text-vp-muted">
-          Loading servers...
+          {t("dashboard.loading")}
         </div>
       ) : !data || data.items.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-vp-border-strong bg-vp-surface p-10 text-center">
-          <p className="text-sm font-medium text-vp-text-secondary">No matching servers found.</p>
-          <p className="mt-1 text-xs text-vp-subtle">
-            Create your first Minecraft server or adjust your search filters.
-          </p>
+          <p className="text-sm font-medium text-vp-text-secondary">{t("dashboard.empty.title")}</p>
+          <p className="mt-1 text-xs text-vp-subtle">{t("dashboard.empty.subtitle")}</p>
         </div>
       ) : (
         <>
@@ -635,7 +669,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
           <div
             tabIndex={0}
             role="region"
-            aria-label="Minecraft servers table"
+            aria-label={t("dashboard.table.aria")}
             className="hidden overflow-x-auto rounded-2xl border border-vp-border bg-vp-surface md:block"
           >
             <table className="w-full border-collapse text-left text-sm">
@@ -643,16 +677,16 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                 <tr>
                   {sort === "custom" && (
                     <th className="w-9 px-2 py-3 text-center font-medium">
-                      <span className="sr-only">Order</span>
+                      <span className="sr-only">{t("dashboard.table.order_sr")}</span>
                     </th>
                   )}
-                  <th className="px-4 py-3 font-medium">Server</th>
-                  <th className="px-4 py-3 font-medium">Type &amp; Version</th>
-                  <th className="px-4 py-3 font-medium">RAM</th>
-                  <th className="px-4 py-3 font-medium">Players</th>
-                  <th className="px-4 py-3 font-medium">Size</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                  <th className="px-4 py-3 text-right font-medium">Actions</th>
+                  <th className="px-4 py-3 font-medium">{t("dashboard.table.col_server")}</th>
+                  <th className="px-4 py-3 font-medium">{t("dashboard.table.col_type_version")}</th>
+                  <th className="px-4 py-3 font-medium">{t("dashboard.table.col_ram")}</th>
+                  <th className="px-4 py-3 font-medium">{t("dashboard.table.col_players")}</th>
+                  <th className="px-4 py-3 font-medium">{t("dashboard.table.col_size")}</th>
+                  <th className="px-4 py-3 font-medium">{t("dashboard.table.col_status")}</th>
+                  <th className="px-4 py-3 text-right font-medium">{t("dashboard.table.col_actions")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-vp-border">
@@ -686,12 +720,12 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                             }}
                             type="button"
                             disabled={!canReorder}
-                            aria-label={`Reorder ${srv.name}`}
+                            aria-label={t("dashboard.reorder.aria", { name: srv.name })}
                             aria-pressed={keyboardGrabbedId === srv.id}
                             title={
                               canReorder
-                                ? "Drag to reorder (or Space/Enter + Arrow keys)"
-                                : "Clear search and filters to reorder"
+                                ? t("dashboard.reorder.title_enabled")
+                                : t("dashboard.reorder.title_disabled")
                             }
                             onPointerDown={(e) => handleDragPointerDown(e, srv.id, index)}
                             onPointerMove={handleDragPointerMove}
@@ -760,7 +794,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                               </span>
                             </div>
                             <div className="text-[11px] text-vp-muted">
-                              {srv.modpack_version_name ?? "Latest"}
+                              {srv.modpack_version_name ?? t("common.format.latest")}
                             </div>
                           </div>
                         ) : (
@@ -768,6 +802,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                             const ver = resolveDisplayVersion(
                               srv.mc_version,
                               srv.detected_mc_version,
+                              t,
                             );
                             return (
                               <div className="flex flex-wrap items-center gap-1.5">
@@ -777,7 +812,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                                 <span className="text-xs text-vp-text-secondary">{ver.primary}</span>
                                 {ver.isLatestTag && (
                                   <span className="rounded bg-vp-surface-muted px-1.5 py-0.5 text-[10px] text-vp-muted">
-                                    Latest
+                                    {t("common.format.latest")}
                                   </span>
                                 )}
                               </div>
@@ -800,7 +835,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                         />
                       </td>
                       <td className="px-4 py-3.5 whitespace-nowrap font-mono text-xs text-vp-text-secondary">
-                        {formatBytes(srvMetric?.disk_usage_bytes ?? null)}
+                        {formatBytes(srvMetric?.disk_usage_bytes ?? null, locale)}
                       </td>
                       <td className="px-4 py-3.5">
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -828,7 +863,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                                 }}
                                 className="cursor-pointer rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-800 hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-40 dark:text-amber-200"
                               >
-                                Stop
+                                {t("dashboard.actions.stop")}
                               </button>
                               <button
                                 type="button"
@@ -839,7 +874,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                                 }}
                                 className="cursor-pointer rounded-lg border border-vp-border-strong bg-vp-surface-muted px-2.5 py-1 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated disabled:cursor-not-allowed disabled:opacity-40"
                               >
-                                Restart
+                                {t("dashboard.actions.restart")}
                               </button>
                             </>
                           ) : (
@@ -852,7 +887,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                               }}
                               className="cursor-pointer rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40 dark:text-emerald-200"
                             >
-                              Start
+                              {t("dashboard.actions.start")}
                             </button>
                           )}
                           <button
@@ -863,7 +898,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                             }}
                             className="cursor-pointer rounded-lg border border-vp-border-strong bg-vp-surface-muted px-2.5 py-1 text-xs font-medium text-vp-text-secondary hover:bg-vp-elevated"
                           >
-                            Console
+                            {t("dashboard.actions.console")}
                           </button>
                         </div>
                       </td>
@@ -911,7 +946,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                           <button
                             type="button"
                             disabled={index === 0}
-                            aria-label={`Move ${srv.name} up`}
+                            aria-label={t("dashboard.reorder.move_up", { name: srv.name })}
                             onClick={(e) => {
                               e.stopPropagation();
                               handleMobileMove(index, -1);
@@ -923,7 +958,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                           <button
                             type="button"
                             disabled={index === data.items.length - 1}
-                            aria-label={`Move ${srv.name} down`}
+                            aria-label={t("dashboard.reorder.move_down", { name: srv.name })}
                             onClick={(e) => {
                               e.stopPropagation();
                               handleMobileMove(index, 1);
@@ -944,8 +979,8 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-vp-muted">
                     <span>
                       {srv.modpack_platform
-                        ? `${formatServerType(srv.mc_type)} · ${srv.modpack_name ?? srv.modpack_project_id} (${srv.modpack_version_name ?? "Latest"})`
-                        : `${formatServerType(srv.mc_type)} ${resolveDisplayVersion(srv.mc_version, srv.detected_mc_version).primary}`}
+                        ? `${formatServerType(srv.mc_type)} · ${srv.modpack_name ?? srv.modpack_project_id} (${srv.modpack_version_name ?? t("common.format.latest")})`
+                        : `${formatServerType(srv.mc_type)} ${resolveDisplayVersion(srv.mc_version, srv.detected_mc_version, t).primary}`}
                     </span>
                     <OperationBadge operation={srv.active_operation} />
                   </div>
@@ -959,14 +994,14 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                     />
                     <div className="flex items-center gap-3">
                       <span className="inline-flex items-center gap-1 text-vp-muted">
-                        <span>Players:</span>
+                        <span>{t("dashboard.mobile.players_label")}</span>
                         <ServerPlayersCell
                           runtimeState={srv.runtime_state}
                           metrics={srvMetric}
                         />
                       </span>
                       <span className="font-mono text-vp-muted">
-                        {formatBytes(srvMetric?.disk_usage_bytes ?? null)}
+                        {formatBytes(srvMetric?.disk_usage_bytes ?? null, locale)}
                       </span>
                     </div>
                   </div>
@@ -985,7 +1020,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                         }}
                         className="cursor-pointer rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-800 disabled:cursor-not-allowed disabled:opacity-40 dark:text-amber-200"
                       >
-                        Stop
+                        {t("dashboard.actions.stop")}
                       </button>
                     ) : (
                       <button
@@ -997,7 +1032,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                         }}
                         className="cursor-pointer rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-700 disabled:cursor-not-allowed disabled:opacity-40 dark:text-emerald-200"
                       >
-                        Start
+                        {t("dashboard.actions.start")}
                       </button>
                     )}
                     <button
@@ -1008,7 +1043,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                       }}
                       className="cursor-pointer rounded-lg border border-vp-border-strong bg-vp-surface-muted px-3 py-1.5 text-xs font-medium text-vp-text-secondary"
                     >
-                      Open Console
+                      {t("dashboard.actions.open_console")}
                     </button>
                   </div>
                 </div>
@@ -1021,10 +1056,14 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
             <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-vp-muted">
               <div className="flex items-center gap-2">
                 <span>
-                  Page {data.page} of {data.total_pages} ({data.total} servers)
+                  {t("dashboard.pagination.summary", {
+                    page: data.page,
+                    totalPages: data.total_pages,
+                    total: formatNumber(data.total),
+                  })}
                 </span>
                 <select
-                  aria-label="Items per page"
+                  aria-label={t("dashboard.pagination.per_page_aria")}
                   value={pageSize}
                   onChange={(e) => {
                     setPageSize(Number.parseInt(e.target.value, 10));
@@ -1032,9 +1071,9 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                   }}
                   className="rounded border border-vp-border-strong bg-vp-surface px-2 py-1 text-vp-text-secondary"
                 >
-                  <option value={10}>10 / page</option>
-                  <option value={20}>20 / page</option>
-                  <option value={50}>50 / page</option>
+                  <option value={10}>{t("dashboard.pagination.per_page_option", { count: 10 })}</option>
+                  <option value={20}>{t("dashboard.pagination.per_page_option", { count: 20 })}</option>
+                  <option value={50}>{t("dashboard.pagination.per_page_option", { count: 50 })}</option>
                 </select>
               </div>
               <div className="flex items-center gap-2">
@@ -1044,7 +1083,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                   className="rounded-lg border border-vp-border-strong bg-vp-surface px-3 py-1 text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
                 >
-                  Previous
+                  {t("dashboard.pagination.previous")}
                 </button>
                 <button
                   type="button"
@@ -1052,7 +1091,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                   onClick={() => setPage((p) => Math.min(data.total_pages, p + 1))}
                   className="rounded-lg border border-vp-border-strong bg-vp-surface px-3 py-1 text-vp-text-secondary hover:bg-vp-elevated disabled:opacity-40"
                 >
-                  Next
+                  {t("dashboard.pagination.next")}
                 </button>
               </div>
             </div>

@@ -1,4 +1,9 @@
+import { hasTranslationKey, type TranslateFn, type TranslationParams } from "../i18n/index.ts";
 import type { JvmFlagsPreset } from "../types/server";
+
+function tr(t: TranslateFn | undefined, key: string, fallback: string, params?: TranslationParams): string {
+  return t && hasTranslationKey(key) ? t(key, params) : fallback;
+}
 
 export const MIN_JVM_HEADROOM_MB = 512;
 export const MAX_JVM_HEADROOM_MB = 4096;
@@ -71,8 +76,25 @@ export const JVM_PRESET_OPTIONS: ReadonlyArray<JvmPresetMetadata> = [
   },
 ];
 
-export function getJvmPresetMeta(preset: JvmFlagsPreset): JvmPresetMetadata {
-  return JVM_PRESET_OPTIONS.find((item) => item.value === preset) ?? JVM_PRESET_OPTIONS[0];
+export function getJvmPresetMeta(preset: JvmFlagsPreset, t?: TranslateFn): JvmPresetMetadata {
+  const base = JVM_PRESET_OPTIONS.find((item) => item.value === preset) ?? JVM_PRESET_OPTIONS[0];
+  if (!t) {
+    return base;
+  }
+  const p = `server.jvm_presets.${base.value}`;
+  return {
+    ...base,
+    label: tr(t, `${p}.label`, base.label),
+    badgeLabel: base.badgeLabel ? tr(t, `${p}.badge_label`, base.badgeLabel) : "",
+    summary: tr(t, `${p}.summary`, base.summary),
+    gcType: tr(t, `${p}.gc_type`, base.gcType),
+    javaAndMc: tr(t, `${p}.java_and_mc`, base.javaAndMc),
+    bestFor: tr(t, `${p}.best_for`, base.bestFor),
+  };
+}
+
+export function getJvmPresetOptions(t?: TranslateFn): ReadonlyArray<JvmPresetMetadata> {
+  return JVM_PRESET_OPTIONS.map((item) => getJvmPresetMeta(item.value, t));
 }
 
 export function isPreAllocatedJvmPreset(preset: JvmFlagsPreset): boolean {
@@ -98,6 +120,7 @@ export function parseImageJavaMajor(image: string): number | null {
 export function isJvmPresetCompatibleWithImage(
   preset: JvmFlagsPreset,
   image: string,
+  t?: TranslateFn,
 ): { compatible: boolean; reason: string | null } {
   const major = parseImageJavaMajor(image);
   if (major === null) {
@@ -106,15 +129,21 @@ export function isJvmPresetCompatibleWithImage(
   if (preset === "meowice" && major < 17) {
     return {
       compatible: false,
-      reason:
+      reason: tr(
+        t,
+        "server.jvm_presets.errors.meowice_java17",
         "MeowIce Flags require Java 17+ (MC 1.18+). Switch Java Runtime to Java 17/21/Latest or choose Aikar's Flags.",
+      ),
     };
   }
   if (preset === "meowice_zgc" && major < 21) {
     return {
       compatible: false,
-      reason:
+      reason: tr(
+        t,
+        "server.jvm_presets.errors.meowice_zgc_java21",
         "Generational ZGC (MeowIce) requires Java 21+ (MC 1.20.5+). Switch Java Runtime to Java 21/Latest or choose MeowIce/Aikar's Flags.",
+      ),
     };
   }
   return { compatible: true, reason: null };
@@ -151,27 +180,38 @@ export function getRecommendedJvmPreset(params: {
   return "aikar";
 }
 
-export function getJvmPresetWarnings(params: {
-  preset: JvmFlagsPreset;
-  memoryMb: number;
-  image: string;
-  hostCpuCores?: number | null;
-  hostArch?: string | null;
-}): { hardError: string | null; softWarnings: string[] } {
+export function getJvmPresetWarnings(
+  params: {
+    preset: JvmFlagsPreset;
+    memoryMb: number;
+    image: string;
+    hostCpuCores?: number | null;
+    hostArch?: string | null;
+  },
+  t?: TranslateFn,
+): { hardError: string | null; softWarnings: string[] } {
   const { preset, memoryMb, image, hostCpuCores, hostArch } = params;
-  const compat = isJvmPresetCompatibleWithImage(preset, image);
+  const compat = isJvmPresetCompatibleWithImage(preset, image, t);
   const hardError = compat.compatible ? null : compat.reason;
   const softWarnings: string[] = [];
 
   if (preset === "aikar" || preset === "meowice") {
     if (memoryMb > 0 && memoryMb < 4096) {
       softWarnings.push(
-        "Under 4 GB RAM, Default (Standard JVM) is usually sufficient and avoids pre-allocating the full heap.",
+        tr(
+          t,
+          "server.jvm_presets.warnings.under_4gb",
+          "Under 4 GB RAM, Default (Standard JVM) is usually sufficient and avoids pre-allocating the full heap.",
+        ),
       );
     }
     if (preset === "aikar" && memoryMb > 16384) {
       softWarnings.push(
-        "For large heaps (> 16 GB), G1GC pause times can grow. Consider Generational ZGC on Java 21+ if you have 8+ CPU cores.",
+        tr(
+          t,
+          "server.jvm_presets.warnings.aikar_over_16gb",
+          "For large heaps (> 16 GB), G1GC pause times can grow. Consider Generational ZGC on Java 21+ if you have 8+ CPU cores.",
+        ),
       );
     }
   }
@@ -179,22 +219,39 @@ export function getJvmPresetWarnings(params: {
   if (preset === "meowice_zgc") {
     if (memoryMb > 0 && memoryMb < 16384) {
       softWarnings.push(
-        "Generational ZGC is designed for large heaps (16–32 GB+) and reserves ~2 GB headroom via SoftMaxHeapSize. MeowIce Flags (G1GC) is usually faster below 16 GB.",
+        tr(
+          t,
+          "server.jvm_presets.warnings.zgc_under_16gb",
+          "Generational ZGC is designed for large heaps (16–32 GB+) and reserves ~2 GB headroom via SoftMaxHeapSize. MeowIce Flags (G1GC) is usually faster below 16 GB.",
+        ),
       );
     }
     if (hostCpuCores !== null && hostCpuCores !== undefined && hostCpuCores < 8) {
       softWarnings.push(
-        `Host reports ${hostCpuCores} CPU cores. ZGC runs concurrent GC threads and can be slower than G1GC on hosts with fewer than 8 CPU cores.`,
+        tr(
+          t,
+          "server.jvm_presets.warnings.zgc_low_cores",
+          `Host reports ${hostCpuCores} CPU cores. ZGC runs concurrent GC threads and can be slower than G1GC on hosts with fewer than 8 CPU cores.`,
+          { cores: hostCpuCores },
+        ),
       );
     }
     softWarnings.push(
-      "Requires itzg/minecraft-server 2026.11.0+ (or :latest). Older cached images ignore USE_MEOWICE_ZGC_FLAGS and fall back to G1GC.",
+      tr(
+        t,
+        "server.jvm_presets.warnings.zgc_itzg_version",
+        "Requires itzg/minecraft-server 2026.11.0+ (or :latest). Older cached images ignore USE_MEOWICE_ZGC_FLAGS and fall back to G1GC.",
+      ),
     );
   }
 
   if ((preset === "meowice" || preset === "meowice_zgc") && isArm64Arch(hostArch)) {
     softWarnings.push(
-      "ARM64 host detected: itzg automatically disables x86-only flags, though a few minor SIMD flags may behave differently than on x86_64. If startup fails, switch to Aikar's Flags.",
+      tr(
+        t,
+        "server.jvm_presets.warnings.arm64",
+        "ARM64 host detected: itzg automatically disables x86-only flags, though a few minor SIMD flags may behave differently than on x86_64. If startup fails, switch to Aikar's Flags.",
+      ),
     );
   }
 

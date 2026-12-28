@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n/I18nContext";
 import type { JvmFlagsPreset, RuntimeState, ServerOverviewMetrics } from "../types/server";
 import { isPreAllocatedJvmPreset } from "../utils/jvmPresets";
 
@@ -45,6 +46,7 @@ export function ServerRamCell({
   jvmFlagsPreset,
   metrics,
 }: ServerRamCellProps) {
+  const { t } = useI18n();
   const preAllocated = isPreAllocatedJvmPreset(jvmFlagsPreset);
   const isRunning = runtimeState === "running" || runtimeState === "starting";
 
@@ -75,7 +77,7 @@ export function ServerRamCell({
       </span>
       <div
         role="progressbar"
-        aria-label="Server RAM usage"
+        aria-label={t("dashboard.ram_cell.aria")}
         aria-valuenow={Math.round(percent)}
         aria-valuemin={0}
         aria-valuemax={100}

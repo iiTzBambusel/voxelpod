@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useI18n } from "../i18n/I18nContext";
 import type { RuntimeState, ServerOverviewMetrics } from "../types/server";
 
 interface ServerPlayersCellProps {
@@ -31,6 +32,7 @@ function detectPopoverHintMode(): "hint" | "auto" {
 const POPOVER_MODE = detectPopoverHintMode();
 
 export function ServerPlayersCell({ runtimeState, metrics }: ServerPlayersCellProps) {
+  const { t } = useI18n();
   const reactId = useId();
   const safeId = reactId.replace(/[^a-zA-Z0-9_-]/g, "");
   const tooltipId = `player-tooltip-${safeId}`;
@@ -227,13 +229,17 @@ export function ServerPlayersCell({ runtimeState, metrics }: ServerPlayersCellPr
         className="vp-player-tooltip z-50 max-w-xs rounded-xl border border-vp-border-strong bg-vp-surface px-3 py-2 text-xs text-vp-text shadow-xl"
       >
         <p className="mb-1 text-[11px] font-semibold text-vp-muted">
-          Online Players ({online})
+          {t("dashboard.players_cell.online_title", { count: online })}
         </p>
         <ul className="space-y-0.5 font-mono text-xs text-vp-text-secondary">
           {visibleNames.map((playerName) => (
             <li key={playerName}>{playerName}</li>
           ))}
-          {remaining > 0 && <li className="text-vp-muted">+{remaining} more</li>}
+          {remaining > 0 && (
+            <li className="text-vp-muted">
+              {t("dashboard.players_cell.more", { count: remaining })}
+            </li>
+          )}
         </ul>
       </div>
     </span>

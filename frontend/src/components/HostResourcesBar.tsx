@@ -1,15 +1,10 @@
+import { useI18n } from "../i18n/I18nContext";
+import { renderRichText } from "../i18n/richText";
 import type { HostResourcesResponse } from "../types/server";
 import { formatBytes } from "../utils/format";
 
 interface HostResourcesBarProps {
   resources: HostResourcesResponse | null;
-}
-
-function formatGb(mb: number | null): string {
-  if (mb === null || !Number.isFinite(mb)) {
-    return "N/A";
-  }
-  return `${(mb / 1024).toFixed(1)} GB`;
 }
 
 function barColor(percent: number, warnAt = 80, critAt = 95): string {
@@ -23,8 +18,17 @@ function barColor(percent: number, warnAt = 80, critAt = 95): string {
 }
 
 export function HostResourcesBar({ resources }: HostResourcesBarProps) {
+  const { locale, t, formatNumber } = useI18n();
+
   if (!resources || !resources.available) {
     return null;
+  }
+
+  function formatGb(mb: number | null): string {
+    if (mb === null || !Number.isFinite(mb)) {
+      return t("dashboard.host.na");
+    }
+    return `${formatNumber(mb / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GB`;
   }
 
   const cpuPct = Math.min(100, Math.max(0, resources.cpu_percent));
@@ -35,16 +39,18 @@ export function HostResourcesBar({ resources }: HostResourcesBarProps) {
   const allocPct = Math.max(0, resources.running_allocated_percent ?? 0);
 
   return (
-    <section aria-label="Host System Resources" className="space-y-2.5">
+    <section aria-label={t("dashboard.host.section_aria")} className="space-y-2.5">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <div className="rounded-xl border border-vp-border bg-vp-surface p-3.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-medium text-vp-muted">Host CPU (All Processes)</span>
-            <span className="font-mono font-semibold text-vp-text">{cpuPct.toFixed(1)}%</span>
+            <span className="font-medium text-vp-muted">{t("dashboard.host.cpu_title")}</span>
+            <span className="font-mono font-semibold text-vp-text">
+              {formatNumber(cpuPct, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
+            </span>
           </div>
           <div
             role="progressbar"
-            aria-label="Host CPU utilization"
+            aria-label={t("dashboard.host.cpu_aria")}
             aria-valuenow={Math.round(cpuPct)}
             aria-valuemin={0}
             aria-valuemax={100}
@@ -56,21 +62,21 @@ export function HostResourcesBar({ resources }: HostResourcesBarProps) {
             />
           </div>
           <p className="mt-1.5 text-[11px] text-vp-subtle">
-            {resources.cpu_cores} CPU {resources.cpu_cores === 1 ? "core" : "cores"} available
+            {t("dashboard.host.cpu_cores", { count: resources.cpu_cores })}
           </p>
         </div>
 
         <div className="rounded-xl border border-vp-border bg-vp-surface p-3.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-medium text-vp-muted">Host RAM (All Processes)</span>
+            <span className="font-medium text-vp-muted">{t("dashboard.host.ram_title")}</span>
             <span className="font-mono font-semibold text-vp-text">
               {formatGb(resources.memory_used_mb)} / {formatGb(resources.memory_total_mb)} (
-              {memPct.toFixed(1)}%)
+              {formatNumber(memPct, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%)
             </span>
           </div>
           <div
             role="progressbar"
-            aria-label="Host RAM utilization"
+            aria-label={t("dashboard.host.ram_aria")}
             aria-valuenow={Math.round(memPct)}
             aria-valuemin={0}
             aria-valuemax={100}
@@ -82,23 +88,25 @@ export function HostResourcesBar({ resources }: HostResourcesBarProps) {
             />
           </div>
           <p className="mt-1.5 text-[11px] text-vp-subtle">
-            {formatGb(resources.memory_available_mb)} available · MC allocated:{" "}
-            {formatGb(resources.allocated_running_memory_mb)} running
+            {t("dashboard.host.ram_detail", {
+              available: formatGb(resources.memory_available_mb),
+              allocated: formatGb(resources.allocated_running_memory_mb),
+            })}
           </p>
         </div>
 
         <div className="rounded-xl border border-vp-border bg-vp-surface p-3.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-medium text-vp-muted">Host Disk (Data Volume)</span>
+            <span className="font-medium text-vp-muted">{t("dashboard.host.disk_title")}</span>
             <span className="font-mono font-semibold text-vp-text">
               {hasDisk
-                ? `${formatBytes(resources.disk_used_bytes)} / ${formatBytes(resources.disk_total_bytes)} (${diskPct.toFixed(1)}%)`
-                : "N/A"}
+                ? `${formatBytes(resources.disk_used_bytes, locale)} / ${formatBytes(resources.disk_total_bytes, locale)} (${formatNumber(diskPct, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%)`
+                : t("dashboard.host.na")}
             </span>
           </div>
           <div
             role="progressbar"
-            aria-label="Host disk utilization"
+            aria-label={t("dashboard.host.disk_aria")}
             aria-valuenow={Math.round(diskPct)}
             aria-valuemin={0}
             aria-valuemax={100}
@@ -111,8 +119,10 @@ export function HostResourcesBar({ resources }: HostResourcesBarProps) {
           </div>
           <p className="mt-1.5 text-[11px] text-vp-subtle">
             {hasDisk
-              ? `${formatBytes(resources.disk_free_bytes)} free for servers & backups`
-              : "Disk metrics unavailable"}
+              ? t("dashboard.host.disk_free", {
+                  free: formatBytes(resources.disk_free_bytes, locale),
+                })
+              : t("dashboard.host.disk_unavailable")}
           </p>
         </div>
       </div>
@@ -126,13 +136,18 @@ export function HostResourcesBar({ resources }: HostResourcesBarProps) {
               : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200"
           }`}
         >
-          <span className="font-semibold">RAM Overcommit Warning:</span> Running Minecraft servers
-          are allocated{" "}
-          <span className="font-mono font-semibold">
-            {resources.allocated_running_memory_mb} MB ({allocPct.toFixed(1)}%)
-          </span>{" "}
-          of {resources.memory_total_mb} MB host RAM (threshold{" "}
-          {resources.warning_threshold_percent}%).
+          <span className="font-semibold">{t("dashboard.host.overcommit_title")}</span>{" "}
+          {renderRichText(
+            t("dashboard.host.overcommit_body", {
+              allocated: resources.allocated_running_memory_mb,
+              percent: formatNumber(allocPct, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+              total: resources.memory_total_mb ?? 0,
+              threshold: resources.warning_threshold_percent,
+            }),
+            {
+              highlight: (content) => <span className="font-mono font-semibold">{content}</span>,
+            },
+          )}
         </div>
       )}
     </section>
