@@ -49,7 +49,7 @@ jobs:
         run: pytest backend/tests -m "not integration"
 
   frontend:
-    name: Frontend (Lint, Typecheck, Tests, Build)
+    name: Frontend (Lint, Typecheck, Build)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
