@@ -6,7 +6,7 @@ This chapter covers global dashboard configuration, the append-only audit log, r
 
 Open **Account Menu → Settings** to manage global VoxelPod options across five categories:
 
-1. **General** — Switch between **Light**, **Dark**, and **System** appearance themes.
+1. **General** — Switch between **Light**, **Dark**, and **System** appearance themes, and choose the interface **Language** (**Auto (Browser)**, **English**, or **Deutsch**; also available as a compact `EN | DE` switcher on the Setup and Login screens).
 2. **Security** — Enable or manage optional **Two-Factor Authentication (2FA)** via TOTP authenticator apps and single-use recovery codes.
 3. **Integrations** — Add, verify, or remove your **CurseForge API Key** (stored encrypted with AES-256-GCM) to unlock CurseForge modpack search and deployment.
 4. **Logs & Audit** — Configure **Audit Log Retention** (`1–3650` days, default `90`) and **System Log Retention** (`0–3650` days, default `30`, `0` disables auto-deletion), or download rotated VoxelPod application logs for troubleshooting.
