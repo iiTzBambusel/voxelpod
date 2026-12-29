@@ -8,6 +8,7 @@ export type AuditCategory =
   | "player"
   | "files"
   | "mods"
+  | "datapacks"
   | "webhook"
   | "settings"
   | "security";

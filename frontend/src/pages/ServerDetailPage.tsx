@@ -12,6 +12,7 @@ import { renderRichText } from "../i18n/richText";
 import { BackupsPanel } from "../components/BackupsPanel";
 import { ConfigEditorPanel } from "../components/ConfigEditorPanel";
 import { ConsolePanel } from "../components/ConsolePanel";
+import { DatapacksPanel } from "../components/DatapacksPanel";
 import { DeleteServerModal } from "../components/DeleteServerModal";
 import { EditServerModal } from "../components/EditServerModal";
 import { FilesPanel } from "../components/FilesPanel";
@@ -59,21 +60,38 @@ export function ServerDetailPage({
     projectedPercent: number;
   } | null>(null);
   const [activeTab, setActiveTab] = useState<
-    "console" | "players" | "files" | "mods" | "config" | "backups" | "schedules" | "webhooks"
+    | "console"
+    | "players"
+    | "files"
+    | "mods"
+    | "datapacks"
+    | "config"
+    | "backups"
+    | "schedules"
+    | "webhooks"
   >("console");
   const [focusConfigKey, setFocusConfigKey] = useState<string | null>(null);
   const [configReturnTab, setConfigReturnTab] = useState<
-    "console" | "players" | "files" | "mods" | "backups" | "schedules" | "webhooks" | null
+    | "console"
+    | "players"
+    | "files"
+    | "mods"
+    | "datapacks"
+    | "backups"
+    | "schedules"
+    | "webhooks"
+    | null
   >(null);
 
   const RETURN_TAB_LABELS: Record<
-    "console" | "players" | "files" | "mods" | "backups" | "schedules" | "webhooks",
+    "console" | "players" | "files" | "mods" | "datapacks" | "backups" | "schedules" | "webhooks",
     string
   > = {
     console: t("server.detail.tab_console"),
     players: t("server.detail.tab_players"),
     files: t("server.detail.tab_files"),
     mods: t("server.detail.tab_mods"),
+    datapacks: t("server.detail.tab_datapacks"),
     backups: t("server.detail.tab_backups"),
     schedules: t("server.detail.tab_schedules"),
     webhooks: t("server.detail.tab_webhooks"),
@@ -438,6 +456,7 @@ export function ServerDetailPage({
             { id: "players", labelKey: "server.detail.tab_players" },
             { id: "files", labelKey: "server.detail.tab_files" },
             ...(modsEligible ? [{ id: "mods" as const, labelKey: "server.detail.tab_mods" }] : []),
+            { id: "datapacks", labelKey: "server.detail.tab_datapacks" },
             { id: "config", labelKey: "server.detail.tab_config" },
             { id: "backups", labelKey: "server.detail.tab_backups" },
             { id: "schedules", labelKey: "server.detail.tab_schedules" },
@@ -455,7 +474,7 @@ export function ServerDetailPage({
                 setConfigReturnTab(null);
               }
             }}
-            className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors ${
+            className={`shrink-0 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors ${
               activeTab === tab.id
                 ? "bg-vp-accent text-white"
                 : "text-vp-muted hover:bg-vp-elevated hover:text-vp-text"
@@ -542,6 +561,19 @@ export function ServerDetailPage({
             onOpenFiles={() => setActiveTab("files")}
             onOpenSettings={() => onOpenSettings?.()}
             onModsChanged={() => void loadServer(true)}
+          />
+        </div>
+      )}
+
+      {activeTab === "datapacks" && (
+        <div role="tabpanel">
+          <DatapacksPanel
+            serverId={server.id}
+            runtimeState={server.runtime_state}
+            activeOperation={server.active_operation}
+            onOpenFiles={() => setActiveTab("files")}
+            onOpenSettings={() => onOpenSettings?.()}
+            onDatapacksChanged={() => void loadServer(true)}
           />
         </div>
       )}

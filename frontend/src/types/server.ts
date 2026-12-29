@@ -21,7 +21,8 @@ export type ActiveOperation =
   | "backing_up"
   | "restoring"
   | "deleting"
-  | "managing_mods";
+  | "managing_mods"
+  | "managing_datapacks";
 
 export interface Server {
   id: string;

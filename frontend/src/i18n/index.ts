@@ -3,6 +3,7 @@ import enAuth from "./locales/en/auth.json" with { type: "json" };
 import enBackups from "./locales/en/backups.json" with { type: "json" };
 import enCommon from "./locales/en/common.json" with { type: "json" };
 import enDashboard from "./locales/en/dashboard.json" with { type: "json" };
+import enDatapacks from "./locales/en/datapacks.json" with { type: "json" };
 import enDocs from "./locales/en/docs.json" with { type: "json" };
 import enErrors from "./locales/en/errors.json" with { type: "json" };
 import enFiles from "./locales/en/files.json" with { type: "json" };
@@ -18,6 +19,7 @@ import deAuth from "./locales/de/auth.json" with { type: "json" };
 import deBackups from "./locales/de/backups.json" with { type: "json" };
 import deCommon from "./locales/de/common.json" with { type: "json" };
 import deDashboard from "./locales/de/dashboard.json" with { type: "json" };
+import deDatapacks from "./locales/de/datapacks.json" with { type: "json" };
 import deDocs from "./locales/de/docs.json" with { type: "json" };
 import deErrors from "./locales/de/errors.json" with { type: "json" };
 import deFiles from "./locales/de/files.json" with { type: "json" };
@@ -54,6 +56,7 @@ export const RAW_LOCALES = {
     common: enCommon,
     auth: enAuth,
     dashboard: enDashboard,
+    datapacks: enDatapacks,
     server: enServer,
     modpacks: enModpacks,
     mods: enMods,
@@ -70,6 +73,7 @@ export const RAW_LOCALES = {
     common: deCommon,
     auth: deAuth,
     dashboard: deDashboard,
+    datapacks: deDatapacks,
     server: deServer,
     modpacks: deModpacks,
     mods: deMods,
@@ -88,6 +92,7 @@ const EN_MESSAGES = {
   ...prefixNamespace("common", enCommon),
   ...prefixNamespace("auth", enAuth),
   ...prefixNamespace("dashboard", enDashboard),
+  ...prefixNamespace("datapacks", enDatapacks),
   ...prefixNamespace("server", enServer),
   ...prefixNamespace("modpacks", enModpacks),
   ...prefixNamespace("mods", enMods),
@@ -108,6 +113,7 @@ const DE_MESSAGES: Record<string, string> = {
   ...prefixNamespace("common", deCommon),
   ...prefixNamespace("auth", deAuth),
   ...prefixNamespace("dashboard", deDashboard),
+  ...prefixNamespace("datapacks", deDatapacks),
   ...prefixNamespace("server", deServer),
   ...prefixNamespace("modpacks", deModpacks),
   ...prefixNamespace("mods", deMods),

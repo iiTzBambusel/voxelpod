@@ -49,6 +49,7 @@
   "operations.restoring": "Restoring...",
   "operations.deleting": "Deleting...",
   "operations.managing_mods": "Managing mods...",
+  "operations.managing_datapacks": "Managing datapacks...",
   "actions.save": "Save",
   "actions.cancel": "Cancel",
   "actions.delete": "Delete",
