@@ -7,6 +7,7 @@ export type AuditCategory =
   | "schedule"
   | "player"
   | "files"
+  | "mods"
   | "webhook"
   | "settings"
   | "security";

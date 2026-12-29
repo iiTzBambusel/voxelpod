@@ -92,6 +92,9 @@ async def update_curseforge_settings(
         updated_at = row.updated_at if row is not None else None
 
     modpack_hub.invalidate_platform("curseforge")
+    mods_catalog = getattr(request.app.state, "mods_catalog", None)
+    if mods_catalog is not None:
+        mods_catalog.invalidate_platform("curseforge")
     return CurseForgeSettingsStatus(configured=True, updated_at=updated_at)
 
 
@@ -128,6 +131,9 @@ async def delete_curseforge_settings(
         await db.commit()
 
     modpack_hub.invalidate_platform("curseforge")
+    mods_catalog = getattr(request.app.state, "mods_catalog", None)
+    if mods_catalog is not None:
+        mods_catalog.invalidate_platform("curseforge")
     return CurseForgeSettingsStatus(configured=False, updated_at=None)
 
 

@@ -15,6 +15,7 @@ import { ConsolePanel } from "../components/ConsolePanel";
 import { DeleteServerModal } from "../components/DeleteServerModal";
 import { EditServerModal } from "../components/EditServerModal";
 import { FilesPanel } from "../components/FilesPanel";
+import { ModsPanel } from "../components/ModsPanel";
 import { PlayersPanel } from "../components/PlayersPanel";
 import { ResourceStatsBar } from "../components/ResourceStatsBar";
 import { SchedulesPanel } from "../components/SchedulesPanel";
@@ -25,12 +26,14 @@ import { WebhooksPanel } from "../components/WebhooksPanel";
 import type { HostMemorySummary, Server, ServerMetaResponse } from "../types/server";
 import { formatServerType, resolveDisplayVersion } from "../utils/format";
 import { getJvmPresetMeta } from "../utils/jvmPresets";
+import { isServerEligibleForMods } from "../utils/mods";
 
 interface ServerDetailPageProps {
   serverId: string;
   onBack: () => void;
   onOpenAudit?: (serverId: string) => void;
   onOpenDocs?: (path: string) => void;
+  onOpenSettings?: () => void;
 }
 
 export function ServerDetailPage({
@@ -38,6 +41,7 @@ export function ServerDetailPage({
   onBack,
   onOpenAudit,
   onOpenDocs,
+  onOpenSettings,
 }: ServerDetailPageProps) {
   const { t } = useI18n();
   const [server, setServer] = useState<Server | null>(null);
@@ -55,20 +59,21 @@ export function ServerDetailPage({
     projectedPercent: number;
   } | null>(null);
   const [activeTab, setActiveTab] = useState<
-    "console" | "players" | "files" | "config" | "backups" | "schedules" | "webhooks"
+    "console" | "players" | "files" | "mods" | "config" | "backups" | "schedules" | "webhooks"
   >("console");
   const [focusConfigKey, setFocusConfigKey] = useState<string | null>(null);
   const [configReturnTab, setConfigReturnTab] = useState<
-    "console" | "players" | "files" | "backups" | "schedules" | "webhooks" | null
+    "console" | "players" | "files" | "mods" | "backups" | "schedules" | "webhooks" | null
   >(null);
 
   const RETURN_TAB_LABELS: Record<
-    "console" | "players" | "files" | "backups" | "schedules" | "webhooks",
+    "console" | "players" | "files" | "mods" | "backups" | "schedules" | "webhooks",
     string
   > = {
     console: t("server.detail.tab_console"),
     players: t("server.detail.tab_players"),
     files: t("server.detail.tab_files"),
+    mods: t("server.detail.tab_mods"),
     backups: t("server.detail.tab_backups"),
     schedules: t("server.detail.tab_schedules"),
     webhooks: t("server.detail.tab_webhooks"),
@@ -106,6 +111,14 @@ export function ServerDetailPage({
   useEffect(() => {
     void loadServer(false);
   }, [loadServer]);
+
+  const modsEligible = server ? isServerEligibleForMods(server) : false;
+
+  useEffect(() => {
+    if (server && !modsEligible && activeTab === "mods") {
+      setActiveTab("console");
+    }
+  }, [server, modsEligible, activeTab]);
 
   useEffect(() => {
     if (!server || server.active_operation === "none") {
@@ -424,6 +437,7 @@ export function ServerDetailPage({
             { id: "console", labelKey: "server.detail.tab_console" },
             { id: "players", labelKey: "server.detail.tab_players" },
             { id: "files", labelKey: "server.detail.tab_files" },
+            ...(modsEligible ? [{ id: "mods" as const, labelKey: "server.detail.tab_mods" }] : []),
             { id: "config", labelKey: "server.detail.tab_config" },
             { id: "backups", labelKey: "server.detail.tab_backups" },
             { id: "schedules", labelKey: "server.detail.tab_schedules" },
@@ -515,6 +529,19 @@ export function ServerDetailPage({
               setActiveTab("config");
             }}
             onOpenDocs={onOpenDocs}
+          />
+        </div>
+      )}
+
+      {activeTab === "mods" && modsEligible && (
+        <div role="tabpanel">
+          <ModsPanel
+            serverId={server.id}
+            runtimeState={server.runtime_state}
+            activeOperation={server.active_operation}
+            onOpenFiles={() => setActiveTab("files")}
+            onOpenSettings={() => onOpenSettings?.()}
+            onModsChanged={() => void loadServer(true)}
           />
         </div>
       )}

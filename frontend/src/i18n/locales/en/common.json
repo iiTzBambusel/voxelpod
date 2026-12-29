@@ -48,6 +48,7 @@
   "operations.backing_up": "Backing up...",
   "operations.restoring": "Restoring...",
   "operations.deleting": "Deleting...",
+  "operations.managing_mods": "Managing mods...",
   "actions.save": "Save",
   "actions.cancel": "Cancel",
   "actions.delete": "Delete",

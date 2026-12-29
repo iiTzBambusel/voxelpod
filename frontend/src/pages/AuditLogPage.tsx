@@ -23,6 +23,7 @@ const CATEGORY_VALUES: AuditCategory[] = [
   "schedule",
   "player",
   "files",
+  "mods",
   "webhook",
   "settings",
 ];

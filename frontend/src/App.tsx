@@ -385,6 +385,7 @@ export default function App() {
             onBack={() => navigate("/")}
             onOpenAudit={(id) => navigate(`/audit?server=${encodeURIComponent(id)}`)}
             onOpenDocs={(docPath) => navigate(docPath, { fromHelpLink: true })}
+            onOpenSettings={() => navigate("/settings")}
           />
         )}
       </main>

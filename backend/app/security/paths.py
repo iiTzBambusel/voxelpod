@@ -27,6 +27,7 @@ FORBIDDEN_HOST_DATA_DIRS: frozenset[str] = frozenset(
 _SERVER_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{2,47}$")
 _IMPORT_ID_RE = re.compile(r"^imp_[a-f0-9]{16}$")
 _WEBHOOK_ID_RE = re.compile(r"^whk_[a-f0-9]{12}$")
+_MOD_RECORD_ID_RE = re.compile(r"^mod_[a-f0-9]{12}$")
 _SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
 
@@ -108,6 +109,13 @@ def validate_webhook_id(webhook_id: str) -> str:
     if not _WEBHOOK_ID_RE.fullmatch(webhook_id):
         raise PathSecurityError("Invalid webhook_id format.")
     return webhook_id
+
+
+def validate_mod_record_id(mod_id: str) -> str:
+    """Validate a managed server mod record identifier."""
+    if not _MOD_RECORD_ID_RE.fullmatch(mod_id):
+        raise PathSecurityError("Invalid mod_id format.")
+    return mod_id
 
 
 def resolve_within_root(

@@ -7,6 +7,7 @@ import enDocs from "./locales/en/docs.json" with { type: "json" };
 import enErrors from "./locales/en/errors.json" with { type: "json" };
 import enFiles from "./locales/en/files.json" with { type: "json" };
 import enModpacks from "./locales/en/modpacks.json" with { type: "json" };
+import enMods from "./locales/en/mods.json" with { type: "json" };
 import enPlayers from "./locales/en/players.json" with { type: "json" };
 import enServer from "./locales/en/server.json" with { type: "json" };
 import enSettings from "./locales/en/settings.json" with { type: "json" };
@@ -21,6 +22,7 @@ import deDocs from "./locales/de/docs.json" with { type: "json" };
 import deErrors from "./locales/de/errors.json" with { type: "json" };
 import deFiles from "./locales/de/files.json" with { type: "json" };
 import deModpacks from "./locales/de/modpacks.json" with { type: "json" };
+import deMods from "./locales/de/mods.json" with { type: "json" };
 import dePlayers from "./locales/de/players.json" with { type: "json" };
 import deServer from "./locales/de/server.json" with { type: "json" };
 import deSettings from "./locales/de/settings.json" with { type: "json" };
@@ -54,6 +56,7 @@ export const RAW_LOCALES = {
     dashboard: enDashboard,
     server: enServer,
     modpacks: enModpacks,
+    mods: enMods,
     backups: enBackups,
     files: enFiles,
     players: enPlayers,
@@ -69,6 +72,7 @@ export const RAW_LOCALES = {
     dashboard: deDashboard,
     server: deServer,
     modpacks: deModpacks,
+    mods: deMods,
     backups: deBackups,
     files: deFiles,
     players: dePlayers,
@@ -86,6 +90,7 @@ const EN_MESSAGES = {
   ...prefixNamespace("dashboard", enDashboard),
   ...prefixNamespace("server", enServer),
   ...prefixNamespace("modpacks", enModpacks),
+  ...prefixNamespace("mods", enMods),
   ...prefixNamespace("backups", enBackups),
   ...prefixNamespace("files", enFiles),
   ...prefixNamespace("players", enPlayers),
@@ -105,6 +110,7 @@ const DE_MESSAGES: Record<string, string> = {
   ...prefixNamespace("dashboard", deDashboard),
   ...prefixNamespace("server", deServer),
   ...prefixNamespace("modpacks", deModpacks),
+  ...prefixNamespace("mods", deMods),
   ...prefixNamespace("backups", deBackups),
   ...prefixNamespace("files", deFiles),
   ...prefixNamespace("players", dePlayers),

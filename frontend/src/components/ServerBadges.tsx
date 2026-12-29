@@ -58,6 +58,7 @@ const OPERATION_LABEL_KEYS: Record<Exclude<ActiveOperation, "none">, string> = {
   backing_up: "common.operations.backing_up",
   restoring: "common.operations.restoring",
   deleting: "common.operations.deleting",
+  managing_mods: "common.operations.managing_mods",
 };
 
 export function RuntimeStateBadge({
