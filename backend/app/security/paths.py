@@ -28,6 +28,7 @@ _SERVER_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{2,47}$")
 _IMPORT_ID_RE = re.compile(r"^imp_[a-f0-9]{16}$")
 _WEBHOOK_ID_RE = re.compile(r"^whk_[a-f0-9]{12}$")
 _MOD_RECORD_ID_RE = re.compile(r"^mod_[a-f0-9]{12}$")
+_DATAPACK_RECORD_ID_RE = re.compile(r"^dpk_[a-f0-9]{12}$")
 _SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
 
@@ -116,6 +117,13 @@ def validate_mod_record_id(mod_id: str) -> str:
     if not _MOD_RECORD_ID_RE.fullmatch(mod_id):
         raise PathSecurityError("Invalid mod_id format.")
     return mod_id
+
+
+def validate_datapack_record_id(datapack_id: str) -> str:
+    """Validate a managed server datapack record identifier."""
+    if not _DATAPACK_RECORD_ID_RE.fullmatch(datapack_id):
+        raise PathSecurityError("Invalid datapack_id format.")
+    return datapack_id
 
 
 def resolve_within_root(

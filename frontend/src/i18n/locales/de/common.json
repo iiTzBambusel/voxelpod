@@ -49,6 +49,7 @@
   "operations.restoring": "Wird wiederhergestellt...",
   "operations.deleting": "Wird gelöscht...",
   "operations.managing_mods": "Verwalte Mods...",
+  "operations.managing_datapacks": "Verwalte Datapacks...",
   "actions.save": "Speichern",
   "actions.cancel": "Abbrechen",
   "actions.delete": "Löschen",

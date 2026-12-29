@@ -23,6 +23,7 @@ from app.security.downloads import (
     sanitize_download_filename,
     validate_cdn_download_url,
     validate_expected_hashes,
+    verify_datapack_zip_structure,
     verify_zip_magic,
 )
 from app.security.paths import PathSecurityError, resolve_within_root
@@ -92,6 +93,7 @@ async def download_verified_file(
     temp_prefix: str = ".voxelpod-mod.tmp.",
     min_free_reserve_bytes: int = _DEFAULT_MIN_FREE_RESERVE_BYTES,
     require_zip_magic: bool = True,
+    verify_datapack_zip: bool = False,
     allowed_extensions: tuple[str, ...] = (".jar",),
     target_disk_filename: str | None = None,
 ) -> StagedDownload:
@@ -218,6 +220,13 @@ async def download_verified_file(
                         raise DownloadHashMismatchError(
                             f"Hash mismatch ({algo}) for downloaded file '{safe_filename}'."
                         )
+
+                if verify_datapack_zip:
+                    try:
+                        await asyncio.to_thread(verify_datapack_zip_structure, temp_path)
+                    except Exception:
+                        await asyncio.to_thread(_unlink_if_exists, temp_path)
+                        raise
 
                 return StagedDownload(
                     temp_path=temp_path,

@@ -109,6 +109,23 @@ class ErrorCode(StrEnum):
     MODS_UPSTREAM_ERROR = "mods.upstream_error"
     MODS_INSUFFICIENT_SPACE = "mods.insufficient_space"
 
+    # Server datapacks
+    DATAPACKS_VERSION_UNRESOLVED = "datapacks.version_unresolved"
+    DATAPACKS_INVALID_WORLD = "datapacks.invalid_world"
+    DATAPACKS_SERVER_BUSY = "datapacks.server_busy"
+    DATAPACKS_SERVER_MUST_BE_STOPPED = "datapacks.server_must_be_stopped"
+    DATAPACKS_NOT_FOUND = "datapacks.not_found"
+    DATAPACKS_VALIDATION_ERROR = "datapacks.validation_error"
+    DATAPACKS_CONFLICT = "datapacks.conflict"
+    DATAPACKS_DEPENDENTS_PRESENT = "datapacks.dependents_present"
+    DATAPACKS_API_KEY_MISSING = "datapacks.api_key_missing"
+    DATAPACKS_AUTH_FAILED = "datapacks.auth_failed"
+    DATAPACKS_DISTRIBUTION_BLOCKED = "datapacks.distribution_blocked"
+    DATAPACKS_DEPENDENCY_LIMIT = "datapacks.dependency_limit"
+    DATAPACKS_DOWNLOAD_FAILED = "datapacks.download_failed"
+    DATAPACKS_UPSTREAM_ERROR = "datapacks.upstream_error"
+    DATAPACKS_INSUFFICIENT_SPACE = "datapacks.insufficient_space"
+
     # Players
     PLAYERS_NOT_FOUND = "players.not_found"
     PLAYERS_AVATAR_NOT_FOUND = "players.avatar_not_found"

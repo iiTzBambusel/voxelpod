@@ -24,6 +24,7 @@ const CATEGORY_VALUES: AuditCategory[] = [
   "player",
   "files",
   "mods",
+  "datapacks",
   "webhook",
   "settings",
 ];

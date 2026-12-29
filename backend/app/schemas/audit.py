@@ -18,6 +18,7 @@ AuditCategory = Literal[
     "player",
     "files",
     "mods",
+    "datapacks",
     "webhook",
     "settings",
     "security",
