@@ -20,7 +20,8 @@ export type ActiveOperation =
   | "recreating"
   | "backing_up"
   | "restoring"
-  | "deleting";
+  | "deleting"
+  | "managing_mods";
 
 export interface Server {
   id: string;

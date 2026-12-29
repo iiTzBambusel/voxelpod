@@ -48,6 +48,7 @@
   "operations.backing_up": "Backup läuft...",
   "operations.restoring": "Wird wiederhergestellt...",
   "operations.deleting": "Wird gelöscht...",
+  "operations.managing_mods": "Verwalte Mods...",
   "actions.save": "Speichern",
   "actions.cancel": "Abbrechen",
   "actions.delete": "Löschen",
