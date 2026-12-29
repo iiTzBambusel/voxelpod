@@ -89,6 +89,7 @@ ActiveOperation = Literal[
     "restoring",
     "deleting",
     "managing_mods",
+    "managing_datapacks",
 ]
 
 ModpackPlatform = Literal["modrinth", "curseforge", "ftb"]

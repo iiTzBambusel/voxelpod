@@ -18,6 +18,7 @@ from app import __version__
 from app.api.audit import router as audit_router
 from app.api.auth import router as auth_router
 from app.api.backups import router as backups_router
+from app.api.datapacks import router as datapacks_router
 from app.api.files import router as files_router
 from app.api.health import router as health_router
 from app.api.imports import router as imports_router
@@ -41,6 +42,8 @@ from app.security.paths import PathSecurityError, ensure_data_directories, resol
 from app.security.rate_limit import AuthRateLimiter
 from app.services.audit import AuditService
 from app.services.backups import BackupManager
+from app.services.datapacks_catalog import DatapacksCatalogService
+from app.services.datapacks_manager import DatapacksManager
 from app.services.modpacks import ModpackHubService
 from app.services.mods_catalog import ModsCatalogService
 from app.services.mods_manager import ModsManager
@@ -68,6 +71,7 @@ def create_app(
     version_catalog: VersionCatalogService | None = None,
     modpack_hub: ModpackHubService | None = None,
     mods_catalog: ModsCatalogService | None = None,
+    datapacks_catalog: DatapacksCatalogService | None = None,
     host_resources: HostResourceMonitor | None = None,
     mojang_service: MojangProfileService | None = None,
     update_service: UpdateCheckService | None = None,
@@ -139,6 +143,8 @@ def create_app(
         active_modpack_hub = modpack_hub or ModpackHubService()
         owns_mods_catalog = mods_catalog is None
         active_mods_catalog = mods_catalog or ModsCatalogService()
+        owns_datapacks_catalog = datapacks_catalog is None
+        active_datapacks_catalog = datapacks_catalog or DatapacksCatalogService()
         owns_mojang = mojang_service is None
         active_mojang = mojang_service or MojangProfileService()
         owns_update_service = update_service is None
@@ -225,6 +231,13 @@ def create_app(
             on_state_change=server_manager.broadcaster.publish,
             on_disk_mutated=server_metrics.invalidate_disk_size,
         )
+        datapacks_manager = DatapacksManager(
+            session_factory=session_factory,
+            catalog=active_datapacks_catalog,
+            settings=resolved_settings,
+            on_state_change=server_manager.broadcaster.publish,
+            on_disk_mutated=server_metrics.invalidate_disk_size,
+        )
 
         application.state.settings = resolved_settings
         application.state.db_engine = engine
@@ -242,6 +255,8 @@ def create_app(
         application.state.modpack_hub = active_modpack_hub
         application.state.mods_catalog = active_mods_catalog
         application.state.mods_manager = mods_manager
+        application.state.datapacks_catalog = active_datapacks_catalog
+        application.state.datapacks_manager = datapacks_manager
         application.state.mojang_service = active_mojang
         application.state.update_service = active_update_service
         application.state.player_manager = player_manager
@@ -312,6 +327,8 @@ def create_app(
                 await active_modpack_hub.aclose()
             if owns_mods_catalog:
                 await active_mods_catalog.aclose()
+            if owns_datapacks_catalog:
+                await active_datapacks_catalog.aclose()
             if owns_catalog:
                 await active_catalog.aclose()
             if owns_provider:
@@ -380,6 +397,8 @@ def create_app(
                     or "/players/" in request.url.path
                     or request.url.path.endswith("/files")
                     or "/files/" in request.url.path
+                    or request.url.path.endswith("/datapacks")
+                    or "/datapacks/" in request.url.path
                     or request.url.path.endswith("/webhooks")
                     or "/webhooks/" in request.url.path
                 )
@@ -396,6 +415,7 @@ def create_app(
     app.include_router(players_router)
     app.include_router(files_router)
     app.include_router(mods_router)
+    app.include_router(datapacks_router)
     app.include_router(backups_router)
     app.include_router(schedules_router)
     app.include_router(server_webhooks_router)

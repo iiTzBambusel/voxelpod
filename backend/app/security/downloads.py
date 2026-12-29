@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import re
+import zipfile
 from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import urlparse
@@ -132,3 +134,43 @@ def verify_zip_magic(first_bytes: bytes) -> None:
     """Verify that the downloaded file starts with a ZIP/JAR local file header."""
     if len(first_bytes) < len(ZIP_MAGIC_PREFIX) or not first_bytes.startswith(ZIP_MAGIC_PREFIX):
         raise DownloadFormatError("Downloaded file is not a valid JAR/ZIP archive.")
+
+
+MAX_DATAPACK_ZIP_ENTRIES = 50_000
+MAX_PACK_MCMETA_BYTES = 256 * 1024
+
+
+def verify_datapack_zip_structure(path: Path) -> None:
+    """Verify without extracting that a datapack ZIP contains a valid root pack.mcmeta."""
+    try:
+        with zipfile.ZipFile(path, "r") as zf:
+            infos = zf.infolist()
+            if len(infos) > MAX_DATAPACK_ZIP_ENTRIES:
+                raise DownloadFormatError(
+                    f"Datapack archive exceeds maximum entry count ({MAX_DATAPACK_ZIP_ENTRIES})."
+                )
+            pack_info = next(
+                (info for info in infos if info.filename == "pack.mcmeta" and not info.is_dir()),
+                None,
+            )
+            if pack_info is None:
+                raise DownloadFormatError("Datapack archive is missing a root pack.mcmeta file.")
+            if pack_info.file_size > MAX_PACK_MCMETA_BYTES:
+                raise DownloadFormatError("Datapack pack.mcmeta exceeds maximum allowed size.")
+            with zf.open(pack_info, "r") as handle:
+                raw = handle.read(MAX_PACK_MCMETA_BYTES + 1)
+    except DownloadFormatError:
+        raise
+    except (zipfile.BadZipFile, OSError, ValueError) as exc:
+        raise DownloadFormatError("Downloaded datapack is not a valid ZIP archive.") from exc
+
+    if len(raw) > MAX_PACK_MCMETA_BYTES:
+        raise DownloadFormatError("Datapack pack.mcmeta exceeds maximum allowed size.")
+
+    try:
+        parsed = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise DownloadFormatError("Datapack pack.mcmeta is not valid UTF-8 JSON.") from exc
+
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("pack"), dict):
+        raise DownloadFormatError("Datapack pack.mcmeta must contain a 'pack' object.")

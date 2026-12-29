@@ -41,6 +41,7 @@ from app.services.secrets import (
 from app.services.server_import import cleanup_expired_imports
 from app.services.versions import extract_mc_version_from_log
 from app.services.webhooks import WebhookService, delete_server_webhook_secrets
+from app.services.world_layout import read_world_name_from_properties
 
 logger = logging.getLogger("voxelpod.reconciler")
 
@@ -250,6 +251,31 @@ async def _recover_managing_mods(server: Server, settings: Settings) -> None:
     server.operation_started_at = None
 
 
+def _cleanup_datapack_temp_files(server_id: str, settings: Settings) -> None:
+    try:
+        servers_root = settings.data_dir.resolve() / "servers"
+        server_dir = resolve_within_root(servers_root, server_id, allow_symlinks=False)
+        world_name = read_world_name_from_properties(server_dir)
+        world_dir = resolve_within_root(server_dir, world_name, allow_symlinks=False)
+        datapacks_dir = resolve_within_root(world_dir, "datapacks", allow_symlinks=False)
+    except PathSecurityError:
+        return
+    if not datapacks_dir.exists() or not datapacks_dir.is_dir():
+        return
+    for entry in datapacks_dir.iterdir():
+        if entry.is_symlink():
+            continue
+        if entry.name.startswith(".voxelpod-datapack.tmp.") and entry.is_file():
+            entry.unlink(missing_ok=True)
+
+
+async def _recover_managing_datapacks(server: Server, settings: Settings) -> None:
+    """Recover an interrupted managing_datapacks operation by cleaning up staged temp files."""
+    await asyncio.to_thread(_cleanup_datapack_temp_files, server.id, settings)
+    server.active_operation = "none"
+    server.operation_started_at = None
+
+
 async def _sync_server_from_docker(
     server: Server,
     containers: list[ManagedContainer],
@@ -382,6 +408,9 @@ async def reconcile_servers(
                 recovered_count += 1
             elif op == "managing_mods":
                 await _recover_managing_mods(server, settings)
+                recovered_count += 1
+            elif op == "managing_datapacks":
+                await _recover_managing_datapacks(server, settings)
                 recovered_count += 1
             elif op in ("creating", "recreating"):
                 server.active_operation = "none"

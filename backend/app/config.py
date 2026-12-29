@@ -118,6 +118,9 @@ class Settings(BaseSettings):
     # Stage 7b: Per-server mod browser & verified downloads
     mod_max_file_mb: int = Field(default=256, ge=1, le=1024)
 
+    # Stage 7c: Per-server world datapack browser & verified downloads
+    datapack_max_file_mb: int = Field(default=128, ge=1, le=512)
+
     @field_validator("host_data_dir", mode="before")
     @classmethod
     def _validate_host_data_dir(cls, value: object) -> str | None:
@@ -269,3 +272,8 @@ class Settings(BaseSettings):
     def mod_max_file_bytes(self) -> int:
         """Maximum allowed single mod download size in bytes."""
         return self.mod_max_file_mb * 1024 * 1024
+
+    @property
+    def datapack_max_file_bytes(self) -> int:
+        """Maximum allowed single datapack download size in bytes."""
+        return self.datapack_max_file_mb * 1024 * 1024

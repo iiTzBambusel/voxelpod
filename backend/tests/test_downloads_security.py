@@ -17,6 +17,7 @@ from app.security.downloads import (
     sanitize_download_filename,
     validate_cdn_download_url,
     validate_expected_hashes,
+    verify_datapack_zip_structure,
 )
 from app.services.content_downloader import (
     cleanup_staged_downloads,
@@ -261,3 +262,47 @@ async def test_download_verified_file_rejects_symlink_target_dir(tmp_path: Path)
         ]
     )
     assert not temp_file.exists()
+
+
+def test_verify_datapack_zip_structure(tmp_path: Path) -> None:
+    import zipfile
+
+    valid_zip = tmp_path / "valid.zip"
+    with zipfile.ZipFile(valid_zip, "w") as zf:
+        zf.writestr("pack.mcmeta", '{"pack":{"pack_format":61,"description":"Test"}}')
+    verify_datapack_zip_structure(valid_zip)
+
+    missing_meta = tmp_path / "missing.zip"
+    with zipfile.ZipFile(missing_meta, "w") as zf:
+        zf.writestr("data/test/loot_table/a.json", "{}")
+    with pytest.raises(DownloadFormatError, match="missing a root pack.mcmeta"):
+        verify_datapack_zip_structure(missing_meta)
+
+    nested_only = tmp_path / "nested.zip"
+    with zipfile.ZipFile(nested_only, "w") as zf:
+        zf.writestr("sub/pack.mcmeta", '{"pack":{"pack_format":61}}')
+    with pytest.raises(DownloadFormatError, match="missing a root pack.mcmeta"):
+        verify_datapack_zip_structure(nested_only)
+
+    bad_json = tmp_path / "bad_json.zip"
+    with zipfile.ZipFile(bad_json, "w") as zf:
+        zf.writestr("pack.mcmeta", "{not-json")
+    with pytest.raises(DownloadFormatError, match="valid UTF-8 JSON"):
+        verify_datapack_zip_structure(bad_json)
+
+    missing_pack_key = tmp_path / "no_pack_key.zip"
+    with zipfile.ZipFile(missing_pack_key, "w") as zf:
+        zf.writestr("pack.mcmeta", '{"other":1}')
+    with pytest.raises(DownloadFormatError, match="must contain a 'pack' object"):
+        verify_datapack_zip_structure(missing_pack_key)
+
+    oversized_meta = tmp_path / "oversized.zip"
+    with zipfile.ZipFile(oversized_meta, "w") as zf:
+        zf.writestr("pack.mcmeta", "x" * (260 * 1024))
+    with pytest.raises(DownloadFormatError, match="exceeds maximum allowed size"):
+        verify_datapack_zip_structure(oversized_meta)
+
+    corrupt_zip = tmp_path / "corrupt.zip"
+    corrupt_zip.write_bytes(b"PK\x03\x04not-a-real-zip")
+    with pytest.raises(DownloadFormatError, match="not a valid ZIP archive"):
+        verify_datapack_zip_structure(corrupt_zip)
