@@ -92,6 +92,23 @@ class ErrorCode(StrEnum):
     MODPACKS_NOT_FOUND = "modpacks.not_found"
     MODPACKS_UPSTREAM_ERROR = "modpacks.upstream_error"
 
+    # Server mods
+    MODS_INELIGIBLE_SERVER = "mods.ineligible_server"
+    MODS_VERSION_UNRESOLVED = "mods.version_unresolved"
+    MODS_SERVER_BUSY = "mods.server_busy"
+    MODS_SERVER_MUST_BE_STOPPED = "mods.server_must_be_stopped"
+    MODS_NOT_FOUND = "mods.not_found"
+    MODS_VALIDATION_ERROR = "mods.validation_error"
+    MODS_CONFLICT = "mods.conflict"
+    MODS_DEPENDENTS_PRESENT = "mods.dependents_present"
+    MODS_API_KEY_MISSING = "mods.api_key_missing"
+    MODS_AUTH_FAILED = "mods.auth_failed"
+    MODS_DISTRIBUTION_BLOCKED = "mods.distribution_blocked"
+    MODS_DEPENDENCY_LIMIT = "mods.dependency_limit"
+    MODS_DOWNLOAD_FAILED = "mods.download_failed"
+    MODS_UPSTREAM_ERROR = "mods.upstream_error"
+    MODS_INSUFFICIENT_SPACE = "mods.insufficient_space"
+
     # Players
     PLAYERS_NOT_FOUND = "players.not_found"
     PLAYERS_AVATAR_NOT_FOUND = "players.avatar_not_found"

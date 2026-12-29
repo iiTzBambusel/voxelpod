@@ -227,6 +227,29 @@ async def _recover_restoring(
     server.operation_started_at = None
 
 
+def _cleanup_mod_temp_files(server_id: str, settings: Settings) -> None:
+    """Remove leftover staged mod download files from servers/<id>/mods/."""
+    servers_root = settings.data_dir.resolve() / "servers"
+    try:
+        mods_dir = resolve_within_root(servers_root, server_id, "mods", allow_symlinks=False)
+    except PathSecurityError:
+        return
+    if not mods_dir.exists() or not mods_dir.is_dir():
+        return
+    for entry in mods_dir.iterdir():
+        if entry.is_symlink():
+            continue
+        if entry.name.startswith(".voxelpod-mod.tmp.") and entry.is_file():
+            entry.unlink(missing_ok=True)
+
+
+async def _recover_managing_mods(server: Server, settings: Settings) -> None:
+    """Recover an interrupted managing_mods operation by cleaning up staged temp files."""
+    await asyncio.to_thread(_cleanup_mod_temp_files, server.id, settings)
+    server.active_operation = "none"
+    server.operation_started_at = None
+
+
 async def _sync_server_from_docker(
     server: Server,
     containers: list[ManagedContainer],
@@ -356,6 +379,9 @@ async def reconcile_servers(
                 recovered_count += 1
             elif op == "restoring":
                 await _recover_restoring(server, settings, cipher, db)
+                recovered_count += 1
+            elif op == "managing_mods":
+                await _recover_managing_mods(server, settings)
                 recovered_count += 1
             elif op in ("creating", "recreating"):
                 server.active_operation = "none"

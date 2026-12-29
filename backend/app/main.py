@@ -22,6 +22,7 @@ from app.api.files import router as files_router
 from app.api.health import router as health_router
 from app.api.imports import router as imports_router
 from app.api.modpacks import router as modpacks_router
+from app.api.mods import router as mods_router
 from app.api.players import router as players_router
 from app.api.schedules import router as schedules_router
 from app.api.servers import router as servers_router
@@ -41,6 +42,8 @@ from app.security.rate_limit import AuthRateLimiter
 from app.services.audit import AuditService
 from app.services.backups import BackupManager
 from app.services.modpacks import ModpackHubService
+from app.services.mods_catalog import ModsCatalogService
+from app.services.mods_manager import ModsManager
 from app.services.mojang import MojangProfileService
 from app.services.players import PlayerManager
 from app.services.rcon import send_rcon_command
@@ -64,6 +67,7 @@ def create_app(
     rcon_sender: RconSender = send_rcon_command,
     version_catalog: VersionCatalogService | None = None,
     modpack_hub: ModpackHubService | None = None,
+    mods_catalog: ModsCatalogService | None = None,
     host_resources: HostResourceMonitor | None = None,
     mojang_service: MojangProfileService | None = None,
     update_service: UpdateCheckService | None = None,
@@ -133,6 +137,8 @@ def create_app(
 
         owns_modpack_hub = modpack_hub is None
         active_modpack_hub = modpack_hub or ModpackHubService()
+        owns_mods_catalog = mods_catalog is None
+        active_mods_catalog = mods_catalog or ModsCatalogService()
         owns_mojang = mojang_service is None
         active_mojang = mojang_service or MojangProfileService()
         owns_update_service = update_service is None
@@ -212,6 +218,13 @@ def create_app(
             cipher=cipher,
             settings=resolved_settings,
         )
+        mods_manager = ModsManager(
+            session_factory=session_factory,
+            catalog=active_mods_catalog,
+            settings=resolved_settings,
+            on_state_change=server_manager.broadcaster.publish,
+            on_disk_mutated=server_metrics.invalidate_disk_size,
+        )
 
         application.state.settings = resolved_settings
         application.state.db_engine = engine
@@ -227,6 +240,8 @@ def create_app(
         application.state.schedule_manager = schedule_manager
         application.state.version_catalog = active_catalog
         application.state.modpack_hub = active_modpack_hub
+        application.state.mods_catalog = active_mods_catalog
+        application.state.mods_manager = mods_manager
         application.state.mojang_service = active_mojang
         application.state.update_service = active_update_service
         application.state.player_manager = player_manager
@@ -295,6 +310,8 @@ def create_app(
                 await active_mojang.aclose()
             if owns_modpack_hub:
                 await active_modpack_hub.aclose()
+            if owns_mods_catalog:
+                await active_mods_catalog.aclose()
             if owns_catalog:
                 await active_catalog.aclose()
             if owns_provider:
@@ -378,6 +395,7 @@ def create_app(
     app.include_router(servers_router)
     app.include_router(players_router)
     app.include_router(files_router)
+    app.include_router(mods_router)
     app.include_router(backups_router)
     app.include_router(schedules_router)
     app.include_router(server_webhooks_router)

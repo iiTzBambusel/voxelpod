@@ -115,6 +115,9 @@ class Settings(BaseSettings):
     webhook_disk_critical_percent: int = Field(default=90, ge=50, le=99)
     webhook_ram_critical_percent: int = Field(default=90, ge=50, le=99)
 
+    # Stage 7b: Per-server mod browser & verified downloads
+    mod_max_file_mb: int = Field(default=256, ge=1, le=1024)
+
     @field_validator("host_data_dir", mode="before")
     @classmethod
     def _validate_host_data_dir(cls, value: object) -> str | None:
@@ -261,3 +264,8 @@ class Settings(BaseSettings):
         if self.import_max_extract_mb <= 0:
             return None
         return self.import_max_extract_mb * 1024 * 1024
+
+    @property
+    def mod_max_file_bytes(self) -> int:
+        """Maximum allowed single mod download size in bytes."""
+        return self.mod_max_file_mb * 1024 * 1024
