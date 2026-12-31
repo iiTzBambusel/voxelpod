@@ -48,6 +48,7 @@ _CF_DATAPACKS_CLASS_ID = 6945
 _CF_SORT_FIELD_MAP: dict[DatapackSort, int] = {
     "downloads": 6,
     "updated": 3,
+    "newest": 11,
     "relevance": 2,
 }
 _SAFE_USER_AGENT = f"VoxelPod/{__version__} (+https://github.com/iiTzBambusel/voxelpod)"

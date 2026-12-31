@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   compareMcVersions,
+  detectVersionSeries,
   filterAndSortMcVersions,
   getAllowedTargetTypes,
   isBaseVersionUpgradeAllowed,
@@ -44,5 +45,22 @@ describe("versions helpers", () => {
     assert.deepEqual(filterAndSortMcVersions(sample, "21"), ["21.1", "1.21.4"]);
     assert.deepEqual(filterAndSortMcVersions(sample, "26.1"), ["26.1.2", "26.1"]);
     assert.deepEqual(filterAndSortMcVersions(sample, ""), sample);
+  });
+
+  it("detects version series prefixes like 26, 26.1, or 1.21.*", () => {
+    const catalog = ["26.4.1", "26.4", "26.1.2", "26.1.1", "26.1", "1.21.4", "1.21"];
+    const s26 = detectVersionSeries(catalog, "26");
+    assert.ok(s26);
+    assert.equal(s26.seriesValue, "26.*");
+    assert.equal(s26.prefix, "26");
+    assert.deepEqual(s26.matches, ["26.4.1", "26.4", "26.1.2", "26.1.1", "26.1"]);
+
+    const s261 = detectVersionSeries(catalog, "26.1.*");
+    assert.ok(s261);
+    assert.equal(s261.seriesValue, "26.1.*");
+    assert.deepEqual(s261.matches, ["26.1.2", "26.1.1", "26.1"]);
+
+    assert.equal(detectVersionSeries(catalog, "26.1.2"), null);
+    assert.equal(detectVersionSeries(catalog, ""), null);
   });
 });

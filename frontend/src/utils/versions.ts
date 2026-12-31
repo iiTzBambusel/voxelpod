@@ -116,3 +116,35 @@ export function filterAndSortMcVersions(versions: string[], query: string): stri
   }
   return [...prefixMatches, ...substringMatches];
 }
+
+export interface VersionSeriesMatch {
+  seriesValue: string;
+  prefix: string;
+  matches: string[];
+}
+
+export function detectVersionSeries(
+  versions: string[],
+  query: string,
+): VersionSeriesMatch | null {
+  const cleaned = query.trim();
+  if (!cleaned) {
+    return null;
+  }
+  const explicitWildcard = cleaned.endsWith(".*");
+  const base = (explicitWildcard ? cleaned.slice(0, -2) : cleaned).trim();
+  if (!base || !/^\d+(?:\.\d+)*$/.test(base)) {
+    return null;
+  }
+  const matches = versions.filter(
+    (ver) => ver === base || ver.startsWith(`${base}.`),
+  );
+  if (matches.length > 1 || (explicitWildcard && matches.length >= 1)) {
+    return {
+      seriesValue: `${base}.*`,
+      prefix: base,
+      matches,
+    };
+  }
+  return null;
+}

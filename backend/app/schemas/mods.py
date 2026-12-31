@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from app.schemas.files import ReadOnlyReason
 
 ModPlatform = Literal["modrinth", "curseforge"]
-ModSort = Literal["downloads", "updated", "relevance"]
+ModSort = Literal["downloads", "updated", "newest", "relevance"]
 ModEnvironmentSide = Literal["server_and_client", "server_only", "client_only", "unknown"]
 ModDependencyType = Literal["required", "optional", "incompatible", "embedded"]
 ModIneligibleReason = Literal["not_modloader", "modpack_managed"]

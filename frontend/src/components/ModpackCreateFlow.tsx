@@ -65,6 +65,8 @@ export function ModpackCreateFlow({
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
   const [curseforgeConfigured, setCurseforgeConfigured] = useState(true);
+  const [resolvedMcVersions, setResolvedMcVersions] = useState<string[]>([]);
+  const [versionFilterTruncated, setVersionFilterTruncated] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [browseError, setBrowseError] = useState<string | null>(null);
@@ -134,6 +136,8 @@ export function ModpackCreateFlow({
           return;
         }
         setCurseforgeConfigured(res.curseforge_configured);
+        setResolvedMcVersions(res.resolved_mc_versions ?? []);
+        setVersionFilterTruncated(Boolean(res.version_filter_truncated));
         if (isReset) {
           setItems(res.items);
         } else {
@@ -404,6 +408,7 @@ export function ModpackCreateFlow({
     return (
       <form
         noValidate
+        autoComplete="off"
         onSubmit={(e) => void handleDeploySubmit(e)}
         className="mt-4 min-h-0 flex-1 space-y-4 overflow-y-auto pr-1"
       >
@@ -452,6 +457,10 @@ export function ModpackCreateFlow({
           <input
             id="mp-server-name"
             type="text"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
             maxLength={100}
             value={serverName}
             onChange={(e) => {
@@ -483,6 +492,10 @@ export function ModpackCreateFlow({
           </div>
           <input
             type="search"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
             aria-label={t("modpacks.detail.version_filter_aria")}
             value={versionQuery}
             onChange={(e) => setVersionQuery(e.target.value)}
@@ -617,6 +630,7 @@ export function ModpackCreateFlow({
               <input
                 aria-label={t("modpacks.detail.port_manual_aria")}
                 type="number"
+                autoComplete="off"
                 value={manualPort}
                 onChange={(e) => {
                   setManualPort(e.target.value);
@@ -791,6 +805,10 @@ export function ModpackCreateFlow({
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
           <input
             type="search"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
             aria-label={t("modpacks.browse.search_aria")}
             value={queryInput}
             onChange={(e) => setQueryInput(e.target.value)}
@@ -824,15 +842,23 @@ export function ModpackCreateFlow({
           <select
             aria-label={t("modpacks.browse.sort_aria")}
             value={sort}
-            disabled={platform === "ftb"}
             onChange={(e) => setSort(e.target.value as ModpackSort)}
-            className="rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none disabled:opacity-50 lg:col-span-2"
+            className="rounded-lg border border-vp-border-strong bg-vp-input px-3 py-2 text-sm text-vp-text focus:border-vp-accent focus:outline-none lg:col-span-2"
           >
             <option value="downloads">{t("modpacks.browse.sort_downloads")}</option>
             <option value="updated">{t("modpacks.browse.sort_updated")}</option>
+            <option value="newest">{t("modpacks.browse.sort_newest")}</option>
             <option value="relevance">{t("modpacks.browse.sort_relevance")}</option>
           </select>
         </div>
+        {versionFilterTruncated && resolvedMcVersions.length > 0 && (
+          <p className="mt-2 text-xs text-vp-muted">
+            {t("modpacks.browse.version_filter_truncated_hint", {
+              versions: resolvedMcVersions.join(", "),
+              count: resolvedMcVersions.length,
+            })}
+          </p>
+        )}
       </div>
 
       <div

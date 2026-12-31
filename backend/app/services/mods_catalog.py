@@ -55,6 +55,7 @@ _CF_MODLOADER_MAP: dict[str, int] = {
 _CF_SORT_FIELD_MAP: dict[ModSort, int] = {
     "downloads": 6,
     "updated": 3,
+    "newest": 11,
     "relevance": 2,
 }
 _SAFE_USER_AGENT = f"VoxelPod/{__version__} (+https://github.com/iiTzBambusel/voxelpod)"

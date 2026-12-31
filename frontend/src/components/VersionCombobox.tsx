@@ -3,7 +3,11 @@ import { fetchServerVersions } from "../api/servers";
 import { useI18n } from "../i18n/I18nContext";
 import type { ServerType, VersionCatalogResponse } from "../types/server";
 import { formatConfiguredVersion } from "../utils/format";
-import { compareMcVersions, filterAndSortMcVersions } from "../utils/versions";
+import {
+  compareMcVersions,
+  detectVersionSeries,
+  filterAndSortMcVersions,
+} from "../utils/versions";
 
 interface VersionComboboxProps {
   id: string;
@@ -110,6 +114,7 @@ export function VersionCombobox({
   const filteredVersions = needle ? sortedMatches.slice(0, 80) : sortedMatches.slice(0, 60);
 
   const allVersionsLabel = t("server.versions.all_versions");
+  const seriesMatch = isFilterMode ? detectVersionSeries(allVersions, needle) : null;
   const showLatestOption =
     !isFilterMode &&
     (!needleLower || "latest".includes(needleLower) || latestLabel.toLowerCase().includes(needleLower));
@@ -120,15 +125,29 @@ export function VersionCombobox({
       allVersionsLabel.toLowerCase().includes(needleLower));
   const hasExactCatalogMatch =
     Boolean(needle) && allVersions.some((ver) => ver.toLowerCase() === needleLower);
-  const showCustomFilterOption = isFilterMode && Boolean(needle) && !hasExactCatalogMatch;
+  const showCustomFilterOption =
+    isFilterMode && Boolean(needle) && !hasExactCatalogMatch && !seriesMatch;
 
-  const selectableItems: Array<{ value: string; label: string; kind: "all" | "latest" | "ver" | "custom" }> =
-    [];
+  const selectableItems: Array<{
+    value: string;
+    label: string;
+    kind: "all" | "latest" | "series" | "ver" | "custom";
+  }> = [];
   if (showAllVersionsOption) {
     selectableItems.push({ value: "", label: allVersionsLabel, kind: "all" });
   }
   if (showLatestOption) {
     selectableItems.push({ value: "LATEST", label: latestLabel, kind: "latest" });
+  }
+  if (seriesMatch) {
+    selectableItems.push({
+      value: seriesMatch.seriesValue,
+      label: t("server.versions.series_option", {
+        prefix: seriesMatch.prefix,
+        count: seriesMatch.matches.length,
+      }),
+      kind: "series",
+    });
   }
   for (const ver of filteredVersions) {
     selectableItems.push({ value: ver, label: ver, kind: "ver" });
@@ -188,6 +207,10 @@ export function VersionCombobox({
       e.preventDefault();
       if (activeIndex >= 0 && activeIndex < selectableItems.length) {
         selectOption(selectableItems[activeIndex].value);
+      } else if (seriesMatch) {
+        selectOption(seriesMatch.seriesValue);
+      } else if (filteredVersions.length === 1) {
+        selectOption(filteredVersions[0]);
       } else if (needle) {
         selectOption(needle);
       } else {
@@ -203,6 +226,10 @@ export function VersionCombobox({
           id={id}
           type="text"
           role="combobox"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
           aria-label={ariaLabel}
           aria-expanded={open}
           aria-controls={listboxId}
@@ -298,7 +325,7 @@ export function VersionCombobox({
             const isSelected =
               (item.kind === "all" && value === "") ||
               (item.kind === "latest" && value.toUpperCase() === "LATEST") ||
-              (item.kind === "ver" && value === item.value);
+              ((item.kind === "ver" || item.kind === "series") && value === item.value);
             const isHighlighted = idx === activeIndex;
             return (
               <li
@@ -324,6 +351,9 @@ export function VersionCombobox({
                   )}
                   {item.kind === "all" && (
                     <span className="text-xs text-vp-muted">{t("server.versions.reset_badge")}</span>
+                  )}
+                  {item.kind === "series" && (
+                    <span className="text-xs text-vp-muted">{t("server.versions.series_badge")}</span>
                   )}
                 </button>
               </li>

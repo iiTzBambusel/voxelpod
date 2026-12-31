@@ -1,7 +1,7 @@
 import type { ReadOnlyReason } from "./files";
 
 export type ModPlatform = "modrinth" | "curseforge";
-export type ModSort = "downloads" | "updated" | "relevance";
+export type ModSort = "downloads" | "updated" | "newest" | "relevance";
 export type ModEnvironmentSide = "server_and_client" | "server_only" | "client_only" | "unknown";
 export type ModDependencyType = "required" | "optional" | "incompatible" | "embedded";
 export type ModIneligibleReason = "not_modloader" | "modpack_managed";

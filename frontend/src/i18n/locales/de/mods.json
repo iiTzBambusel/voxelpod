@@ -1,5 +1,6 @@
 {
   "title": "Mods",
+  "help_label": "Dokumentation zum Mod-Browser",
   "subtitle": "Suche und installiere Mods für {{loader}} {{mcVersion}}, verwalte Abhängigkeiten und prüfe auf Updates.",
   "subtitle_unresolved": "Verwalte vorhandene Mod-Dateien in mods/ oder löse zuerst die Minecraft-Version auf, um neue Mods zu suchen.",
   "actions.add_mods": "Mods hinzufügen",
@@ -48,6 +49,7 @@
   "browse.search_placeholder": "Mods suchen (z. B. Sodium, Lithium, JEI)...",
   "browse.sort_downloads": "Downloads",
   "browse.sort_updated": "Zuletzt aktualisiert",
+  "browse.sort_newest": "Neueste",
   "browse.sort_relevance": "Relevanz",
   "browse.include_client_only": "Client-only-Mods anzeigen",
   "browse.cf_best_effort_hint": "CurseForge liefert nicht für alle Mods ein striktes Server-Flag; die Filterung erfolgt nach bestem Wissen.",

@@ -1,7 +1,7 @@
 import type { InitialGameSettings, JvmFlagsPreset } from "./server";
 
 export type ModpackPlatform = "modrinth" | "curseforge" | "ftb";
-export type ModpackSort = "downloads" | "updated" | "relevance";
+export type ModpackSort = "downloads" | "updated" | "newest" | "relevance";
 export type MemoryRecommendationSource = "platform" | "default";
 
 export interface CurseForgeSettingsStatus {
@@ -32,6 +32,8 @@ export interface ModpackSearchResponse {
   page_size: number;
   total_pages: number;
   curseforge_configured: boolean;
+  resolved_mc_versions?: string[];
+  version_filter_truncated?: boolean;
 }
 
 export interface ModpackVersion {

@@ -7,8 +7,9 @@ import json
 import math
 import re
 import time
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 import httpx
@@ -25,6 +26,9 @@ from app.schemas.modpack import (
     ModpackVersion,
 )
 
+if TYPE_CHECKING:
+    from app.services.versions import VersionCatalogService
+
 MODRINTH_API_BASE = "https://api.modrinth.com/v2"
 CURSEFORGE_API_BASE = "https://api.curseforge.com/v1"
 FTB_API_BASE = "https://api.feed-the-beast.com/v1/modpacks"
@@ -40,10 +44,76 @@ _CF_MODLOADER_MAP: dict[str, int] = {
 _CF_SORT_FIELD_MAP: dict[ModpackSort, int] = {
     "downloads": 6,
     "updated": 3,
+    "newest": 11,
     "relevance": 2,
 }
 _MC_VERSION_PREFIX_RE = re.compile(r"^(\d+)\.(\d+)(?:\.(\d+))?")
 _SAFE_USER_AGENT = f"VoxelPod/{__version__} (+https://github.com/iiTzBambusel/voxelpod)"
+_MODRINTH_MAX_VERSION_FACETS = 25
+_CURSEFORGE_MAX_GAME_VERSIONS = 4
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedVersionFilter:
+    """Resolved Minecraft version filter (exact version or series prefix)."""
+
+    raw: str
+    prefix: str | None
+    versions: tuple[str, ...]
+    is_series: bool
+
+
+def resolve_mc_version_filter(
+    raw_mc_version: str,
+    catalog_versions: list[str],
+) -> ResolvedVersionFilter:
+    """Resolve an MC version filter into exact or series release versions."""
+    cleaned = raw_mc_version.strip()
+    explicit_wildcard = cleaned.endswith(".*")
+    base = cleaned[:-2].strip() if explicit_wildcard else cleaned
+    if not base:
+        return ResolvedVersionFilter(raw=cleaned, prefix=None, versions=(), is_series=False)
+
+    matches = [ver for ver in catalog_versions if ver == base or ver.startswith(f"{base}.")]
+    if not explicit_wildcard and base in catalog_versions:
+        has_children = any(ver.startswith(f"{base}.") for ver in catalog_versions)
+        if not has_children:
+            return ResolvedVersionFilter(
+                raw=cleaned,
+                prefix=None,
+                versions=(base,),
+                is_series=False,
+            )
+
+    if explicit_wildcard or len(matches) > 1:
+        if matches:
+            return ResolvedVersionFilter(
+                raw=cleaned,
+                prefix=base,
+                versions=tuple(matches),
+                is_series=True,
+            )
+        return ResolvedVersionFilter(
+            raw=cleaned,
+            prefix=base,
+            versions=(base,),
+            is_series=True,
+        )
+
+    if len(matches) == 1:
+        return ResolvedVersionFilter(
+            raw=cleaned,
+            prefix=None,
+            versions=(matches[0],),
+            is_series=False,
+        )
+
+    return ResolvedVersionFilter(
+        raw=cleaned,
+        prefix=None,
+        versions=(base,),
+        is_series=False,
+    )
 
 
 class ModpackServiceError(RuntimeError):
@@ -159,6 +229,7 @@ class ModpackHubService:
         self,
         *,
         transport: httpx.AsyncBaseTransport | None = None,
+        version_catalog: VersionCatalogService | None = None,
         search_ttl_seconds: float = 300.0,
         detail_ttl_seconds: float = 900.0,
     ) -> None:
@@ -167,6 +238,7 @@ class ModpackHubService:
             headers={"User-Agent": _SAFE_USER_AGENT},
             transport=transport,
         )
+        self._version_catalog = version_catalog
         self._search_ttl = search_ttl_seconds
         self._detail_ttl = detail_ttl_seconds
         self._search_cache: dict[tuple[Any, ...], tuple[float, ModpackSearchResponse]] = {}
@@ -262,10 +334,21 @@ class ModpackHubService:
         if cached is not None and cached[0] > now:
             return cached[1]
 
+        resolved_filter: ResolvedVersionFilter | None = None
+        if clean_mc:
+            catalog_versions: list[str] = []
+            if self._version_catalog is not None:
+                try:
+                    catalog = await self._version_catalog.get_versions("VANILLA")
+                    catalog_versions = catalog.versions
+                except Exception:
+                    catalog_versions = []
+            resolved_filter = resolve_mc_version_filter(clean_mc, catalog_versions)
+
         if platform == "modrinth":
             result = await self._search_modrinth(
                 query=clean_query,
-                mc_version=clean_mc,
+                mc_filter=resolved_filter,
                 loader=clean_loader,
                 sort=sort,
                 page=safe_page,
@@ -277,7 +360,7 @@ class ModpackHubService:
             result = await self._search_curseforge(
                 api_key=cf_api_key,
                 query=clean_query,
-                mc_version=clean_mc,
+                mc_filter=resolved_filter,
                 loader=clean_loader,
                 sort=sort,
                 page=safe_page,
@@ -286,8 +369,9 @@ class ModpackHubService:
         else:
             result = await self._search_ftb(
                 query=clean_query,
-                mc_version=clean_mc,
+                mc_filter=resolved_filter,
                 loader=clean_loader,
+                sort=sort,
                 page=safe_page,
                 page_size=min(safe_size, 12),
             )
@@ -331,7 +415,7 @@ class ModpackHubService:
         self,
         *,
         query: str,
-        mc_version: str | None,
+        mc_filter: ResolvedVersionFilter | None,
         loader: str | None,
         sort: ModpackSort,
         page: int,
@@ -341,14 +425,19 @@ class ModpackHubService:
             ["project_type:modpack"],
             ["server_side:required", "server_side:optional"],
         ]
-        if mc_version:
-            facets.append([f"versions:{mc_version}"])
+        resolved_versions: list[str] = []
+        truncated = False
+        if mc_filter and mc_filter.versions:
+            resolved_versions = list(mc_filter.versions[:_MODRINTH_MAX_VERSION_FACETS])
+            truncated = len(mc_filter.versions) > _MODRINTH_MAX_VERSION_FACETS
+            facets.append([f"versions:{ver}" for ver in resolved_versions])
         if loader:
             facets.append([f"categories:{loader}"])
 
         index_map: dict[ModpackSort, str] = {
             "downloads": "downloads",
             "updated": "updated",
+            "newest": "newest",
             "relevance": "relevance",
         }
         offset = (page - 1) * page_size
@@ -407,6 +496,8 @@ class ModpackHubService:
             page=page,
             page_size=page_size,
             total_pages=total_pages,
+            resolved_mc_versions=resolved_versions,
+            version_filter_truncated=truncated,
         )
 
     async def _detail_modrinth(self, project_id: str) -> ModpackDetailResponse:
@@ -483,7 +574,7 @@ class ModpackHubService:
         *,
         api_key: str,
         query: str,
-        mc_version: str | None,
+        mc_filter: ResolvedVersionFilter | None,
         loader: str | None,
         sort: ModpackSort,
         page: int,
@@ -500,8 +591,16 @@ class ModpackHubService:
         }
         if query:
             params["searchFilter"] = query
-        if mc_version:
-            params["gameVersion"] = mc_version
+        resolved_versions: list[str] = []
+        truncated = False
+        if mc_filter and mc_filter.versions:
+            if len(mc_filter.versions) == 1:
+                resolved_versions = [mc_filter.versions[0]]
+                params["gameVersion"] = mc_filter.versions[0]
+            else:
+                resolved_versions = list(mc_filter.versions[:_CURSEFORGE_MAX_GAME_VERSIONS])
+                truncated = len(mc_filter.versions) > _CURSEFORGE_MAX_GAME_VERSIONS
+                params["gameVersions"] = json.dumps(resolved_versions)
         if loader and loader in _CF_MODLOADER_MAP:
             params["modLoaderType"] = _CF_MODLOADER_MAP[loader]
 
@@ -565,6 +664,8 @@ class ModpackHubService:
             page=page,
             page_size=page_size,
             total_pages=total_pages,
+            resolved_mc_versions=resolved_versions,
+            version_filter_truncated=truncated,
         )
 
     async def _detail_curseforge(self, project_id: str, api_key: str) -> ModpackDetailResponse:
@@ -655,8 +756,9 @@ class ModpackHubService:
         self,
         *,
         query: str,
-        mc_version: str | None,
+        mc_filter: ResolvedVersionFilter | None,
         loader: str | None,
+        sort: ModpackSort,
         page: int,
         page_size: int,
     ) -> ModpackSearchResponse:
@@ -664,6 +766,16 @@ class ModpackHubService:
             payload = await self._get_json(
                 f"{FTB_API_BASE}/public/modpack/search/40",
                 params={"term": query},
+                platform_label="FTB",
+            )
+        elif sort == "updated":
+            payload = await self._get_json(
+                f"{FTB_API_BASE}/public/modpack/updated/40",
+                platform_label="FTB",
+            )
+        elif sort == "newest":
+            payload = await self._get_json(
+                f"{FTB_API_BASE}/public/modpack/all",
                 platform_label="FTB",
             )
         else:
@@ -674,6 +786,8 @@ class ModpackHubService:
 
         raw_packs = payload.get("packs") if isinstance(payload, dict) else []
         pack_ids = [str(pid) for pid in (raw_packs if isinstance(raw_packs, list) else []) if pid]
+        if not query and sort == "newest":
+            pack_ids = pack_ids[:40]
 
         async def _fetch_summary(pid: str) -> ModpackDetailResponse | None:
             async with self._ftb_semaphore:
@@ -682,15 +796,35 @@ class ModpackHubService:
                 except ModpackServiceError:
                     return None
 
-        if mc_version or loader:
+        def _matches_mc_filter(detail: ModpackDetailResponse) -> bool:
+            if mc_filter is None or not mc_filter.versions:
+                return True
+            if mc_filter.is_series and mc_filter.prefix:
+                prefix = mc_filter.prefix
+                return any(
+                    ver == prefix or ver.startswith(f"{prefix}.") for ver in detail.mc_versions
+                )
+            allowed = set(mc_filter.versions)
+            return any(ver in allowed for ver in detail.mc_versions)
+
+        def _ftb_sort_key(detail: ModpackDetailResponse) -> tuple[float, int]:
+            published = detail.latest_version.published_at if detail.latest_version else None
+            ts = published.timestamp() if published is not None else 0.0
+            pid_num = int(detail.project_id) if detail.project_id.isdigit() else 0
+            return (ts, pid_num)
+
+        needs_detail_sort = bool(query and sort in ("newest", "updated"))
+        if mc_filter or loader or needs_detail_sort:
             details = await asyncio.gather(*(_fetch_summary(pid) for pid in pack_ids))
             filtered = [
                 d
                 for d in details
                 if d is not None
-                and (not mc_version or mc_version in d.mc_versions)
+                and _matches_mc_filter(d)
                 and (not loader or loader in [ld.lower() for ld in d.loaders])
             ]
+            if needs_detail_sort:
+                filtered.sort(key=_ftb_sort_key, reverse=True)
             total = len(filtered)
             start = (page - 1) * page_size
             page_details = filtered[start : start + page_size]
@@ -726,6 +860,8 @@ class ModpackHubService:
             page=page,
             page_size=page_size,
             total_pages=total_pages,
+            resolved_mc_versions=list(mc_filter.versions) if mc_filter else [],
+            version_filter_truncated=False,
         )
 
     async def _detail_ftb(self, project_id: str) -> ModpackDetailResponse:
