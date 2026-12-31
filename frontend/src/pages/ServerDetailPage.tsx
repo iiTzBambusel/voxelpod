@@ -12,6 +12,7 @@ import { renderRichText } from "../i18n/richText";
 import { BackupsPanel } from "../components/BackupsPanel";
 import { ConfigEditorPanel } from "../components/ConfigEditorPanel";
 import { ConsolePanel } from "../components/ConsolePanel";
+import { CrashDiagnosticsModal } from "../components/CrashDiagnosticsModal";
 import { DatapacksPanel } from "../components/DatapacksPanel";
 import { DeleteServerModal } from "../components/DeleteServerModal";
 import { EditServerModal } from "../components/EditServerModal";
@@ -52,6 +53,7 @@ export function ServerDetailPage({
 
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [crashModalOpen, setCrashModalOpen] = useState(false);
   const [hostMemory, setHostMemory] = useState<HostMemorySummary | null>(null);
   const [serverMeta, setServerMeta] = useState<ServerMetaResponse | null>(null);
   const [overcommitPrompt, setOvercommitPrompt] = useState<{
@@ -244,6 +246,7 @@ export function ServerDetailPage({
                 state={server.runtime_state}
                 health={server.runtime_health}
                 oomKilled={server.last_oom_killed}
+                crashCause={server.last_crash_cause}
               />
               <OperationBadge operation={server.active_operation} />
             </div>
@@ -324,42 +327,60 @@ export function ServerDetailPage({
         </div>
       )}
 
-      {server.last_error && (
+      {(server.last_error || server.runtime_state === "crashed") && (
         <div
           role="alert"
           className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-sm text-rose-700 dark:text-rose-200"
         >
-          <span className="font-semibold">
-            {server.last_oom_killed
-              ? t("server.detail.oom_title")
-              : t("server.detail.last_error_title")}
-          </span>{" "}
-          {server.last_error}
-          {server.last_oom_killed && onOpenDocs && (
-            <>
-              {" "}
-              <a
-                href="/docs/dashboard-and-servers#troubleshooting-oomkilled-exit-code-137"
-                onClick={(e) => {
-                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
-                    return;
-                  }
-                  e.preventDefault();
-                  onOpenDocs("/docs/dashboard-and-servers#troubleshooting-oomkilled-exit-code-137");
-                }}
-                className="font-medium underline hover:opacity-80"
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <span className="font-semibold">
+                {server.last_crash_cause
+                  ? t(`server.crashes.causes.${server.last_crash_cause}.label`)
+                  : server.last_oom_killed
+                    ? t("server.detail.oom_title")
+                    : t("server.detail.last_error_title")}
+              </span>{" "}
+              {server.last_error}
+              {server.last_oom_killed && onOpenDocs && (
+                <>
+                  {" "}
+                  <a
+                    href="/docs/dashboard-and-servers#troubleshooting-oomkilled-exit-code-137"
+                    onClick={(e) => {
+                      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+                        return;
+                      }
+                      e.preventDefault();
+                      onOpenDocs(
+                        "/docs/dashboard-and-servers#troubleshooting-oomkilled-exit-code-137",
+                      );
+                    }}
+                    className="font-medium underline hover:opacity-80"
+                  >
+                    {t("server.detail.troubleshoot_oom")} &rarr;
+                  </a>
+                </>
+              )}
+              {server.pre_upgrade_backup_failed && (
+                <span className="mt-1 block text-xs">
+                  {renderRichText(t("server.detail.pre_upgrade_failed_hint"), {
+                    bold: (content) => <strong>{content}</strong>,
+                  })}
+                </span>
+              )}
+            </div>
+
+            {((server.crash_count ?? 0) > 0 || server.runtime_state === "crashed") && (
+              <button
+                type="button"
+                onClick={() => setCrashModalOpen(true)}
+                className="shrink-0 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-500/25 dark:text-rose-100"
               >
-                {t("server.detail.troubleshoot_oom")} &rarr;
-              </a>
-            </>
-          )}
-          {server.pre_upgrade_backup_failed && (
-            <span className="mt-1 block text-xs">
-              {renderRichText(t("server.detail.pre_upgrade_failed_hint"), {
-                bold: (content) => <strong>{content}</strong>,
-              })}
-            </span>
-          )}
+                {t("server.crashes.open_diagnostics")}
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -491,6 +512,8 @@ export function ServerDetailPage({
             serverId={server.id}
             runtimeState={server.runtime_state}
             activeOperation={server.active_operation}
+            crashCount={server.crash_count ?? 0}
+            onOpenCrashDiagnostics={() => setCrashModalOpen(true)}
             onStatusPush={(payload) => {
               setServer((prev) =>
                 prev
@@ -509,10 +532,18 @@ export function ServerDetailPage({
                       pre_upgrade_backup_failed:
                         payload.pre_upgrade_backup_failed ?? prev.pre_upgrade_backup_failed,
                       last_oom_killed: payload.last_oom_killed ?? prev.last_oom_killed,
+                      last_crash_cause:
+                        payload.last_crash_cause !== undefined
+                          ? payload.last_crash_cause
+                          : prev.last_crash_cause,
+                      last_crash_at:
+                        payload.last_crash_at !== undefined
+                          ? payload.last_crash_at
+                          : prev.last_crash_at,
                     }
                   : prev,
               );
-              if (payload.active_operation === "none") {
+              if (payload.active_operation === "none" || payload.runtime_state === "crashed") {
                 void loadServer(true);
               }
             }}
@@ -561,6 +592,7 @@ export function ServerDetailPage({
             onOpenFiles={() => setActiveTab("files")}
             onOpenSettings={() => onOpenSettings?.()}
             onModsChanged={() => void loadServer(true)}
+            onOpenDocs={onOpenDocs}
           />
         </div>
       )}
@@ -574,6 +606,7 @@ export function ServerDetailPage({
             onOpenFiles={() => setActiveTab("files")}
             onOpenSettings={() => onOpenSettings?.()}
             onDatapacksChanged={() => void loadServer(true)}
+            onOpenDocs={onOpenDocs}
           />
         </div>
       )}
@@ -654,6 +687,15 @@ export function ServerDetailPage({
         busy={busy}
         onCancel={() => setOvercommitPrompt(null)}
         onConfirm={() => void handleAction("start", true)}
+      />
+
+      <CrashDiagnosticsModal
+        open={crashModalOpen}
+        serverId={server.id}
+        serverName={server.name}
+        onClose={() => setCrashModalOpen(false)}
+        onOpenDocs={onOpenDocs}
+        onChanged={() => void loadServer(true)}
       />
     </div>
   );

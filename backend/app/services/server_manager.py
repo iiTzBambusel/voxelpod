@@ -41,6 +41,7 @@ from app.schemas.server import (
 )
 from app.security.crypto import SecretCipher
 from app.security.paths import PathSecurityError, resolve_within_root, safe_remove_tree
+from app.services.crash_diagnostics import delete_server_crash_dir
 from app.services.modpacks import ModpackHubService, ModpackServiceError
 from app.services.ports import allocate_port
 from app.services.rcon import RconError, send_rcon_command
@@ -144,6 +145,8 @@ def _server_status_event(server: Server) -> dict[str, Any]:
         "use_aikar_flags": server.use_aikar_flags,
         "pre_upgrade_backup_failed": server.pre_upgrade_backup_failed,
         "last_oom_killed": server.last_oom_killed,
+        "last_crash_cause": server.last_crash_cause,
+        "last_crash_at": server.last_crash_at.isoformat() if server.last_crash_at else None,
     }
 
 
@@ -1459,6 +1462,8 @@ class ServerManager:
             await db.commit()
         if self._webhook_service is not None and deleted_webhook_ids:
             self._webhook_service.clear_cooldowns_for_webhooks(deleted_webhook_ids)
+
+        await asyncio.to_thread(delete_server_crash_dir, self._settings.data_dir, server_id)
 
         if delete_data:
             servers_root = self._settings.data_dir / "servers"

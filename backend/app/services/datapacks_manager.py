@@ -311,6 +311,8 @@ def _status_payload(server: Server) -> dict[str, Any]:
         "last_error": server.last_error,
         "detected_mc_version": server.detected_mc_version,
         "last_oom_killed": server.last_oom_killed,
+        "last_crash_cause": server.last_crash_cause,
+        "last_crash_at": server.last_crash_at.isoformat() if server.last_crash_at else None,
     }
 
 

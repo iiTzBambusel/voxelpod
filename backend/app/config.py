@@ -121,6 +121,11 @@ class Settings(BaseSettings):
     # Stage 7c: Per-server world datapack browser & verified downloads
     datapack_max_file_mb: int = Field(default=128, ge=1, le=512)
 
+    # Stage 7d: Persistent server crash diagnostics & log snapshots
+    crash_log_max_lines: int = Field(default=200, ge=50, le=1000)
+    crash_log_max_kb: int = Field(default=128, ge=16, le=512)
+    crash_history_max_per_server: int = Field(default=10, ge=3, le=50)
+
     @field_validator("host_data_dir", mode="before")
     @classmethod
     def _validate_host_data_dir(cls, value: object) -> str | None:
@@ -277,3 +282,8 @@ class Settings(BaseSettings):
     def datapack_max_file_bytes(self) -> int:
         """Maximum allowed single datapack download size in bytes."""
         return self.datapack_max_file_mb * 1024 * 1024
+
+    @property
+    def crash_log_max_bytes(self) -> int:
+        """Maximum allowed crash log snapshot size in bytes."""
+        return self.crash_log_max_kb * 1024

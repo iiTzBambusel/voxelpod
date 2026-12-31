@@ -7,7 +7,7 @@ import logging
 import os
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -32,6 +32,10 @@ from app.security.paths import (
     write_secret_file,
 )
 from app.services.backup_archive import inject_server_properties_rcon_password
+from app.services.crash_diagnostics import (
+    delete_server_crash_dir,
+    record_server_crash,
+)
 from app.services.rcon import RconError, send_rcon_command
 from app.services.secrets import (
     CURSEFORGE_API_KEY_SECRET,
@@ -42,6 +46,9 @@ from app.services.server_import import cleanup_expired_imports
 from app.services.versions import extract_mc_version_from_log
 from app.services.webhooks import WebhookService, delete_server_webhook_secrets
 from app.services.world_layout import read_world_name_from_properties
+
+if TYPE_CHECKING:
+    from app.services.audit import AuditService
 
 logger = logging.getLogger("voxelpod.reconciler")
 
@@ -68,6 +75,8 @@ def _status_payload(server: Server) -> dict[str, Any]:
         "use_aikar_flags": server.use_aikar_flags,
         "pre_upgrade_backup_failed": server.pre_upgrade_backup_failed,
         "last_oom_killed": server.last_oom_killed,
+        "last_crash_cause": server.last_crash_cause,
+        "last_crash_at": server.last_crash_at.isoformat() if server.last_crash_at else None,
     }
 
 
@@ -280,6 +289,11 @@ async def _sync_server_from_docker(
     server: Server,
     containers: list[ManagedContainer],
     provider: ServerProvider,
+    *,
+    db: AsyncSession,
+    cipher: SecretCipher,
+    settings: Settings,
+    audit_service: AuditService | None = None,
 ) -> None:
     """Adopt matching container, clean up duplicates, and sync runtime status."""
     if not containers:
@@ -318,10 +332,17 @@ async def _sync_server_from_docker(
     server.runtime_health = status.health
     server.last_exit_code = status.exit_code
     server.last_oom_killed = status.oom_killed
-    if status.state == "crashed" and status.oom_killed:
-        server.last_error = (
-            "Container terminated by Out of Memory (OOMKilled). "
-            "Increase server RAM or check memory usage."
+    if status.state == "crashed":
+        await record_server_crash(
+            db,
+            server,
+            provider=provider,
+            cipher=cipher,
+            settings=settings,
+            exit_code=status.exit_code,
+            oom_killed=status.oom_killed,
+            finished_at=status.finished_at,
+            audit_service=audit_service,
         )
     elif status.state in ("running", "starting"):
         server.last_oom_killed = False
@@ -358,6 +379,7 @@ async def reconcile_servers(
     rcon_sender: RconSender = send_rcon_command,
     on_state_change: StateChangeCallback | None = None,
     webhook_service: WebhookService | None = None,
+    audit_service: AuditService | None = None,
 ) -> dict[str, int]:
     """Synchronize SQLite server records with Docker and recover interrupted operations."""
     if not await provider.ping():
@@ -395,6 +417,7 @@ async def reconcile_servers(
                 deleted_webhook_ids = await delete_server_webhook_secrets(db, server.id)
                 if webhook_service is not None and deleted_webhook_ids:
                     webhook_service.clear_cooldowns_for_webhooks(deleted_webhook_ids)
+                await asyncio.to_thread(delete_server_crash_dir, settings.data_dir, server.id)
                 await db.delete(server)
                 recovered_count += 1
                 updates.append((server.id, {"type": "deleted", "server_id": server.id}))
@@ -420,7 +443,15 @@ async def reconcile_servers(
                     server.last_error = f"Interrupted during '{op}' operation."
                 recovered_count += 1
 
-            await _sync_server_from_docker(server, containers, provider)
+            await _sync_server_from_docker(
+                server,
+                containers,
+                provider,
+                db=db,
+                cipher=cipher,
+                settings=settings,
+                audit_service=audit_service,
+            )
             reconciled_count += 1
             updates.append((server.id, _status_payload(server)))
 
@@ -458,12 +489,15 @@ async def handle_container_event(
     session_factory: async_sessionmaker[AsyncSession],
     provider: ServerProvider,
     *,
+    cipher: SecretCipher | None = None,
+    settings: Settings | None = None,
     on_state_change: StateChangeCallback | None = None,
     webhook_service: WebhookService | None = None,
+    audit_service: AuditService | None = None,
 ) -> None:
     """Update a single server's runtime state from a Docker container event."""
     payload: dict[str, Any] | None = None
-    crashed_server: tuple[Server, int | None] | None = None
+    crashed_info: tuple[Server, int | None, str | None, bool, str | None] | None = None
 
     async with session_factory() as db:
         server = await db.get(Server, event.server_id)
@@ -497,11 +531,20 @@ async def handle_container_event(
                 server.runtime_health = status.health
                 server.last_exit_code = status.exit_code
                 server.last_oom_killed = status.oom_killed
-                if status.state == "crashed" and status.oom_killed:
-                    server.last_error = (
-                        "Container terminated by Out of Memory (OOMKilled). "
-                        "Increase server RAM or check memory usage."
-                    )
+                recorded_crash = None
+                if status.state == "crashed":
+                    if server.active_operation not in ("deleting", "recreating", "restoring"):
+                        recorded_crash = await record_server_crash(
+                            db,
+                            server,
+                            provider=provider,
+                            cipher=cipher,
+                            settings=settings,
+                            exit_code=status.exit_code,
+                            oom_killed=status.oom_killed,
+                            finished_at=status.finished_at,
+                            audit_service=audit_service,
+                        )
                 elif status.state in ("running", "starting"):
                     server.last_oom_killed = False
                     if server.last_error and server.last_error.startswith(
@@ -517,13 +560,26 @@ async def handle_container_event(
                     and status.state == "crashed"
                     and server.active_operation not in ("deleting", "recreating", "restoring")
                 ):
-                    crashed_server = (server, status.exit_code)
+                    crashed_info = (
+                        server,
+                        status.exit_code,
+                        recorded_crash.cause_code if recorded_crash else server.last_crash_cause,
+                        status.oom_killed,
+                        recorded_crash.cause_summary if recorded_crash else None,
+                    )
 
         await db.commit()
         payload = _status_payload(server)
 
-    if crashed_server is not None and webhook_service is not None:
-        webhook_service.notify_server_crashed(crashed_server[0], exit_code=crashed_server[1])
+    if crashed_info is not None and webhook_service is not None:
+        srv, exit_code, cause_code, oom_killed, cause_summary = crashed_info
+        webhook_service.notify_server_crashed(
+            srv,
+            exit_code=exit_code,
+            cause_code=cause_code,
+            oom_killed=oom_killed,
+            cause_summary=cause_summary,
+        )
 
     if payload is not None and on_state_change is not None:
         await on_state_change(event.server_id, payload)
@@ -537,6 +593,7 @@ async def run_event_watcher(
     *,
     on_state_change: StateChangeCallback | None = None,
     webhook_service: WebhookService | None = None,
+    audit_service: AuditService | None = None,
 ) -> None:
     """Continuously watch Docker events with exponential backoff and reconnect reconciliation."""
     backoff_seconds = 1.0
@@ -555,6 +612,7 @@ async def run_event_watcher(
                     settings,
                     on_state_change=on_state_change,
                     webhook_service=webhook_service,
+                    audit_service=audit_service,
                 )
             first_connect = False
             backoff_seconds = 1.0
@@ -564,8 +622,11 @@ async def run_event_watcher(
                     event,
                     session_factory,
                     provider,
+                    cipher=cipher,
+                    settings=settings,
                     on_state_change=on_state_change,
                     webhook_service=webhook_service,
+                    audit_service=audit_service,
                 )
         except asyncio.CancelledError:
             raise

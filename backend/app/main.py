@@ -140,7 +140,7 @@ def create_app(
         active_catalog = version_catalog or VersionCatalogService()
 
         owns_modpack_hub = modpack_hub is None
-        active_modpack_hub = modpack_hub or ModpackHubService()
+        active_modpack_hub = modpack_hub or ModpackHubService(version_catalog=active_catalog)
         owns_mods_catalog = mods_catalog is None
         active_mods_catalog = mods_catalog or ModsCatalogService()
         owns_datapacks_catalog = datapacks_catalog is None
@@ -275,6 +275,7 @@ def create_app(
             rcon_sender=rcon_sender,
             on_state_change=server_manager.broadcaster.publish,
             webhook_service=active_webhook_service,
+            audit_service=audit_service,
         )
         try:
             await prune_all_servers_mc_logs(
@@ -303,6 +304,7 @@ def create_app(
                     resolved_settings,
                     on_state_change=server_manager.broadcaster.publish,
                     webhook_service=active_webhook_service,
+                    audit_service=audit_service,
                 )
             )
 

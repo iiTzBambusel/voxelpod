@@ -27,6 +27,7 @@ from app.config import Settings
 from app.errors import AppHTTPException, ErrorCode
 from app.models.server import Server
 from app.providers.base import SUPPORTED_MC_TYPES, ProviderError, ServerProvider
+from app.schemas.crash import ServerCrashDetailOut, ServerCrashListResponse
 from app.schemas.server import (
     CommandRequest,
     CommandResponse,
@@ -55,6 +56,13 @@ from app.security.dependencies import (
 from app.security.paths import PathSecurityError, validate_server_id
 from app.services.audit import AuditService, sanitize_rcon_command
 from app.services.auth import validate_and_touch_session
+from app.services.crash_diagnostics import (
+    clear_server_crashes,
+    delete_server_crash,
+    get_crash_counts_by_server,
+    get_server_crash_detail,
+    list_server_crashes,
+)
 from app.services.ports import PortConflictError, find_next_available_port, get_occupied_ports
 from app.services.resources import HostResourceMonitor, compute_host_memory_summary
 from app.services.server_manager import (
@@ -83,10 +91,20 @@ def _get_audit(request: Request) -> AuditService:
     return request.app.state.audit_service  # type: ignore[no-any-return]
 
 
-def _serialize_server_detail(server: Server, data_dir: Path) -> ServerOut:
-    """Serialize a single server including its safely read MOTD."""
+def _serialize_server_detail(
+    server: Server,
+    data_dir: Path,
+    *,
+    crash_count: int = 0,
+) -> ServerOut:
+    """Serialize a single server including its safely read MOTD and crash count."""
     out = ServerOut.model_validate(server)
-    return out.model_copy(update={"motd": read_server_motd(data_dir, server.id)})
+    return out.model_copy(
+        update={
+            "motd": read_server_motd(data_dir, server.id),
+            "crash_count": crash_count,
+        }
+    )
 
 
 def _validate_id_or_404(server_id: str) -> str:
@@ -216,8 +234,18 @@ async def list_servers(
         page_size=page_size,
     )
     total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
+    session_factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
+    crash_counts: dict[str, int] = {}
+    if items:
+        async with session_factory() as db:
+            crash_counts = await get_crash_counts_by_server(db, [item.id for item in items])
     return ServerListResponse(
-        items=[ServerOut.model_validate(item) for item in items],
+        items=[
+            ServerOut.model_validate(item).model_copy(
+                update={"crash_count": crash_counts.get(item.id, 0)}
+            )
+            for item in items
+        ],
         total=total,
         page=page,
         page_size=page_size,
@@ -345,7 +373,14 @@ async def get_server(
             detail=str(exc),
             error_code=ErrorCode.SERVERS_NOT_FOUND,
         ) from exc
-    return _serialize_server_detail(server, request.app.state.settings.data_dir)
+    session_factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
+    async with session_factory() as db:
+        counts = await get_crash_counts_by_server(db, [clean_id])
+    return _serialize_server_detail(
+        server,
+        request.app.state.settings.data_dir,
+        crash_count=counts.get(clean_id, 0),
+    )
 
 
 @router.patch("/{server_id}", response_model=ServerOut)
@@ -404,7 +439,14 @@ async def update_server(
         summary=summary,
         details=details,
     )
-    return _serialize_server_detail(server, request.app.state.settings.data_dir)
+    session_factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
+    async with session_factory() as db:
+        counts = await get_crash_counts_by_server(db, [clean_id])
+    return _serialize_server_detail(
+        server,
+        request.app.state.settings.data_dir,
+        crash_count=counts.get(clean_id, 0),
+    )
 
 
 @router.delete("/{server_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -506,7 +548,14 @@ async def start_server(
         target_label=server.name,
         summary=f"Started server '{server.name}'",
     )
-    return _serialize_server_detail(server, request.app.state.settings.data_dir)
+    session_factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
+    async with session_factory() as db:
+        counts = await get_crash_counts_by_server(db, [clean_id])
+    return _serialize_server_detail(
+        server,
+        request.app.state.settings.data_dir,
+        crash_count=counts.get(clean_id, 0),
+    )
 
 
 @router.post("/{server_id}/stop", response_model=ServerOut)
@@ -552,7 +601,14 @@ async def stop_server(
         target_label=server.name,
         summary=f"Stopped server '{server.name}'",
     )
-    return _serialize_server_detail(server, request.app.state.settings.data_dir)
+    session_factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
+    async with session_factory() as db:
+        counts = await get_crash_counts_by_server(db, [clean_id])
+    return _serialize_server_detail(
+        server,
+        request.app.state.settings.data_dir,
+        crash_count=counts.get(clean_id, 0),
+    )
 
 
 @router.post("/{server_id}/restart", response_model=ServerOut)
@@ -598,7 +654,14 @@ async def restart_server(
         target_label=server.name,
         summary=f"Restarted server '{server.name}'",
     )
-    return _serialize_server_detail(server, request.app.state.settings.data_dir)
+    session_factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
+    async with session_factory() as db:
+        counts = await get_crash_counts_by_server(db, [clean_id])
+    return _serialize_server_detail(
+        server,
+        request.app.state.settings.data_dir,
+        crash_count=counts.get(clean_id, 0),
+    )
 
 
 @router.post("/{server_id}/command", response_model=CommandResponse)
@@ -753,6 +816,145 @@ async def update_server_config(
     return result
 
 
+@router.get("/{server_id}/crashes", response_model=ServerCrashListResponse)
+async def list_crashes_endpoint(
+    server_id: str,
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_auth)],
+) -> ServerCrashListResponse:
+    """List recorded crash reports for a server."""
+    clean_id = _validate_id_or_404(server_id)
+    try:
+        await _get_manager(request).get_server(clean_id)
+    except ServerNotFoundError as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
+    session_factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
+    settings: Settings = request.app.state.settings
+    async with session_factory() as db:
+        items = await list_server_crashes(db, settings.data_dir, clean_id)
+    return ServerCrashListResponse(server_id=clean_id, items=items, total=len(items))
+
+
+@router.get("/{server_id}/crashes/{crash_id}", response_model=ServerCrashDetailOut)
+async def get_crash_detail_endpoint(
+    server_id: str,
+    crash_id: str,
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_auth)],
+) -> ServerCrashDetailOut:
+    """Fetch a single crash report along with its persisted redacted log snapshot."""
+    clean_id = _validate_id_or_404(server_id)
+    try:
+        await _get_manager(request).get_server(clean_id)
+    except ServerNotFoundError as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
+    session_factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
+    settings: Settings = request.app.state.settings
+    async with session_factory() as db:
+        detail = await get_server_crash_detail(db, settings.data_dir, clean_id, crash_id, settings)
+    if detail is None:
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Crash report not found.",
+            error_code=ErrorCode.SERVERS_CRASH_NOT_FOUND,
+        )
+    return detail
+
+
+@router.delete("/{server_id}/crashes/{crash_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_crash_endpoint(
+    server_id: str,
+    crash_id: str,
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_csrf)],
+) -> Response:
+    """Delete a single crash report and its log snapshot."""
+    clean_id = _validate_id_or_404(server_id)
+    try:
+        server = await _get_manager(request).get_server(clean_id)
+    except ServerNotFoundError as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
+    session_factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
+    settings: Settings = request.app.state.settings
+    async with session_factory() as db:
+        deleted = await delete_server_crash(db, settings.data_dir, clean_id, crash_id)
+        if not deleted:
+            raise AppHTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Crash report not found.",
+                error_code=ErrorCode.SERVERS_CRASH_NOT_FOUND,
+            )
+        await db.commit()
+    await _get_audit(request).record_from_request(
+        request,
+        category="server",
+        action="server.crash_deleted",
+        outcome="success",
+        actor_type="user",
+        actor_id=_auth.user.id,
+        actor_name=_auth.user.username,
+        server_id=clean_id,
+        target_type="server",
+        target_id=clean_id,
+        target_label=server.name,
+        summary=f"Deleted crash report '{crash_id}' for '{server.name}'",
+        details={"crash_id": crash_id},
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete("/{server_id}/crashes", status_code=status.HTTP_204_NO_CONTENT)
+async def clear_crashes_endpoint(
+    server_id: str,
+    request: Request,
+    _auth: Annotated[AuthContext, Depends(require_csrf)],
+) -> Response:
+    """Delete all crash reports and log snapshots for a server."""
+    clean_id = _validate_id_or_404(server_id)
+    try:
+        server = await _get_manager(request).get_server(clean_id)
+    except ServerNotFoundError as exc:
+        raise AppHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+            error_code=ErrorCode.SERVERS_NOT_FOUND,
+        ) from exc
+    session_factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
+    settings: Settings = request.app.state.settings
+    async with session_factory() as db:
+        removed_count = await clear_server_crashes(db, settings.data_dir, clean_id)
+        await db.commit()
+    if removed_count > 0:
+        await _get_audit(request).record_from_request(
+            request,
+            category="server",
+            action="server.crashes_cleared",
+            outcome="success",
+            actor_type="user",
+            actor_id=_auth.user.id,
+            actor_name=_auth.user.username,
+            server_id=clean_id,
+            target_type="server",
+            target_id=clean_id,
+            target_label=server.name,
+            summary=f"Cleared {removed_count} crash report(s) for '{server.name}'",
+            details={"removed_count": removed_count},
+        )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.websocket("/{server_id}/console/ws")
 async def console_websocket(websocket: WebSocket, server_id: str) -> None:
     """Stream live Docker console logs and status updates over an authenticated WebSocket."""
@@ -788,6 +990,9 @@ async def console_websocket(websocket: WebSocket, server_id: str) -> None:
             "last_error": server.last_error,
             "active_operation": server.active_operation,
             "detected_mc_version": server.detected_mc_version,
+            "last_oom_killed": server.last_oom_killed,
+            "last_crash_cause": server.last_crash_cause,
+            "last_crash_at": server.last_crash_at.isoformat() if server.last_crash_at else None,
         }
 
     await websocket.accept()

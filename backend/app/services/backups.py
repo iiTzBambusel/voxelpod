@@ -87,6 +87,8 @@ def _server_status_event(server: Server) -> dict[str, Any]:
         "use_aikar_flags": server.use_aikar_flags,
         "pre_upgrade_backup_failed": server.pre_upgrade_backup_failed,
         "last_oom_killed": server.last_oom_killed,
+        "last_crash_cause": server.last_crash_cause,
+        "last_crash_at": server.last_crash_at.isoformat() if server.last_crash_at else None,
     }
 
 

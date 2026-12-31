@@ -652,17 +652,53 @@ class WebhookService:
             payload=payload,
         )
 
-    def notify_server_crashed(self, server: Server, *, exit_code: int | None) -> None:
-        """Dispatch a server_crashed notification."""
+    _CRASH_CAUSE_LABELS: dict[str, str] = {
+        "container_oom": "Container Out of Memory (OOMKilled)",
+        "java_heap_oom": "Java Heap OutOfMemoryError",
+        "java_version_mismatch": "Java Version Mismatch",
+        "eula_not_accepted": "EULA Not Accepted",
+        "port_in_use": "Port Already in Use",
+        "world_corrupt": "World / Session Lock Error",
+        "mod_or_plugin_error": "Mod / Plugin Error",
+        "startup_failed": "Startup / Download Error",
+        "unknown": "Unexpected Exit",
+    }
+
+    def notify_server_crashed(
+        self,
+        server: Server,
+        *,
+        exit_code: int | None,
+        cause_code: str | None = None,
+        oom_killed: bool = False,
+        cause_summary: str | None = None,
+    ) -> None:
+        """Dispatch a server_crashed notification with detected crash cause."""
         code_text = str(exit_code) if exit_code is not None else "Unknown"
+        resolved_cause = cause_code or ("container_oom" if oom_killed else "unknown")
+        cause_label = self._CRASH_CAUSE_LABELS.get(resolved_cause, "Unexpected Exit")
         description = f"Minecraft server **{server.name}** exited unexpectedly."
-        if exit_code == 137:
+        if resolved_cause == "container_oom":
+            description += " Container was terminated by the Linux OOM killer (SIGKILL)."
+        elif exit_code == 137 and resolved_cause == "unknown":
             description += " Exit code 137 often indicates an out-of-memory kill (SIGKILL)."
+
+        fields: list[tuple[str, str, bool]] = [
+            ("Exit Code", code_text, True),
+            ("Detected Cause", cause_label, True),
+        ]
+        if cause_summary:
+            trimmed = cause_summary.strip()
+            if len(trimmed) > 200:
+                trimmed = f"{trimmed[:197].rstrip()}..."
+            if trimmed:
+                fields.append(("Details", f"`{trimmed}`", False))
+
         payload = _build_discord_payload(
             title=f"Server Crashed: {server.name}",
             description=description,
             color=COLOR_RED,
-            fields=(("Exit Code", code_text, True),),
+            fields=tuple(fields),
         )
         self._schedule_dispatch(
             scope="server",

@@ -238,6 +238,7 @@ class ContainerStatus:
     health: str | None = None
     exit_code: int | None = None
     oom_killed: bool = False
+    finished_at: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

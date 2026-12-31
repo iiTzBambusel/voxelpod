@@ -12,7 +12,7 @@ import {
 import { buildConsoleWsUrl, sendServerCommand } from "../api/servers";
 import { translateApiError } from "../i18n/apiErrors";
 import { useI18n } from "../i18n/I18nContext";
-import type { ActiveOperation, JvmFlagsPreset, RuntimeState } from "../types/server";
+import type { ActiveOperation, CrashCauseCode, JvmFlagsPreset, RuntimeState } from "../types/server";
 import { parseConsoleLine } from "../utils/ansi";
 
 interface ConsoleEntry {
@@ -35,12 +35,16 @@ interface StatusEventPayload {
   use_aikar_flags?: boolean;
   pre_upgrade_backup_failed?: boolean;
   last_oom_killed?: boolean;
+  last_crash_cause?: CrashCauseCode | null;
+  last_crash_at?: string | null;
 }
 
 interface ConsolePanelProps {
   serverId: string;
   runtimeState: RuntimeState;
   activeOperation: ActiveOperation;
+  crashCount?: number;
+  onOpenCrashDiagnostics?: () => void;
   onStatusPush?: (payload: StatusEventPayload) => void;
   onServerDeleted?: () => void;
 }
@@ -52,6 +56,8 @@ export function ConsolePanel({
   serverId,
   runtimeState,
   activeOperation,
+  crashCount = 0,
+  onOpenCrashDiagnostics,
   onStatusPush,
   onServerDeleted,
 }: ConsolePanelProps) {
@@ -349,7 +355,16 @@ export function ConsolePanel({
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenCrashDiagnostics && (crashCount > 0 || runtimeState === "crashed") && (
+            <button
+              type="button"
+              onClick={onOpenCrashDiagnostics}
+              className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-500/20 dark:text-rose-200"
+            >
+              {t("server.console.crash_reports_button", { count: crashCount })}
+            </button>
+          )}
           {autoScroll ? (
             <button
               type="button"
@@ -428,9 +443,13 @@ export function ConsolePanel({
         </div>
       )}
 
-      <form onSubmit={(e) => void handleCommandSubmit(e)} className="mt-3 flex gap-2">
+      <form autoComplete="off" onSubmit={(e) => void handleCommandSubmit(e)} className="mt-3 flex gap-2">
         <input
           type="text"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
           aria-label={t("server.console.input_aria")}
           value={command}
           disabled={!canSendRcon || sending}
