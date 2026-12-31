@@ -410,7 +410,7 @@ export function ConfigEditorPanel({
   }
 
   return (
-    <form ref={formRef} noValidate onSubmit={(e) => void handleSave(e)} className="space-y-5">
+    <form ref={formRef} noValidate autoComplete="off" onSubmit={(e) => void handleSave(e)} className="space-y-5">
       {returnToLabel && onReturn && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vp-accent/35 bg-vp-accent-soft px-3.5 py-2.5 text-xs text-vp-text">
           <span>{t("server.config.opened_from", { tab: returnToLabel })}</span>
@@ -537,6 +537,7 @@ export function ConfigEditorPanel({
                     <input
                       id={`cfg-${field.key}`}
                       type={field.type}
+                      autoComplete="off"
                       min={field.min}
                       max={field.max}
                       value={current}
@@ -567,6 +568,10 @@ export function ConfigEditorPanel({
         <div className="mt-4 space-y-3">
           <input
             type="search"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
             aria-label={t("server.config.other_filter_aria")}
             placeholder={t("server.config.other_filter_placeholder")}
             value={otherFilter}
@@ -589,6 +594,10 @@ export function ConfigEditorPanel({
                   <input
                     id={`cfg-other-${key}`}
                     type="text"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     value={draft[key] ?? ""}
                     onChange={(e) => setValue(key, e.target.value)}
                     className="mt-1 block w-full rounded-lg border border-vp-border-strong bg-vp-input px-3 py-1.5 font-mono text-xs text-vp-text focus:border-vp-accent focus:outline-none"
@@ -605,6 +614,10 @@ export function ConfigEditorPanel({
             <div className="mt-2 flex flex-col gap-2 sm:flex-row">
               <input
                 type="text"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 aria-label={t("server.config.add_key_aria")}
                 placeholder={t("server.config.add_key_placeholder")}
                 value={newKey}
@@ -613,6 +626,7 @@ export function ConfigEditorPanel({
               />
               <input
                 type="text"
+                autoComplete="off"
                 aria-label={t("server.config.add_value_aria")}
                 placeholder={t("server.config.add_value_placeholder")}
                 value={newVal}

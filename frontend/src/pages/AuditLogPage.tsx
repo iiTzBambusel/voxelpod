@@ -224,6 +224,10 @@ export function AuditLogPage({
             <input
               id="audit-search"
               type="search"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);

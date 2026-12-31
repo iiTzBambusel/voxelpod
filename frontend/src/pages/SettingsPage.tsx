@@ -639,7 +639,7 @@ export function SettingsPage({
                 </p>
               )}
 
-              <form noValidate onSubmit={(e) => void handleSave(e)} className="mt-4 space-y-4">
+              <form noValidate autoComplete="off" onSubmit={(e) => void handleSave(e)} className="mt-4 space-y-4">
                 <div>
                   <label
                     htmlFor="cf-api-key"
@@ -813,6 +813,7 @@ export function SettingsPage({
 
               <form
                 noValidate
+                autoComplete="off"
                 onSubmit={(e) => void handleSaveSystemLogRetention(e)}
                 className="mt-4 space-y-4"
               >
@@ -826,6 +827,7 @@ export function SettingsPage({
                   <input
                     id="system-log-retention-days"
                     type="number"
+                    autoComplete="off"
                     min={0}
                     max={3650}
                     value={sysLogRetentionInput}
@@ -910,6 +912,7 @@ export function SettingsPage({
 
               <form
                 noValidate
+                autoComplete="off"
                 onSubmit={(e) => void handleSaveRetention(e)}
                 className="mt-4 space-y-4"
               >
@@ -923,6 +926,7 @@ export function SettingsPage({
                   <input
                     id="audit-retention-days"
                     type="number"
+                    autoComplete="off"
                     min={1}
                     max={3650}
                     value={retentionInput}

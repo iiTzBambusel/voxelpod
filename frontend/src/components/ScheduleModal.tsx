@@ -240,7 +240,7 @@ export function ScheduleModal({
         </div>
       )}
 
-      <form noValidate onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4">
+      <form noValidate autoComplete="off" onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4">
         <div>
           <label htmlFor={nameId} className="block text-xs font-medium text-vp-text-secondary">
             {t("backups.schedule_modal.name_label")}
@@ -248,6 +248,7 @@ export function ScheduleModal({
           <input
             id={nameId}
             type="text"
+            autoComplete="off"
             autoFocus
             maxLength={100}
             value={name}
@@ -342,6 +343,10 @@ export function ScheduleModal({
             <input
               id={cmdId}
               type="text"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
               maxLength={500}
               value={customCommand}
               onChange={(e) => {
@@ -403,6 +408,7 @@ export function ScheduleModal({
                 <input
                   id={intervalValId}
                   type="number"
+                  autoComplete="off"
                   min={1}
                   max={10080}
                   value={intervalValue}
@@ -478,6 +484,7 @@ export function ScheduleModal({
               <input
                 id={everyDaysId}
                 type="number"
+                autoComplete="off"
                 min={1}
                 max={365}
                 value={everyXDays}

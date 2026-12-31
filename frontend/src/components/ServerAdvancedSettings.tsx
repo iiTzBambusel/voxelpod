@@ -67,6 +67,7 @@ export function ServerAdvancedSettings({
             <input
               id={`${idPrefix}-mc-log-retention`}
               type="number"
+              autoComplete="off"
               min={0}
               max={3650}
               value={retentionDays}

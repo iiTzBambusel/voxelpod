@@ -164,6 +164,7 @@ export function ServerMemoryInput({
               id={inputId}
               aria-label={t("server.memory.input_aria", { unit: unit.toUpperCase() })}
               type="number"
+              autoComplete="off"
               min={unit === "gb" ? 0.5 : MIN_MEMORY_MB}
               max={unit === "gb" ? 64 : MAX_MEMORY_MB}
               step={unit === "gb" ? 0.5 : 256}

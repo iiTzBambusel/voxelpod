@@ -80,6 +80,7 @@ export function GameSettingsFields({
           <input
             id={`${idPrefix}-max-players`}
             type="number"
+            autoComplete="off"
             min={1}
             max={10000}
             value={value.max_players}
@@ -110,6 +111,7 @@ export function GameSettingsFields({
           <input
             id={`${idPrefix}-view-distance`}
             type="number"
+            autoComplete="off"
             min={3}
             max={32}
             value={value.view_distance}
@@ -141,6 +143,7 @@ export function GameSettingsFields({
         <input
           id={`${idPrefix}-motd`}
           type="text"
+          autoComplete="off"
           maxLength={256}
           value={value.motd}
           onChange={(e) => {
@@ -168,6 +171,10 @@ export function GameSettingsFields({
         <input
           id={`${idPrefix}-seed`}
           type="text"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
           maxLength={128}
           placeholder={t("server.game_settings.level_seed_placeholder")}
           value={value.level_seed}

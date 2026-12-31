@@ -180,7 +180,7 @@ export function FileActionModal({
       }}
       className="m-auto w-full max-w-[95vw] rounded-2xl border border-vp-border bg-vp-surface p-0 text-vp-text shadow-2xl backdrop:bg-black/65 open:flex open:flex-col sm:w-[90vw] sm:max-w-2xl max-h-[90vh]"
     >
-      <form noValidate onSubmit={(e) => void handleSubmit(e)} className="flex min-h-0 flex-1 flex-col">
+      <form noValidate autoComplete="off" onSubmit={(e) => void handleSubmit(e)} className="flex min-h-0 flex-1 flex-col">
         <div className="flex items-center justify-between border-b border-vp-border px-5 py-4">
           <h2 className="text-base font-semibold text-vp-text">{title}</h2>
           <button
@@ -225,6 +225,10 @@ export function FileActionModal({
               <input
                 id="file-action-name"
                 type="text"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 autoFocus
                 value={nameInput}
                 onChange={(e) => setNameInput(e.target.value)}

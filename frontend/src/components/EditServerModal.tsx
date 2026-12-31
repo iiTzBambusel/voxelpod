@@ -269,7 +269,7 @@ export function EditServerModal({
         </div>
       )}
 
-      <form noValidate onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4">
+      <form noValidate autoComplete="off" onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4">
         <div>
           <label htmlFor="edit-name" className="block text-sm font-medium text-vp-text-secondary">
             {t("server.create_modal.name_label")}
@@ -277,6 +277,10 @@ export function EditServerModal({
           <input
             id="edit-name"
             type="text"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
             maxLength={100}
             autoFocus
             value={name}
@@ -453,6 +457,7 @@ export function EditServerModal({
           <input
             id="edit-port"
             type="number"
+            autoComplete="off"
             min={1024}
             max={65535}
             value={hostPort}

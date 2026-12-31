@@ -21,6 +21,7 @@ import { formatBytes } from "../utils/format";
 import { sanitizeHttpsHref } from "../utils/markdown";
 import { DatapackActionModal, type DatapackActionState } from "./DatapackActionModal";
 import { DatapackBrowseModal } from "./DatapackBrowseModal";
+import { HelpLink } from "./HelpLink";
 
 interface DatapacksPanelProps {
   serverId: string;
@@ -29,6 +30,7 @@ interface DatapacksPanelProps {
   onOpenFiles: () => void;
   onOpenSettings: () => void;
   onDatapacksChanged?: () => void;
+  onOpenDocs?: (docPath: string) => void;
 }
 
 export function DatapacksPanel({
@@ -38,6 +40,7 @@ export function DatapacksPanel({
   onOpenFiles,
   onOpenSettings,
   onDatapacksChanged,
+  onOpenDocs,
 }: DatapacksPanelProps) {
   const { t } = useI18n();
   const [data, setData] = useState<ServerDatapacksListResponse | null>(null);
@@ -179,6 +182,11 @@ export function DatapacksPanel({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base font-semibold text-vp-text">{t("datapacks.title")}</h2>
+              <HelpLink
+                to="/docs/mods-and-datapacks#datapacks-browser"
+                onNavigate={onOpenDocs}
+                label={t("datapacks.help_label")}
+              />
               <span className="rounded-full border border-vp-border bg-vp-bg/60 px-2.5 py-0.5 text-xs text-vp-muted">
                 {t("datapacks.badges.world", { worldName })}
               </span>
@@ -258,6 +266,10 @@ export function DatapacksPanel({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <input
             type="search"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t("datapacks.filters.search_placeholder")}

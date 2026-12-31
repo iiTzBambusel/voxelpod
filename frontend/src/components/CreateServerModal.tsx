@@ -267,7 +267,7 @@ export function CreateServerModal({
             </div>
           )}
 
-          <form noValidate onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4">
+          <form noValidate autoComplete="off" onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4">
             {step === 2 ? (
               <GameSettingsFields
                 value={gameSettings}
@@ -285,6 +285,10 @@ export function CreateServerModal({
               <input
                 id="create-name"
                 type="text"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 maxLength={100}
                 autoFocus
                 placeholder={t("server.create_modal.name_placeholder")}
@@ -401,6 +405,7 @@ export function CreateServerModal({
                   <input
                     aria-label={t("server.create_modal.port_manual_aria")}
                     type="number"
+                    autoComplete="off"
                     value={manualPort}
                     onChange={(e) => {
                       setManualPort(e.target.value);
