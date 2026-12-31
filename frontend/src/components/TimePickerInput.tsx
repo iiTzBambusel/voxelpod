@@ -57,6 +57,10 @@ export function TimePickerInput({
         <input
           id={id}
           type="text"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
           inputMode="numeric"
           maxLength={5}
           placeholder="HH:MM"

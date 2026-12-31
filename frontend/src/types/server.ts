@@ -14,6 +14,41 @@ export type RuntimeState =
   | "crashed"
   | "error";
 
+export type CrashCauseCode =
+  | "container_oom"
+  | "java_heap_oom"
+  | "java_version_mismatch"
+  | "eula_not_accepted"
+  | "port_in_use"
+  | "world_corrupt"
+  | "mod_or_plugin_error"
+  | "startup_failed"
+  | "unknown";
+
+export interface ServerCrash {
+  id: string;
+  server_id: string;
+  container_id: string | null;
+  occurred_at: string;
+  exit_code: number | null;
+  oom_killed: boolean;
+  cause_code: CrashCauseCode;
+  cause_summary: string | null;
+  log_available: boolean;
+  log_line_count: number;
+  log_truncated: boolean;
+}
+
+export interface ServerCrashDetail extends ServerCrash {
+  log_content: string;
+}
+
+export interface ServerCrashListResponse {
+  server_id: string;
+  items: ServerCrash[];
+  total: number;
+}
+
 export type ActiveOperation =
   | "none"
   | "creating"
@@ -50,6 +85,9 @@ export interface Server {
   runtime_health: string | null;
   last_exit_code: number | null;
   last_error: string | null;
+  last_crash_cause?: CrashCauseCode | null;
+  last_crash_at?: string | null;
+  crash_count?: number;
   active_operation: ActiveOperation;
   operation_started_at: string | null;
   eula_accepted_at: string;

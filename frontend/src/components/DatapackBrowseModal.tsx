@@ -305,6 +305,10 @@ export function DatapackBrowseModal({
               <div className="flex flex-col gap-2 sm:flex-row">
                 <input
                   type="search"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   value={queryInput}
                   onChange={(e) => setQueryInput(e.target.value)}
                   placeholder={t("datapacks.browse.search_placeholder")}
@@ -317,6 +321,7 @@ export function DatapackBrowseModal({
                 >
                   <option value="downloads">{t("datapacks.browse.sort_downloads")}</option>
                   <option value="updated">{t("datapacks.browse.sort_updated")}</option>
+                  <option value="newest">{t("datapacks.browse.sort_newest")}</option>
                   <option value="relevance">{t("datapacks.browse.sort_relevance")}</option>
                 </select>
               </div>

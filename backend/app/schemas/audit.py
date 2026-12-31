@@ -26,7 +26,7 @@ AuditCategory = Literal[
 
 AuditOutcome = Literal["success", "failure", "denied"]
 
-AuditActorType = Literal["user", "cli", "scheduler", "anonymous"]
+AuditActorType = Literal["user", "cli", "scheduler", "system", "anonymous"]
 
 
 class AuditLogOut(BaseModel):

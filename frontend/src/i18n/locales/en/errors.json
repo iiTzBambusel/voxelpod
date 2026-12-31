@@ -34,6 +34,8 @@
   "servers.operation_failed": "The server operation failed.",
   "servers.config_invalid": "Invalid server.properties configuration.",
   "servers.managed_property_locked": "Managed server properties cannot be modified.",
+  "servers.crash_not_found": "Crash report not found.",
+  "servers.crash_log_unavailable": "The crash log snapshot is no longer available on disk.",
   "backups.config_not_found": "Backup configuration not found.",
   "backups.not_found": "Backup not found.",
   "backups.conflict": "Backup operation cannot run while another operation is active.",

@@ -14,6 +14,7 @@ from app.providers.base import (
     validate_allowed_image,
     validate_jvm_preset_for_image,
 )
+from app.schemas.crash import CrashCauseCode
 from app.security.paths import validate_server_id
 
 ServerType = Literal["VANILLA", "PAPER", "FORGE", "NEOFORGE", "FABRIC"]
@@ -224,6 +225,9 @@ class ServerOut(BaseModel):
     runtime_health: str | None
     last_exit_code: int | None
     last_error: str | None
+    last_crash_cause: CrashCauseCode | None = None
+    last_crash_at: datetime | None = None
+    crash_count: int = 0
     active_operation: str
     operation_started_at: datetime | None
     eula_accepted_at: datetime

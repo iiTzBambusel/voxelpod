@@ -80,6 +80,11 @@ class Server(Base):
     runtime_health: Mapped[str | None] = mapped_column(String(32), nullable=True)
     last_exit_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_crash_cause: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    last_crash_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
     active_operation: Mapped[str] = mapped_column(String(32), nullable=False, default="none")
     operation_started_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),

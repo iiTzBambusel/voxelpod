@@ -16,6 +16,7 @@ import {
   formatModPlatformLabel,
   type ModsFilterKind,
 } from "../utils/mods";
+import { HelpLink } from "./HelpLink";
 import { ModActionModal, type ModActionState } from "./ModActionModal";
 import { ModBrowseModal } from "./ModBrowseModal";
 
@@ -26,6 +27,7 @@ interface ModsPanelProps {
   onOpenFiles: () => void;
   onOpenSettings: () => void;
   onModsChanged?: () => void;
+  onOpenDocs?: (docPath: string) => void;
 }
 
 export function ModsPanel({
@@ -35,6 +37,7 @@ export function ModsPanel({
   onOpenFiles,
   onOpenSettings,
   onModsChanged,
+  onOpenDocs,
 }: ModsPanelProps) {
   const { t } = useI18n();
   const [data, setData] = useState<ServerModsListResponse | null>(null);
@@ -176,6 +179,11 @@ export function ModsPanel({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base font-semibold text-vp-text">{t("mods.title")}</h2>
+            <HelpLink
+              to="/docs/mods-and-datapacks#mods-browser"
+              onNavigate={onOpenDocs}
+              label={t("mods.help_label")}
+            />
             {data?.loader && (
               <span className="rounded-full bg-vp-accent-soft px-2.5 py-0.5 text-xs font-medium text-vp-accent">
                 {loaderLabel}
@@ -284,6 +292,10 @@ export function ModsPanel({
 
           <input
             type="search"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t("mods.filters.search_placeholder")}

@@ -6,6 +6,8 @@ import type {
   Server,
   ServerConfigResponse,
   ServerConfigUpdatePayload,
+  ServerCrashDetail,
+  ServerCrashListResponse,
   ServerCreatePayload,
   ServerListResponse,
   ServerMetaResponse,
@@ -139,4 +141,32 @@ export function sendServerCommand(serverId: string, command: string): Promise<Co
 export function buildConsoleWsUrl(serverId: string): string {
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   return `${protocol}//${window.location.host}/api/servers/${encodeURIComponent(serverId)}/console/ws`;
+}
+
+export function fetchServerCrashes(serverId: string): Promise<ServerCrashListResponse> {
+  return apiRequest<ServerCrashListResponse>(
+    `/api/servers/${encodeURIComponent(serverId)}/crashes`,
+  );
+}
+
+export function fetchServerCrashDetail(
+  serverId: string,
+  crashId: string,
+): Promise<ServerCrashDetail> {
+  return apiRequest<ServerCrashDetail>(
+    `/api/servers/${encodeURIComponent(serverId)}/crashes/${encodeURIComponent(crashId)}`,
+  );
+}
+
+export function deleteServerCrash(serverId: string, crashId: string): Promise<void> {
+  return apiRequest<void>(
+    `/api/servers/${encodeURIComponent(serverId)}/crashes/${encodeURIComponent(crashId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function clearServerCrashes(serverId: string): Promise<void> {
+  return apiRequest<void>(`/api/servers/${encodeURIComponent(serverId)}/crashes`, {
+    method: "DELETE",
+  });
 }

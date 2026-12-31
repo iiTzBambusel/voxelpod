@@ -1,5 +1,6 @@
 {
   "title": "Datapacks",
+  "help_label": "Datapacks browser documentation",
   "subtitle": "Search and install datapacks into {{worldName}}/datapacks/ for Minecraft {{mcVersion}}.",
   "subtitle_unresolved": "Manage existing datapacks in {{worldName}}/datapacks/ or resolve the Minecraft version to browse new datapacks.",
   "actions.add_datapacks": "Add Datapacks",
@@ -52,6 +53,7 @@
   "browse.search_placeholder": "Search datapacks (e.g. Terralith, Tectonic, Veinminer)...",
   "browse.sort_downloads": "Downloads",
   "browse.sort_updated": "Recently Updated",
+  "browse.sort_newest": "Newest",
   "browse.sort_relevance": "Relevance",
   "browse.cf_missing_title": "CurseForge API key not configured",
   "browse.cf_missing_body": "Configure your CurseForge API key in Settings to browse and install CurseForge datapacks.",

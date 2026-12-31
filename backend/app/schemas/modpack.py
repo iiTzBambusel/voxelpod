@@ -16,7 +16,7 @@ from app.providers.base import (
 )
 from app.schemas.server import InitialGameSettings, resolve_create_jvm_flags
 
-ModpackSort = Literal["downloads", "updated", "relevance"]
+ModpackSort = Literal["downloads", "updated", "newest", "relevance"]
 MemoryRecommendationSource = Literal["platform", "default"]
 DEFAULT_MODPACK_MEMORY_MB = 6144
 
@@ -72,6 +72,8 @@ class ModpackSearchResponse(BaseModel):
     page_size: int
     total_pages: int
     curseforge_configured: bool = True
+    resolved_mc_versions: list[str] = Field(default_factory=list)
+    version_filter_truncated: bool = False
 
 
 class ModpackVersion(BaseModel):

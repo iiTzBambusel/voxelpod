@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from app.schemas.files import ReadOnlyReason
 
 DatapackPlatform = Literal["modrinth", "curseforge"]
-DatapackSort = Literal["downloads", "updated", "relevance"]
+DatapackSort = Literal["downloads", "updated", "newest", "relevance"]
 DatapackEntryType = Literal["archive", "directory"]
 DatapackDependencyType = Literal["required", "optional", "incompatible", "embedded"]
 DatapackReleaseType = Literal["release", "beta", "alpha"]

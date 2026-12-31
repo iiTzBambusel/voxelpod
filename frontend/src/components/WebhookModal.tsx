@@ -218,6 +218,7 @@ export function WebhookModal({
 
       <form
         noValidate
+        autoComplete="off"
         onSubmit={(e) => void handleSubmit(e)}
         className="flex min-h-0 flex-1 flex-col overflow-hidden"
       >
@@ -238,6 +239,7 @@ export function WebhookModal({
             <input
               id={nameId}
               type="text"
+              autoComplete="off"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder={
@@ -335,6 +337,7 @@ export function WebhookModal({
                 <input
                   id={customCooldownId}
                   type="number"
+                  autoComplete="off"
                   min={0}
                   max={86400}
                   value={customCooldown}

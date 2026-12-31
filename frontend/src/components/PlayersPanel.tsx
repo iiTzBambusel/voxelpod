@@ -440,6 +440,10 @@ export function PlayersPanel({
         <div className="flex flex-wrap items-center gap-2">
           <input
             type="search"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t("players.panel.search_placeholder")}

@@ -761,6 +761,10 @@ export function FilesPanel({
               )}
               <input
                 type="search"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 aria-label={t("files.panel.filter_aria")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}

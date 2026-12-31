@@ -31,6 +31,13 @@ export const USER_GUIDE_CHAPTERS_META: ReadonlyArray<UserGuideChapterMeta> = [
     fileName: "modpacks-and-upgrades.md",
   },
   {
+    slug: "mods-and-datapacks",
+    title: "Mods & Datapacks",
+    shortTitle: "Mods & Datapacks",
+    description: "One-click mod and datapack browsing, dependency resolution, updates, and world-scoped management.",
+    fileName: "mods-and-datapacks.md",
+  },
+  {
     slug: "server-import",
     title: "Importing Servers & Worlds",
     shortTitle: "Server Import",

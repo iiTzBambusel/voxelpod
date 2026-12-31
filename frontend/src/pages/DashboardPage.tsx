@@ -589,6 +589,10 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
       <div className="flex flex-col gap-2.5 rounded-xl border border-vp-border bg-vp-surface p-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
         <input
           type="search"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
           aria-label={t("dashboard.search.aria")}
           placeholder={t("dashboard.search.placeholder")}
           value={search}
@@ -843,6 +847,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                             state={srv.runtime_state}
                             health={srv.runtime_health}
                             oomKilled={srv.last_oom_killed}
+                            crashCause={srv.last_crash_cause}
                           />
                           <OperationBadge operation={srv.active_operation} />
                         </div>
@@ -973,6 +978,7 @@ export function DashboardPage({ onOpenServer, onOpenSettings }: DashboardPagePro
                         state={srv.runtime_state}
                         health={srv.runtime_health}
                         oomKilled={srv.last_oom_killed}
+                        crashCause={srv.last_crash_cause}
                       />
                     </div>
                   </div>

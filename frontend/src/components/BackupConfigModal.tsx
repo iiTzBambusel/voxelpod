@@ -152,7 +152,7 @@ export function BackupConfigModal({
         </div>
       )}
 
-      <form noValidate onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4">
+      <form noValidate autoComplete="off" onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor={nameId} className="block text-xs font-medium text-vp-text-secondary">
@@ -161,6 +161,7 @@ export function BackupConfigModal({
             <input
               id={nameId}
               type="text"
+              autoComplete="off"
               autoFocus
               maxLength={100}
               value={name}
@@ -187,6 +188,7 @@ export function BackupConfigModal({
             <input
               id={maxBackupsId}
               type="number"
+              autoComplete="off"
               min={1}
               max={100}
               value={maxBackups}

@@ -1,5 +1,5 @@
 import { useI18n } from "../i18n/I18nContext";
-import type { ActiveOperation, RuntimeState } from "../types/server";
+import type { ActiveOperation, CrashCauseCode, RuntimeState } from "../types/server";
 
 const STATE_STYLES: Record<
   RuntimeState,
@@ -66,19 +66,25 @@ export function RuntimeStateBadge({
   state,
   health,
   oomKilled,
+  crashCause,
 }: {
   state: RuntimeState;
   health?: string | null;
   oomKilled?: boolean;
+  crashCause?: CrashCauseCode | null;
 }) {
   const { t } = useI18n();
   const style = STATE_STYLES[state] ?? STATE_STYLES.error;
-  const suffix =
-    state === "starting" && health === "starting"
-      ? t("common.states.healthcheck_suffix")
-      : state === "crashed" && oomKilled
-        ? t("common.states.oom_killed_suffix")
-        : "";
+  let suffix = "";
+  if (state === "starting" && health === "starting") {
+    suffix = t("common.states.healthcheck_suffix");
+  } else if (state === "crashed") {
+    if (crashCause && crashCause !== "unknown") {
+      suffix = ` (${t(`common.states.crash_causes.${crashCause}`)})`;
+    } else if (oomKilled) {
+      suffix = t("common.states.oom_killed_suffix");
+    }
+  }
   return (
     <span
       className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${style.classes}`}

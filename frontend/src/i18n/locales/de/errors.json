@@ -34,6 +34,8 @@
   "servers.operation_failed": "Die Server-Aktion ist fehlgeschlagen.",
   "servers.config_invalid": "Ungültige server.properties-Konfiguration.",
   "servers.managed_property_locked": "Verwaltete Server-Eigenschaften können nicht geändert werden.",
+  "servers.crash_not_found": "Crash-Bericht nicht gefunden.",
+  "servers.crash_log_unavailable": "Der Crash-Log-Snapshot ist auf dem Datenträger nicht mehr verfügbar.",
   "backups.config_not_found": "Backup-Konfiguration nicht gefunden.",
   "backups.not_found": "Backup nicht gefunden.",
   "backups.conflict": "Backup-Aktion ist nicht möglich, solange eine andere Operation läuft.",

@@ -524,7 +524,7 @@ export function ImportServerModal({
             </div>
           </div>
         ) : (
-          <form noValidate onSubmit={(e) => void handleSubmit(e)} className="space-y-5">
+          <form noValidate autoComplete="off" onSubmit={(e) => void handleSubmit(e)} className="space-y-5">
             {/* Analysis Summary Card */}
             <div className="rounded-xl border border-vp-border bg-vp-bg p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -697,6 +697,10 @@ export function ImportServerModal({
                   <div className="flex flex-1 gap-2">
                     <input
                       type="search"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
                       value={modpackQuery}
                       onChange={(e) => setModpackQuery(e.target.value)}
                       onKeyDown={(e) => {
@@ -817,6 +821,10 @@ export function ImportServerModal({
                 </label>
                 <input
                   type="text"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   className="w-full rounded-xl border border-vp-border-strong bg-vp-bg px-3 py-2 text-sm text-vp-text"
@@ -846,6 +854,7 @@ export function ImportServerModal({
                   {portMode === "manual" && (
                     <input
                       type="number"
+                      autoComplete="off"
                       value={manualPort}
                       onChange={(e) => setManualPort(e.target.value)}
                       className="w-full rounded-xl border border-vp-border-strong bg-vp-bg px-3 py-2 text-sm text-vp-text"

@@ -330,6 +330,10 @@ export function ModBrowseModal({
             <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 type="search"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={queryInput}
                 onChange={(e) => setQueryInput(e.target.value)}
                 placeholder={t("mods.browse.search_placeholder")}
@@ -342,6 +346,7 @@ export function ModBrowseModal({
               >
                 <option value="downloads">{t("mods.browse.sort_downloads")}</option>
                 <option value="updated">{t("mods.browse.sort_updated")}</option>
+                <option value="newest">{t("mods.browse.sort_newest")}</option>
                 <option value="relevance">{t("mods.browse.sort_relevance")}</option>
               </select>
             </div>

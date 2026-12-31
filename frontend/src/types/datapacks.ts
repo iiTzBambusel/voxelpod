@@ -1,7 +1,7 @@
 import type { ReadOnlyReason } from "./files";
 
 export type DatapackPlatform = "modrinth" | "curseforge";
-export type DatapackSort = "downloads" | "updated" | "relevance";
+export type DatapackSort = "downloads" | "updated" | "newest" | "relevance";
 export type DatapackEntryType = "archive" | "directory";
 export type DatapackDependencyType = "required" | "optional" | "incompatible" | "embedded";
 export type DatapackReleaseType = "release" | "beta" | "alpha";

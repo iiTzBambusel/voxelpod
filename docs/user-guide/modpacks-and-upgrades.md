@@ -14,7 +14,10 @@ Click **+ New Server → Install Modpack** on the dashboard to browse and deploy
 - **Feed The Beast (FTB)** — Works out of the box and displays **Minimum** and **Recommended** RAM badges when provided by FTB.
 - **CurseForge** — Requires a free CurseForge API key configured under **Account Menu → Settings → Integrations**. Once saved (encrypted at rest with AES-256-GCM), CurseForge search and deployment unlock automatically.
 
-Use the searchable **Minecraft Version** combobox in the filter bar (populated from the official release catalog, with **All versions** reset and offline/custom fallback) to filter modpacks consistently across Modrinth, CurseForge, and FTB.
+Use the searchable **Minecraft Version** combobox in the filter bar (populated from the official release catalog, supporting both exact versions like `26.1.2` and series filters like `26.*` or `1.21.*`, with **All versions** reset and offline/custom fallback) to filter modpacks consistently across Modrinth, CurseForge, and FTB. You can sort results by **Popular** (Downloads), **Updated**, **Newest**, or **Relevance**.
+
+> [!NOTE]
+> CurseForge allows up to 4 version values per search query. When filtering a broad series (such as `26.*` or `1.21.*`), VoxelPod queries the 4 newest releases in that series on CurseForge and displays a note showing the exact versions used.
 
 ### Memory Defaults for Modpacks
 

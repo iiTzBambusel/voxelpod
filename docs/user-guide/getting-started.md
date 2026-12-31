@@ -38,12 +38,12 @@ The footer at the bottom of every page displays:
 - **Help & Docs** — Quick link to this documentation.
 - **Docker Proxy Status** — Shows **Docker Proxy OK** (green) when VoxelPod can reach `wollomatic/socket-proxy`, or **Docker Proxy Unreachable** (amber) if the proxy is down.
 
-## Themes
+## Themes & Language
 
-VoxelPod supports **Light**, **Dark**, and **System** themes:
+VoxelPod supports **Light**, **Dark**, and **System** themes as well as **English** and **German** UI languages:
 
-- Before login (Setup and Login pages), use the compact theme switcher in the top-right corner.
-- Once signed in, switch themes under **Account Menu → Settings → General**.
+- Before login (Setup and Login pages), use the compact theme and language switchers in the top-right corner.
+- Once signed in, switch themes or language under **Account Menu → Settings → General**.
 - The live Minecraft console always uses a dark terminal palette for crisp ANSI and `§` color legibility.
 
 ## Next Steps

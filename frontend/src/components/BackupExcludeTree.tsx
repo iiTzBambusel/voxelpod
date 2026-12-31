@@ -302,6 +302,10 @@ export function BackupExcludeTree({
         <div className="mt-2 flex gap-2">
           <input
             type="text"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
             value={customPattern}
             onChange={(e) => {
               setCustomPattern(e.target.value);

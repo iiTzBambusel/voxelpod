@@ -95,6 +95,11 @@ All application settings use the `VOXELPOD_` prefix (except `DOCKER_PROXY_URL`, 
 | `VOXELPOD_WEBHOOK_UPDATE_CHECK_INTERVAL_SECONDS` | `21600` | Webhook update notification check interval (`600–86400`) |
 | `VOXELPOD_WEBHOOK_DISK_CRITICAL_PERCENT` | `90` | Disk usage threshold for critical webhook alerts (`50–99`) |
 | `VOXELPOD_WEBHOOK_RAM_CRITICAL_PERCENT` | `90` | RAM usage threshold for critical webhook alerts (`50–99`) |
+| `VOXELPOD_MOD_MAX_FILE_MB` | `256` | Max single mod download size in MiB (`1–1024`) |
+| `VOXELPOD_DATAPACK_MAX_FILE_MB` | `128` | Max single datapack download size in MiB (`1–512`) |
+| `VOXELPOD_CRASH_LOG_MAX_LINES` | `200` | Max container log lines stored per crash snapshot (`50–1000`) |
+| `VOXELPOD_CRASH_LOG_MAX_KB` | `128` | Max crash snapshot file size in KiB (`16–512`) |
+| `VOXELPOD_CRASH_HISTORY_MAX_PER_SERVER` | `10` | Max retained crash reports per server (`3–50`) |
 
 ## `voxelpod-cli` Recovery Commands
 

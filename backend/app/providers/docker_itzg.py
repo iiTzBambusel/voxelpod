@@ -724,12 +724,22 @@ class DockerItzgProvider:
         else:
             runtime_state = "stopped"
 
+        raw_finished = state_obj.get("FinishedAt")
+        finished_at = (
+            raw_finished.strip()
+            if isinstance(raw_finished, str)
+            and raw_finished.strip()
+            and not raw_finished.strip().startswith("0001-01-01")
+            else None
+        )
+
         return ContainerStatus(
             container_id=container_id,
             state=runtime_state,
             health=health_str,
             exit_code=exit_code,
             oom_killed=oom_killed,
+            finished_at=finished_at,
         )
 
     async def get_stats(self, container_id: str) -> ContainerStats:

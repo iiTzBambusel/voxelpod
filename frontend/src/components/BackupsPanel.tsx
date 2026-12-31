@@ -209,6 +209,7 @@ export function BackupsPanel({
         <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
           <input
             type="text"
+            autoComplete="off"
             maxLength={200}
             value={note}
             onChange={(e) => setNote(e.target.value)}

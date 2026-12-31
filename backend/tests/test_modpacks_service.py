@@ -7,12 +7,14 @@ import json
 import httpx
 import pytest
 
+from app.schemas.server import VersionCatalogResponse
 from app.services.modpacks import (
     ModpackApiKeyMissingError,
     ModpackAuthError,
     ModpackHubService,
     ModpackValidationError,
     recommend_java_image,
+    resolve_mc_version_filter,
     sanitize_https_url,
 )
 
@@ -273,5 +275,140 @@ async def test_modrinth_defaults_to_6144_mb_with_default_source() -> None:
         assert detail.recommended_memory_mb == 6144
         assert detail.minimum_memory_mb is None
         assert detail.memory_recommendation_source == "default"
+    finally:
+        await hub.aclose()
+
+
+def test_resolve_mc_version_filter_series_and_exact() -> None:
+    catalog = ["26.4.1", "26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1", "1.21.4", "1.21"]
+
+    res_26 = resolve_mc_version_filter("26", catalog)
+    assert res_26.is_series is True
+    assert res_26.prefix == "26"
+    assert res_26.versions == ("26.4.1", "26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1")
+
+    res_26_1 = resolve_mc_version_filter("26.1.*", catalog)
+    assert res_26_1.is_series is True
+    assert res_26_1.prefix == "26.1"
+    assert res_26_1.versions == ("26.1.2", "26.1.1", "26.1")
+
+    res_exact = resolve_mc_version_filter("26.1.2", catalog)
+    assert res_exact.is_series is False
+    assert res_exact.versions == ("26.1.2",)
+
+    res_leaf = resolve_mc_version_filter("26.4.1", catalog)
+    assert res_leaf.is_series is False
+    assert res_leaf.versions == ("26.4.1",)
+
+
+class _StubVersionCatalog:
+    def __init__(self, versions: list[str]) -> None:
+        self._versions = versions
+
+    async def get_versions(self, mc_type: str) -> VersionCatalogResponse:
+        return VersionCatalogResponse(
+            mc_type="VANILLA",
+            latest=self._versions[0] if self._versions else None,
+            versions=self._versions,
+            source="cache",
+        )
+
+
+async def test_series_filter_and_newest_sort_across_platforms() -> None:
+    seen_requests: list[tuple[str, str, dict[str, str]]] = []
+    catalog_versions = ["26.4.1", "26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1"]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_requests.append((request.url.host, request.url.path, dict(request.url.params)))
+        if request.url.host == "api.modrinth.com" and request.url.path == "/v2/search":
+            assert request.url.params["index"] == "newest"
+            facets = json.loads(request.url.params["facets"])
+            assert [f"versions:{v}" for v in catalog_versions] in facets
+            return httpx.Response(200, json={"total_hits": 0, "hits": []})
+
+        if request.url.host == "api.curseforge.com" and request.url.path == "/v1/mods/search":
+            assert request.url.params["sortField"] == "11"
+            assert "gameVersion" not in request.url.params
+            assert json.loads(request.url.params["gameVersions"]) == [
+                "26.4.1",
+                "26.4",
+                "26.3",
+                "26.2",
+            ]
+            return httpx.Response(200, json={"data": [], "pagination": {"totalCount": 0}})
+
+        if request.url.host == "api.feed-the-beast.com":
+            if request.url.path == "/v1/modpacks/public/modpack/all":
+                return httpx.Response(200, json={"packs": [200, 100]})
+            if request.url.path == "/v1/modpacks/public/modpack/updated/40":
+                return httpx.Response(200, json={"packs": [100]})
+            if request.url.path == "/v1/modpacks/public/modpack/200":
+                return httpx.Response(
+                    200,
+                    json={
+                        "id": 200,
+                        "name": "FTB New Pack",
+                        "tags": [{"name": "neoforge"}],
+                        "versions": [
+                            {
+                                "id": 1,
+                                "name": "1.0.0",
+                                "type": "release",
+                                "released": 1735600000,
+                                "targets": [
+                                    {"type": "game", "name": "minecraft", "version": "26.1.2"}
+                                ],
+                            }
+                        ],
+                    },
+                )
+            if request.url.path == "/v1/modpacks/public/modpack/100":
+                return httpx.Response(
+                    200,
+                    json={
+                        "id": 100,
+                        "name": "FTB Old Pack",
+                        "tags": [{"name": "fabric"}],
+                        "versions": [
+                            {
+                                "id": 1,
+                                "name": "1.0.0",
+                                "type": "release",
+                                "released": 1700000000,
+                                "targets": [
+                                    {"type": "game", "name": "minecraft", "version": "1.20.1"}
+                                ],
+                            }
+                        ],
+                    },
+                )
+        return httpx.Response(404)
+
+    hub = ModpackHubService(
+        transport=httpx.MockTransport(handler),
+        version_catalog=_StubVersionCatalog(catalog_versions),  # type: ignore[arg-type]
+    )
+    try:
+        mr = await hub.search(platform="modrinth", mc_version="26", sort="newest")
+        assert mr.resolved_mc_versions == catalog_versions
+        assert mr.version_filter_truncated is False
+
+        cf = await hub.search(
+            platform="curseforge",
+            mc_version="26.*",
+            sort="newest",
+            cf_api_key="cf-valid-key",
+        )
+        assert cf.resolved_mc_versions == ["26.4.1", "26.4", "26.3", "26.2"]
+        assert cf.version_filter_truncated is True
+
+        ftb_new = await hub.search(platform="ftb", mc_version="26", sort="newest")
+        assert ftb_new.total == 1
+        assert ftb_new.items[0].name == "FTB New Pack"
+        assert ftb_new.version_filter_truncated is False
+
+        ftb_upd = await hub.search(platform="ftb", sort="updated")
+        assert ftb_upd.total == 1
+        assert ftb_upd.items[0].name == "FTB Old Pack"
     finally:
         await hub.aclose()

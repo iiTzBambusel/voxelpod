@@ -174,6 +174,7 @@ export function PlayerActionModal({
 
       <form
         noValidate
+        autoComplete="off"
         onSubmit={(e) => void handleSubmit(e)}
         className="space-y-4 overflow-y-auto px-5 py-4"
       >
@@ -193,6 +194,10 @@ export function PlayerActionModal({
           <input
             id={usernameId}
             type="text"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
             value={username}
             readOnly={locked}
             autoFocus={!locked}
@@ -223,6 +228,7 @@ export function PlayerActionModal({
             <input
               id={reasonId}
               type="text"
+              autoComplete="off"
               value={reason}
               autoFocus={locked}
               maxLength={256}

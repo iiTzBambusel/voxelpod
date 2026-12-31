@@ -54,6 +54,8 @@ class ErrorCode(StrEnum):
     SERVERS_OPERATION_FAILED = "servers.operation_failed"
     SERVERS_CONFIG_INVALID = "servers.config_invalid"
     SERVERS_MANAGED_PROPERTY_LOCKED = "servers.managed_property_locked"
+    SERVERS_CRASH_NOT_FOUND = "servers.crash_not_found"
+    SERVERS_CRASH_LOG_UNAVAILABLE = "servers.crash_log_unavailable"
 
     # Backups
     BACKUPS_CONFIG_NOT_FOUND = "backups.config_not_found"
