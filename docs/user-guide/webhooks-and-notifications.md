@@ -36,7 +36,7 @@ Each scope supports up to **10** webhooks.
 | **Server Started** | Container transitions to `Running` |
 | **Server Stopped** | Container stops cleanly |
 | **Server Restarted** | Explicit restart completes |
-| **Server Crashed** | Unexpected exit (includes an out-of-memory hint on exit code `137`) |
+| **Server Crashed** | Unexpected exit (includes exit code, detected crash cause such as `OOMKilled` / `Java Heap OutOfMemoryError` / `Mod / Plugin Error`, and a redacted summary line) |
 | **Backup Succeeded** | Manual or scheduled backup finishes (`pre_upgrade` / `pre_rollback` safety backups stay quiet) |
 | **Backup Failed** | Regular backup or background rollback fails (`pre_upgrade` failures do not spam) |
 

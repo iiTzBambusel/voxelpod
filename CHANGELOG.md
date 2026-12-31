@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-31
+
+### Added
+
+- **Full English & German Localization (i18n):** Added a zero-dependency `I18nProvider` with `Intl`-aware number/date formatting, an accessible `LanguageSwitcher` on Setup, Login, and **Settings → General**, structured backend `ErrorCode` responses (`AppHTTPException`) with localized frontend error messages, and a hardened `422` validation handler stripping raw `input` fields.
+- **One-Click Mod Browser & Management:** Added a dedicated **Mods** tab for standalone `Fabric`, `NeoForge`, and `Forge` servers supporting Modrinth and CurseForge search, BFS `required` dependency resolution (depth `3`, max `25`), optional/incompatible hints, managed vs. unmanaged `.jar`/`.jar.disabled` toggling and deletion, manual **Check for Updates** with 1-click updates, and hardened HTTPS CDN downloads (strict host allowlist, redirect validation, free-disk checks, ZIP magic-byte & mandatory upstream hash verification, atomic `.voxelpod-mod.tmp.*` staging, `managing_mods` lock & crash recovery, Alembic migration `0014`).
+- **World-Scoped Datapack Browser & Management:** Added a **Datapacks** tab for all server types (including modpack servers) targeting `<level-name>/datapacks/` (even before initial world generation for worldgen datapacks), supporting Modrinth (`loaders=["datapack"]` including hybrid projects) and CurseForge (`classId=6945`), dependency resolution, ZIP `pack.mcmeta` structure validation, managed `.zip` updates, unmanaged `.zip`/folder management, and `managing_datapacks` lock & crash recovery (Alembic migration `0015`).
+- **Persistent Server Crash Diagnostics & Log Snapshots:** Unexpected container exits now persist structured crash reports (`server_crashes` via Alembic migration `0016`) and redacted container `stdout`/`stderr` tail snapshots under `<data_dir>/crashes/<server_id>/` across restarts and container recreates, with broad cause classification (`container_oom`, `java_heap_oom`, `java_version_mismatch`, `eula_not_accepted`, `port_in_use`, `world_corrupt`, `mod_or_plugin_error`, `startup_failed`, `unknown`), `server.crashed` Audit Log entries, enriched `server_crashed` Discord webhook embeds, and a new **Crash Diagnostics** dialog accessible from crash banners and the Console header.
+- **Unified "Newest" Sorting & Series Version Filtering:** Added **Newest** sorting across the Modpack Hub (Modrinth, CurseForge `sortField=11`, FTB `/public/modpack/all`), Mods browser, and Datapacks browser, plus series/prefix Minecraft version filtering in the Modpack Hub (e.g. typing `26` or `26.*` matches all `26.x` releases via Modrinth OR-facets, CurseForge `gameVersions` up to 4 releases with a UI hint, and FTB prefix matching).
+- **Documentation & Help Links:** Added the `Mods & Datapacks` chapter to the offline **Help & Docs** guide, wired `?` help links in the Mods, Datapacks, and Crash Diagnostics views, and updated the User Guide for i18n, series version filtering, and crash diagnostics.
+
 ## [0.3.0] - 2026-12-27
 
 ### Added

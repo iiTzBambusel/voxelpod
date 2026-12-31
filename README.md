@@ -14,13 +14,13 @@ A lightweight, security-focused web dashboard for deploying and managing Dockeri
 
 VoxelPod runs each Minecraft instance as an isolated sibling container (`itzg/minecraft-server`) behind an allowlisted Docker socket proxy (`wollomatic/socket-proxy`), combining a clean, straightforward web UI with native modpack deployment, RCON-synchronized backups, and strong security defaults.
 
-## Features (v0.3.0)
+## Features (v0.4.0)
 
-- **Isolated Server Lifecycle:** Run **Vanilla**, **Paper**, **Fabric**, **NeoForge**, and **Forge** servers in dedicated non-root `itzg/minecraft-server` sibling containers behind an allowlisted `wollomatic/socket-proxy`, with automatic port allocation, curated JVM performance presets (Aikar, MeowIce, Generational ZGC), swap protection, and safe forward upgrades (`pre_upgrade` backups).
-- **Modpack Hub & Archive Import:** Search and deploy modpacks directly from **Modrinth**, **CurseForge**, and **Feed The Beast (FTB)**, or import existing `.zip` / `.tar.gz` / `.tar.zst` worlds and servers with automatic detection and Paper ↔ Vanilla dimension conversion.
+- **Isolated Server Lifecycle:** Run **Vanilla**, **Paper**, **Fabric**, **NeoForge**, and **Forge** servers in dedicated non-root `itzg/minecraft-server` sibling containers behind an allowlisted `wollomatic/socket-proxy`, with automatic port allocation, curated JVM performance presets (Aikar, MeowIce, Generational ZGC), swap protection, safe forward upgrades (`pre_upgrade` backups), and persistent **Crash Diagnostics** with redacted container log snapshots.
+- **Modpack Hub, Mods & Datapacks:** Search and deploy modpacks from **Modrinth**, **CurseForge**, and **FTB** (with **Newest** sorting and series version filters like `26.*` or `1.21.*`), install mods with automatic dependency resolution for **Fabric**/**NeoForge**/**Forge**, manage world-scoped **Datapacks** on any server, or import `.zip`/`.tar.gz`/`.tar.zst` archives with Paper ↔ Vanilla conversion.
 - **Live Console, Players & File Explorer:** Stream ANSI/`§`-colored logs over WebSocket, run internal RCON commands, manage online/offline players with cached avatars, browse/upload/edit files, and safely edit `server.properties`.
 - **Backups, Rollback & Schedules:** Create non-blocking `live` or `cold` `.tar.zst` snapshots with exclusion trees, retention rules, `APScheduler` automation, and atomic one-click rollbacks (including server type/version metadata).
-- **Security, Discord Webhooks & Offline Help:** Optional TOTP 2FA with recovery codes, encrypted server/system Discord notifications, append-only audit log with JSON/CSV export, Light/Dark/System themes, and the bundled offline **Help & Docs** right inside the dashboard.
+- **Multi-Language UI, Security & Offline Help:** Full **English & German** localization, optional TOTP 2FA with recovery codes, encrypted server/system Discord notifications, append-only audit log with JSON/CSV export, Light/Dark/System themes, and the bundled offline **Help & Docs** right inside the dashboard.
 
 For the full feature walkthrough with screenshots, see the [User Guide](docs/user-guide/README.md).
 
